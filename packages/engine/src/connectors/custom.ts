@@ -54,8 +54,10 @@ import {
   authServerMetadata,
   discoveryFailed,
   ensureOAuthClient,
+  entraRegistration,
   expectedIssuer,
   type McpOAuthDeps,
+  mcpRegistrationKey,
   oauthScope,
   probeMcpServer,
   serverKey,
@@ -1120,7 +1122,8 @@ export async function beginMcpOAuth(
   // Worked out again each time: a client still in use keeps the scope it was registered with, maybe without
   // offline_access.
   const asked = oauthScope(meta, [...(presetForServer(input.serverUrl)?.scopes ?? input.scopes)]);
-  const client = await ensureOAuthClient(deps, orgId, input.issuer, meta, {
+  const registration = mcpRegistrationKey(input.issuer, input.serverUrl);
+  const client = await ensureOAuthClient(deps, orgId, registration, meta, {
     redirectUris: oauthRedirectUris(deps),
     scope: asked,
     preferCimd: !wantsRelay && presetForServer(input.serverUrl)?.prefersCimd === true,
@@ -1142,6 +1145,9 @@ export async function beginMcpOAuth(
     };
   }
   if (!client) return { status: "needs_key" };
+  const usesEntra = entraRegistration(registration);
+  if (usesEntra && !input.personal)
+    throw new ValidationError("Choose Personal to connect with your Entra identity", "connector.personal_required");
   const https = oauthRedirectUri(deps.publicUrl);
   const registered = client.redirectUris ?? [];
   // An admin's own app returns where they registered it. A client whose server refused our https callback returns
@@ -1202,7 +1208,7 @@ export async function beginMcpOAuth(
   url.searchParams.set("state", state);
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");
-  url.searchParams.set("resource", input.resource);
+  if (!usesEntra) url.searchParams.set("resource", input.resource);
   if (scope) url.searchParams.set("scope", scope);
   if (!relayUri) return { status: "oauth", authorizeUrl: url.toString() };
   // The person's desktop apps listen for this state's return (only its hash: the app forwards nothing else).
