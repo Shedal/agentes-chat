@@ -210,7 +210,14 @@ export async function rememberKinds(
   authority: RunAuthority | null,
   level: ApprovalsLevel,
 ): Promise<RememberedKind[]> {
-  if (!authority || level !== "risky" || tool.scope.startsWith("mail:") || outsideWrite(authority, tool)) return [];
+  if (
+    !authority ||
+    tool.requesterApproval ||
+    level !== "risky" ||
+    tool.scope.startsWith("mail:") ||
+    outsideWrite(authority, tool)
+  )
+    return [];
   if (tool.rememberTarget && tool.connectionId) {
     const target = tool.rememberTarget(input);
     return target ? [{ tool: tool.name, actions: [target] }] : [];
@@ -276,7 +283,13 @@ export const asksByChoice = (tool: Pick<ToolDefinition, "name" | "scope" | "conn
  * and the tools' own checks all come before or apart from it. A call outside a run (a mission task's) has no level.
  */
 export function unaskedAtNever(level: ApprovalsLevel, tool: ToolDefinition, authority: RunAuthority | null): boolean {
-  return level === "never" && authority !== null && !asksByChoice(tool) && !outsideWrite(authority, tool);
+  return (
+    !tool.requesterApproval &&
+    level === "never" &&
+    authority !== null &&
+    !asksByChoice(tool) &&
+    !outsideWrite(authority, tool)
+  );
 }
 
 /**
@@ -359,6 +372,7 @@ export const AHEAD_REFUSED =
  * asks (merge, deploy, rollback and the rest of the never-for-good list above, GraphQL, SQL, a raw request).
  */
 export function aheadRefusal(tool: ToolDefinition, input: Record<string, unknown>): string | null {
+  if (tool.requesterApproval) return "This tool requires approval from the requester when called.";
   if (!tool.ahead || !tool.connectionId) return "Only a connected app's own action can be approved ahead.";
   const actions = tool.actions ? tool.actions(input) : [];
   if (!actions) return "This call doesn't say which actions it runs, so it can't be approved ahead.";
@@ -448,7 +462,7 @@ const INPUT_ALIASES = new Map<string, (input: Record<string, unknown>) => Record
 
 /** Whether a call of this tool opens an approval card, by the policy's answer or the tool's own marks. */
 const needsApproval = (tool: ToolDefinition, decision: PolicyDecision) =>
-  decision.action === "approve" || isSensitive(tool);
+  !!tool.requesterApproval || decision.action === "approve" || isSensitive(tool);
 
 /**
  * The rule key (`connectionId|tool`) of a tool whose every call has one kind, the tool itself (`rememberKinds`), so a
@@ -456,6 +470,7 @@ const needsApproval = (tool: ToolDefinition, decision: PolicyDecision) =>
  * actions, a mailbox's, one that asks by choice, a merge or a deploy).
  */
 const wholeToolKey = (tool: ToolDefinition) =>
+  tool.requesterApproval ||
   tool.rememberTarget ||
   tool.rememberCommand ||
   tool.sqlReads ||
@@ -1321,6 +1336,23 @@ export function createToolGateway(deps: {
     // Why the approved action can't run any more; null = it may.
     const refusal = async (): Promise<string | null> => {
       if (expected !== approval.actionHash) return "Approval does not match the action";
+      if (tool?.requesterApproval) {
+        const requester = tool.requesterApproval;
+        const authority = await authorityOf(ctx);
+        if (
+          authority?.kind !== "person" ||
+          authority.personId !== requester ||
+          approval.orgId !== ctx.orgId ||
+          approval.agentId !== ctx.agentId ||
+          approval.runId !== ctx.runId ||
+          approval.requestedByUserId !== requester ||
+          approval.decidedByUserId !== requester ||
+          !approval.approvers?.required ||
+          approval.approvers.userIds.length !== 1 ||
+          approval.approvers.userIds[0] !== requester
+        )
+          return "This action needs a fresh approval from the requester.";
+      }
       if (!tool) {
         const lost = await personalLostNote(ctx, approval.tool);
         if (lost) return lost;
@@ -1357,8 +1389,19 @@ export function createToolGateway(deps: {
         .update(approvals)
         .set({ executedAt: now() })
         .where(
-          sql`${approvals.id} = ${approval.id} and ${approvals.executedAt} is null
-            and (${approvals.runAt} is null or ${approvals.status} = 'approved')`,
+          and(
+            sql`${approvals.id} = ${approval.id} and ${approvals.executedAt} is null
+              and (${approvals.runAt} is null or ${approvals.status} = 'approved')`,
+            tool.requesterApproval
+              ? and(
+                  eq(approvals.status, "approved"),
+                  eq(approvals.actionHash, expected),
+                  eq(approvals.decidedByUserId, tool.requesterApproval),
+                  eq(approvals.requestedByUserId, tool.requesterApproval),
+                  eq(approvals.runId, ctx.runId),
+                )
+              : undefined,
+          ),
         )
         .returning({ id: approvals.id });
       if (claimed.length === 0) {
@@ -1979,7 +2022,16 @@ export function createToolGateway(deps: {
             ownerRoleId: owner.ownerRoleId,
             expiresAt: new Date(now().getTime() + APPROVAL_TTL_MS),
             approveAlways: remember,
-            approvers: asked?.approvers ?? null,
+            approvers: tool.requesterApproval
+              ? {
+                  required: true,
+                  personal: true,
+                  userIds: [tool.requesterApproval],
+                  label: "Requester only",
+                  requestedBy: tool.requesterApproval,
+                  requesterDecides: true,
+                }
+              : (asked?.approvers ?? null),
             requestedByUserId: authority ? (authority.personId ?? routineCreatorOf(authority)) : null,
             highRisk: highRisk(tool.name, tool.scope),
           })
@@ -2003,6 +2055,11 @@ export function createToolGateway(deps: {
         await audit("pending", { reason: why || null, approvalId: row.id });
         return { type: "approval", approval: row, offers: cardOffers(level, tool, authority, remember) };
       };
+      if (tool.requesterApproval) {
+        if (!ctx.runId || authority?.kind !== "person" || authority.personId !== tool.requesterApproval)
+          return finish({ content: "Ask the requester to run this directly.", isError: true }, "refused");
+        return askPerson(why, null);
+      }
       if (approves) {
         // A card of a run doing a routine's job (its own run, or one its report or a teammate's answer woke:
         // `ownJobBrief`) offers "Sempre nesta rotina" where the action can be its own: the narrower word for the same
