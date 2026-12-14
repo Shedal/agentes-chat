@@ -1070,6 +1070,7 @@ export function WikiReader({
                     embed={embed}
                     idRef={renderIdRef}
                     title={p.title}
+                    autoDrawDiagrams
                   />
                 ) : (
                   <p className="muted">{t("wiki.emptyPage")}</p>
