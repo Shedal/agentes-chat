@@ -30,6 +30,7 @@ describe("Select text, in place", () => {
       "Hi Ana, see the plan.\n\n• one\n• two",
     );
     expect(selectableText("1. first\n2. second")).toBe("1. first\n2. second");
+    expect(selectableText("- Parent\n  3. Child\n- Sibling")).toBe("• Parent\n  3. Child\n• Sibling");
     expect(selectableText("## Title\nWords under it")).toBe("Title\n\nWords under it");
     expect(selectableText("```\nconst a = 1;\n```")).toBe("const a = 1;");
     expect(selectableText("   ")).toBe("");

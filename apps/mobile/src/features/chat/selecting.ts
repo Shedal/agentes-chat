@@ -1,4 +1,4 @@
-import { parseMarkdown, plainInline } from "@agenteschat/ui/markdown";
+import { listItems, parseMarkdown, plainInline } from "@agenteschat/ui/markdown";
 import { createContext, useContext, useSyncExternalStore } from "react";
 
 /**
@@ -82,7 +82,13 @@ export function selectableText(body: string): string {
       case "heading":
         return [plain(b.text)];
       case "list":
-        return [b.items.map((item, i) => `${b.ordered ? `${(b.start ?? 1) + i}.` : "•"} ${plain(item)}`).join("\n")];
+        return [
+          Array.from(
+            listItems(b),
+            ({ text, depth, ordinal }) =>
+              `${"  ".repeat(depth)}${ordinal === undefined ? "•" : `${ordinal}.`} ${plain(text)}`,
+          ).join("\n"),
+        ];
       case "quote":
         return [b.lines.map(plain).join("\n")];
       case "code":

@@ -18,3 +18,21 @@ export const Messages: StoryObj = {
   }),
   tags: ["mid-width"],
 };
+
+export const NestedLists: StoryObj = screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
+  state: (s) => {
+    const last = s.messages.findLast((message) => message.channelId === ENG_ID);
+    if (last) {
+      last.body = [
+        "- Prepare the release",
+        "  - [x] Review the notes",
+        "    - [ ] Confirm details with the team",
+        "  8. Check the instructions for installing updates on a constrained network",
+        "  9. Sign off",
+        "- Share the release summary",
+        "  11. Send the link to the team",
+      ].join("\n");
+    }
+    return s;
+  },
+});

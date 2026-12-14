@@ -4,6 +4,7 @@ import { memo, useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Icon, Text } from "@/ui";
 import { RADIUS } from "@/ui/radius";
+import { SPACE } from "@/ui/rhythm";
 import { useColors } from "../shared/hooks";
 import { tapHaptic } from "../shared/parts";
 import { ChartCard } from "./ChartCard";
@@ -108,11 +109,12 @@ export const MessageText = memo(function MessageText({
                 {spans(b.inline)}
               </Text>
             );
-          case "bullet":
+          case "bullet": {
+            const indent = b.depth ? { marginStart: b.depth * SPACE[3] } : undefined;
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: the blocks of one text, in order
-              <View key={i} style={[styles.bullet, above]}>
-                {b.ordinal ? (
+              <View key={i} style={[styles.bullet, above, indent]}>
+                {b.ordinal !== null ? (
                   <Text variant={variant} tone="faint" style={[line, styles.ordinal, inked]} {...fit}>
                     {`${b.ordinal}.`}
                   </Text>
@@ -127,6 +129,7 @@ export const MessageText = memo(function MessageText({
                 </Text>
               </View>
             );
+          }
           case "details":
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: the blocks of one text, in order

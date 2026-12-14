@@ -44,6 +44,14 @@ describe("the wiki's visual editor", () => {
     expect(save()).toBe("3. c\n4. d, mudado");
   });
 
+  test("editing a nested list keeps each level and its starting number", () => {
+    const { root, save } = open("- Parent\n  3. Child\n  4. Next\n- Sibling");
+    const child = root.querySelector("ul > li > ol > li");
+    expect(child?.textContent).toBe("Child");
+    if (child) child.textContent = "Edited child";
+    expect(save()).toBe("- Parent\n  3. Edited child\n  4. Next\n- Sibling");
+  });
+
   test("changing one block rewrites only that block; the others stay as written", () => {
     const source = "Primeira linha\nquebrada.\n\n- a\n  - b\n\nÚltimo parágrafo.";
     const { root, save } = open(source);
