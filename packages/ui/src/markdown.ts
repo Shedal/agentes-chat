@@ -33,7 +33,7 @@ export interface MdList {
 /** A column's alignment: from the separator (`:---`, `:---:`, `---:`), else right when every cell is a number. */
 export type TableAlign = "left" | "center" | "right";
 
-const LIST = /^(\s*)([-*+•]|\d+[.)])\s+([^\r\n]*)$/;
+const LIST = /^(\s*)([-*+•]|\d+[.)])\s+([^\r\n]*)\r?$/;
 // Limit nesting in rendered messages, including the padding it can use. Deeper markers still produce list items.
 const MAX_LIST_DEPTH = 8;
 
@@ -44,11 +44,12 @@ function indentWidth(indent: string): number {
   return width;
 }
 
-/** One level of a Markdown list and the first line it didn't consume. */
+/** A Markdown list and the first line it leaves. Reports item source lines in reading order when requested. */
 export function listAt(
   lines: readonly string[],
   i: number,
   join: string,
+  onItem?: (line: number) => void,
   depth = 1,
 ): { list: MdList; next: number } | null {
   const first = LIST.exec(lines[i] ?? "");
@@ -67,7 +68,7 @@ export function listAt(
     if (marker) {
       if (width < indent) break;
       if (width > indent && depth < MAX_LIST_DEPTH) {
-        const child = listAt(lines, next, join, depth + 1);
+        const child = listAt(lines, next, join, onItem, depth + 1);
         if (!child) break;
         const parent = list.items.length - 1;
         list.sublists ??= {};
@@ -78,6 +79,7 @@ export function listAt(
       }
       if (/^\d/.test(marker[2] ?? "") !== ordered) break;
       list.items.push(marker[3] ?? "");
+      onItem?.(next);
     } else {
       if (width < indent + 2) break;
       // A fence, quote or table has its own block parser.
