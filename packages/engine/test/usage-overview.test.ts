@@ -225,7 +225,8 @@ test("known custom deployments share the CLI and API model bucket while unknowns
     provider: "anthropic",
     tokens: 8_000,
   });
-  expect(view.models[0]?.usd).toBeCloseTo(0.018, 6);
+  // $0.010 recorded plus $0.008 in plan usage and two $0.002 custom estimates.
+  expect(view.models[0]?.usd).toBeCloseTo(0.022, 6);
   expect(view.models.find((m) => m.key === "claude-sonnet-5")?.tokens).toBe(1_500);
   expect(view.models.filter((m) => unknowns.includes(m.key)).map((m) => m.tokens)).toEqual([1_000, 1_000]);
   expect(view.days.at(-1)?.tokens[model]).toBe(8_000);
