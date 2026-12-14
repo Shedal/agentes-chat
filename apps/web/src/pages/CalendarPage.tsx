@@ -336,6 +336,7 @@ export function CalendarPage({ today: todayProp, day }: { today?: Date; day?: st
               variant="ghost"
               iconOnly
               icon="sidebar"
+              data-open-right-swipe=""
               aria-label={panel ? t("calendar.hidePanel") : t("calendar.showPanel")}
               aria-expanded={panel}
               onClick={() => setPanel((p) => !p)}
