@@ -6,6 +6,7 @@ import { agentIdsWithDetails } from "./audience";
 import { requirePermission } from "./organizations";
 import {
   apiNano,
+  catalogSpendByAgent,
   currentAccountKey,
   hourlyPlanRows,
   loadUsageContext,
@@ -134,6 +135,8 @@ export interface UsageOutlook {
    * part of `used` in that step; an agent's steps add up to its part. Only the agents `parts` names, the rest `others`.
    */
   steps: UsageStep[];
+  /** The API forecast includes catalog estimates for zero-cost custom calls. */
+  estimate?: boolean;
   /** API and `view_usage` only. */
   spentUsd?: number;
   budgetUsd?: number;
@@ -174,6 +177,8 @@ export interface UsageOverview {
   usd?: number | null;
   /** `view_usage` only: what the API keys charged. */
   billedUsd?: number;
+  /** `view_usage` only: `usd` includes catalog estimates for custom calls. */
+  customEstimate?: boolean;
   /** Biggest first. */
   models: UsageOverviewModel[];
   agents: UsageOverviewAgent[];
@@ -188,6 +193,7 @@ export interface UsageOverview {
     percent: number;
     ends: number;
     full: string | null;
+    estimate?: boolean;
     spentUsd?: number;
     budgetUsd?: number;
     agents: { agentId: string; name: string }[];
@@ -197,7 +203,8 @@ export interface UsageOverview {
 }
 
 /** What a row would cost through the API: what it cost there, or its use on a plan at the list price. */
-const pricedNano = (r: UsageRow) => (r.plan ? apiNano(r.model, r) : r.costNano);
+const pricedNano = (r: UsageRow) =>
+  r.plan ? apiNano(r.model, r) : r.catalogNano === undefined ? r.costNano : r.catalogNano;
 
 interface Sum {
   tokens: number;
@@ -209,7 +216,7 @@ function add(s: Sum, r: UsageRow) {
   const n = pricedNano(r);
   if (n === null) return;
   s.nano = (s.nano ?? 0) + n;
-  if (r.plan && n > 0) s.estimate = true;
+  if ((r.plan || r.catalogNano) && n > 0) s.estimate = true;
 }
 const sumOf = (): Sum => ({ tokens: 0, nano: null, estimate: false });
 const moneyOf = (s: Sum, money: boolean) =>
@@ -338,7 +345,7 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 const outlookOf = (
   base: Pick<UsageOutlook, "kind" | "account" | "window" | "agents" | "points" | "parts" | "steps">,
   f: Forecast,
-  extra: Pick<UsageOutlook, "spentUsd" | "budgetUsd"> = {},
+  extra: Pick<UsageOutlook, "spentUsd" | "budgetUsd" | "estimate"> = {},
 ): UsageOutlook => ({
   ...base,
   short: f.full !== null,
@@ -410,34 +417,37 @@ async function apiOutlook(
   monthRows: () => Promise<UsageRow[]>,
   now: Date,
 ): Promise<UsageOutlook | null> {
-  const budgets = await agentBudgetsThisMonth(db, orgId, now);
+  const [budgets, rows] = await Promise.all([agentBudgetsThisMonth(db, orgId, now), monthRows()]);
+  const catalogSpend = catalogSpendByAgent(rows);
+  const displaySpent = (id: string, recorded: number) => recorded + (catalogSpend.get(id) ?? 0);
   const on = [...budgets].filter(([id, b]) => {
     const a = ctx.agents.get(id);
-    return a && !a.archived && (a.brain === "model" || b.spentNanoUsd > 0);
+    return a && !a.archived && (a.brain === "model" || displaySpent(id, b.spentNanoUsd) > 0);
   });
   const budget = on.reduce((s, [, b]) => s + b.budgetNanoUsd, 0);
   if (on.length === 0 || budget <= 0) return null;
-  const spent = on.reduce((s, [, b]) => s + b.spentNanoUsd, 0);
+  const spent = on.reduce((s, [id, b]) => s + displaySpent(id, b.spentNanoUsd), 0);
   const start = monthStartUtc(now).getTime();
   const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
   const f = forecastOf((spent / budget) * 100, start, end, now.getTime());
   const byDay = new Map<string, number>();
-  const charged = (await monthRows()).filter((r) => !r.plan);
-  for (const r of charged) byDay.set(r.bucket, (byDay.get(r.bucket) ?? 0) + r.costNano);
+  const charged = rows.filter((r) => !r.plan);
+  const weightOf = (r: UsageRow) => r.costNano + (budgets.has(r.agentId) ? (r.catalogNano ?? 0) : 0);
+  for (const r of charged) byDay.set(r.bucket, (byDay.get(r.bucket) ?? 0) + weightOf(r));
   const points = cumulative(
     [...byDay].map(([day, weight]) => ({ at: Date.parse(`${day}T00:00:00Z`) + DAY, weight })),
     f,
     now.getTime(),
   );
   const steps = stepsOf(
-    charged.map((r) => ({ at: Date.parse(`${r.bucket}T00:00:00Z`), agentId: r.agentId, weight: r.costNano })),
+    charged.map((r) => ({ at: Date.parse(`${r.bucket}T00:00:00Z`), agentId: r.agentId, weight: weightOf(r) })),
     f.used,
   );
   const parts = on
     .map(([agentId, b]) => ({
       agentId,
       name: ctx.agents.get(agentId)?.name ?? "",
-      percent: round1((b.spentNanoUsd / budget) * 100),
+      percent: round1((displaySpent(agentId, b.spentNanoUsd) / budget) * 100),
     }))
     .filter((p) => p.percent > 0)
     .sort((a, b) => b.percent - a.percent);
@@ -452,7 +462,10 @@ async function apiOutlook(
       steps: namedSteps(steps, new Set(parts.map((p) => p.agentId))),
     },
     f,
-    money ? { spentUsd: nanoUsdToUsd(spent), budgetUsd: nanoUsdToUsd(budget) } : {},
+    {
+      ...(on.some(([id]) => catalogSpend.has(id)) ? { estimate: true } : {}),
+      ...(money ? { spentUsd: nanoUsdToUsd(spent), budgetUsd: nanoUsdToUsd(budget) } : {}),
+    },
   );
 }
 
@@ -521,12 +534,14 @@ export async function orgUsageOverview(
   const agentSums = new Map<string, Sum>();
   const perDay = new Map<string, Record<string, number>>();
   let billed = 0;
+  let customEstimate = false;
   for (const r of rows) {
     add(total, r);
     kinds.input += r.input;
     kinds.output += r.output;
     kinds.cacheRead += r.cacheRead;
     kinds.cacheWrite += r.cacheWrite;
+    if (r.catalogNano) customEstimate = true;
     if (!r.plan) billed += r.costNano;
     const key = modelKeyOf(r);
     const model = models.get(key) ?? { ...sumOf(), provider: makerOf(key, r.kind) };
@@ -634,7 +649,13 @@ export async function orgUsageOverview(
     kinds,
     responses: Number(answers?.n ?? 0),
     before: beforeTokens > 0 ? beforeTokens : null,
-    ...(money ? { usd: total.nano === null ? null : nanoUsdToUsd(total.nano), billedUsd: nanoUsdToUsd(billed) } : {}),
+    ...(money
+      ? {
+          usd: total.nano === null ? null : nanoUsdToUsd(total.nano),
+          billedUsd: nanoUsdToUsd(billed),
+          ...(customEstimate ? { customEstimate } : {}),
+        }
+      : {}),
     models: modelList,
     agents: agentList,
     outlook,
@@ -643,6 +664,7 @@ export async function orgUsageOverview(
       api && outlook?.kind !== "api"
         ? {
             percent: api.used,
+            ...(api.estimate ? { estimate: true } : {}),
             ends: api.ends,
             full: api.full,
             agents: api.agents,

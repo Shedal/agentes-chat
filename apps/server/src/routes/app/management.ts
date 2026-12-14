@@ -2077,6 +2077,7 @@ export function managementRoutes(deps: AppDeps) {
                 inputTokens: z.number(),
                 outputTokens: z.number(),
                 costUsd: z.number(),
+                displayUsd: z.number().optional(),
               }),
             ),
             agents: z.array(

@@ -49049,6 +49049,9 @@
   "settings.platformAvailable": {
     "value": "This server's Claude key is also available."
   },
+  "settings.usageEstimateNote": {
+    "value": "Includes catalog estimates for zero-cost custom calls. Budget limits use recorded charges."
+  },
   "settings.usageTitle": {
     "value": "API spend by kind"
   },
@@ -49477,6 +49480,9 @@
   },
   "usageOverview.than.lastMonth": {
     "value": "than {{month}}"
+  },
+  "usageOverview.cost.catalog": {
+    "value": "{{total}} including catalog estimates."
   },
   "usageOverview.cost.mixed": {
     "value": "{{total}} at API prices: {{billed}} paid through the key, the plans cover the rest."

@@ -2,7 +2,16 @@ import { afterEach, expect, test } from "bun:test";
 import type { PlanUsage } from "@agenteschat/adapters";
 import { eq, inArray, schema } from "@agenteschat/db";
 import { customModelId } from "@agenteschat/providers";
-import { budgetPeriodOf, createAgent, forecastOf, orgUsageOverview, overviewSpan, recordPlanUsage } from "../src";
+import {
+  budgetPeriodOf,
+  createAgent,
+  forecastOf,
+  orgPlanUsage,
+  orgUsageOverview,
+  overviewSpan,
+  recordPlanUsage,
+  usageReport,
+} from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine } from "./machine-fixtures";
 
@@ -437,4 +446,65 @@ test("the API's month by UTC day: an agent out of the viewer's sight is only par
   expect(member?.parts.map((p) => p.agentId)).toEqual([f.agent.id]);
   expect(Object.keys(member?.steps[0]?.agents ?? {})).toEqual([f.agent.id]);
   expect(member?.steps[0]?.others).toBeCloseTo(owner?.parts.find((p) => p.agentId === atlas.id)?.percent ?? -1, 1);
+});
+
+test("catalog estimates include only zero-cost known custom calls while recorded costs still drive budgets", async () => {
+  f = await setup();
+  const now = new Date(Date.UTC(2026, 0, 16, 12));
+  const credential = crypto.randomUUID();
+  const model = "claude-sonnet-5-5";
+  const call = (deployment: string, cost: number, createdAt = now) =>
+    f.db.insert(schema.usageRecords).values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      kind: "agent",
+      provider: "custom",
+      model: customModelId(credential, deployment),
+      requestedModel: deployment,
+      inputTokens: 1_000_000,
+      outputTokens: 1_000,
+      cacheReadTokens: 1_000,
+      cacheWriteTokens: 1_000,
+      costNanoUsd: cost,
+      createdAt,
+    });
+  await call("claude-sonnet-999", 0);
+  const unknown = await orgUsageOverview(f.db, f.owner.id, f.org.id, "month", now);
+  expect(unknown.usd).toBeNull();
+  expect(unknown.customEstimate).toBeUndefined();
+  expect(unknown.outlook?.estimate).toBeUndefined();
+
+  await call(model, 0);
+  await call(model, 1_000_000_000);
+  await call(model, 0, new Date(Date.UTC(2026, 0, 4)));
+  await f.db.insert(schema.agentBudgetPeriods).values({
+    orgId: f.org.id,
+    agentId: f.agent.id,
+    periodStart: budgetPeriodOf(now),
+    spentNanoUsd: 1_000_000_000,
+  });
+
+  const view = await orgUsageOverview(f.db, f.owner.id, f.org.id, "last7", now);
+  expect(view).toMatchObject({ customEstimate: true, billedUsd: 1 });
+  expect(view.usd).toBeCloseTo(3.0126, 4);
+  expect(view.models.find((m) => m.key === model)?.estimate).toBe(true);
+  expect(view.agents.find((a) => a.agentId === f.agent.id)?.estimate).toBe(true);
+  const outlook = view.outlook;
+  expect(outlook?.estimate).toBe(true);
+  expect(outlook?.spentUsd).toBeCloseTo(5.0252, 4);
+  expect(outlook?.steps.some((step) => step.at.startsWith("2026-01-04") && step.agents[f.agent.id])).toBe(true);
+
+  const card = (await orgPlanUsage(f.db, f.owner.id, f.org.id, now)).api.find((a) => a.agentId === f.agent.id);
+  expect(card?.costUsd).toBe(1);
+  expect(card?.estimatedCostUsd).toBeCloseTo(5.0252, 4);
+  expect(card?.estimatedBudgetPercent).toBeGreaterThan(card?.budgetPercent ?? 0);
+  const report = await usageReport(f.db, f.owner.id, f.org.id, { since: new Date(Date.UTC(2026, 0, 1)) });
+  expect(report.totalNanoUsd).toBe(1_000_000_000);
+  expect(report.byKind.find((k) => k.kind === "agent")).toMatchObject({ calls: 4, costNanoUsd: 1_000_000_000 });
+  expect(report.byKind.find((k) => k.kind === "agent")?.displayUsd).toBeCloseTo(5.0252, 4);
+
+  const member = await addMember(f.db, f.org.id, "member", "Bia");
+  const seen = await orgUsageOverview(f.db, member.id, f.org.id, "last7", now);
+  expect(seen.outlook?.estimate).toBe(true);
+  expect(JSON.stringify(seen)).not.toMatch(/usd|cost/i);
 });

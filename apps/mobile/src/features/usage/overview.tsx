@@ -7,6 +7,7 @@ import {
   accountLine,
   accountSubline,
   apiPace,
+  apiSpendLine,
   barParts,
   burnAxis,
   burnBars,
@@ -25,7 +26,6 @@ import {
   partLine,
   totalLine,
   totalUnit,
-  usdText,
   whoElse,
   whoUsed,
 } from "@agenteschat/client/lib/usage-overview";
@@ -165,6 +165,11 @@ function OutlookCard({ view, outlook }: { view: UsageOverview; outlook: UsageOut
         <Text variant="title3" tone="ink" accessibilityRole="header">
           {words.verdict}
         </Text>
+        {outlook.estimate ? (
+          <Text variant="small" tone="muted">
+            {t("settings.usageEstimateNote")}
+          </Text>
+        ) : null}
         {words.why.length > 0 ? (
           <Text variant="small" tone="muted">
             {words.why.join(" ")}
@@ -525,10 +530,7 @@ function ApiRow({ api }: { api: NonNullable<UsageOverview["api"]> }) {
     const tone = tones.get(p.agentId) || c.ink;
     return { key: p.agentId, value: p.percent, light: tone, deep: tone };
   });
-  const spent =
-    api.spentUsd !== undefined && api.budgetUsd !== undefined
-      ? t("usageOverview.apiSpent", { spent: usdText(locale, api.spentUsd), budget: usdText(locale, api.budgetUsd) })
-      : t("usageOverview.apiShare", { percent: formatPercent(locale, api.percent) });
+  const spent = apiSpendLine(t, locale, api);
   return (
     <View style={styles.account}>
       <AccountHead
@@ -541,6 +543,11 @@ function ApiRow({ api }: { api: NonNullable<UsageOverview["api"]> }) {
           {pace && !pace.short ? `${spent} · ${pace.text}` : spent}
         </Text>
         <Meter value={Math.min(100, api.percent)} label={t("usageOverview.api")} segments={segments} />
+        {api.estimate ? (
+          <Text variant="small" tone="muted">
+            {t("settings.usageEstimateNote")}
+          </Text>
+        ) : null}
         {pace?.short ? (
           <Text variant="caption" tone="danger" style={styles.bold}>
             {pace.text}

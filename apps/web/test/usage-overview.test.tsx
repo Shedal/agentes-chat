@@ -8,7 +8,7 @@ import { environmentManager, focusManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { burnMarks } from "../src/components/usage/burn-marks";
 import { createFakeApi, fakeUsageOverview, meWithRole, ORG_ID, seedState } from "./fake-api";
-import { manyUsageRows, usageAtTheLimit } from "./fakes/usage-overview";
+import { catalogEstimateReport, catalogEstimates, manyUsageRows, usageAtTheLimit } from "./fakes/usage-overview";
 import { renderApp, screen, settle } from "./render";
 
 /*
@@ -358,4 +358,24 @@ test("the chart's words never land on each other: the end goes under its point, 
   const renew = burnMarks({ ...base, now: [300, 40], end: null, renew: true });
   expect(renew.end).toMatchObject({ left: 530, top: 196 });
   expect(burnMarks({ ...base, now: [590, 210], end: null, renew: true }).end).toBeNull();
+});
+
+test("the summary, API budget card and spend breakdown label catalog estimates", async () => {
+  const api = createFakeApi(catalogEstimates(seedState()));
+  await catalogEstimateReport(api);
+  await renderApp(`/org/${ORG_ID}/settings/usage`, { api });
+  await settle(6);
+  const note = /Inclui estimativas de catálogo/;
+  expect(within(screen().getByRole("region", { name: "Situação" })).getByText(note)).toBeTruthy();
+  const used = screen().getByRole("region", { name: "Quanto foi usado" });
+  expect(text(used)).toContain("≈ US$ 77,00 com estimativas de catálogo.");
+  expect(text(used)).toContain("US$ 1,00 cobrados pela chave de API.");
+  const apiCard = screen().getByRole("region", { name: "API do workspace" });
+  expect(text(apiCard)).toContain("≈ 78%");
+  expect(text(apiCard)).toContain("≈ US$ 15,50");
+  expect(within(apiCard).getByText(note)).toBeTruthy();
+  const breakdown = screen().getByRole("region", { name: "Gastos da API por tipo" });
+  expect(text(breakdown)).toContain("≈ US$ 31,00");
+  expect(text(breakdown)).toContain("≈ US$ 30,50");
+  expect(within(breakdown).getByText(note)).toBeTruthy();
 });

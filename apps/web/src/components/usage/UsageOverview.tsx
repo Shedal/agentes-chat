@@ -7,6 +7,7 @@ import {
   accountLine,
   accountSubline,
   apiPace,
+  apiSpendLine,
   barParts,
   barWords,
   burnAxis,
@@ -30,7 +31,6 @@ import {
   partLine,
   totalLine,
   totalUnit,
-  usdText,
   whoElse,
   whoUsed,
 } from "@agenteschat/client/lib/usage-overview";
@@ -164,6 +164,7 @@ function Outlook({ view, outlook }: { view: Overview; outlook: UsageOutlook }) {
         {words.state}
       </p>
       <h2 className="uso-verdict">{words.verdict}</h2>
+      {outlook.estimate && <p className="small muted">{t("settings.usageEstimateNote")}</p>}
       {words.why.length > 0 && <p className="uso-why">{words.why.join(" ")}</p>}
       {words.short && connect && mayConnect && outlook.kind === "plan" && (
         <div className="uso-act">
@@ -539,10 +540,7 @@ function ApiLine({ api }: { api: NonNullable<Overview["api"]> }) {
     const tone = tones.get(p.agentId) ?? "currentColor";
     return { key: p.agentId, value: p.percent, light: tone, deep: tone };
   });
-  const spent =
-    api.spentUsd !== undefined && api.budgetUsd !== undefined
-      ? t("usageOverview.apiSpent", { spent: usdText(locale, api.spentUsd), budget: usdText(locale, api.budgetUsd) })
-      : t("usageOverview.apiShare", { percent: formatPercent(locale, api.percent) });
+  const spent = apiSpendLine(t, locale, api);
   return (
     <li className="uso-line">
       <span className="uso-line__face">
@@ -566,6 +564,7 @@ function ApiLine({ api }: { api: NonNullable<Overview["api"]> }) {
             segments={segments}
           />
           {pace?.short && <span className="uso-line__warn">{pace.text}</span>}
+          {api.estimate && <small>{t("settings.usageEstimateNote")}</small>}
         </span>
         {(api.parts?.length ?? 0) > 0 && <WhoUsed parts={api.parts} used={api.percent} />}
       </span>
