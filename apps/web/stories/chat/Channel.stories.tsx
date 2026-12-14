@@ -21,9 +21,9 @@ export const Messages: StoryObj = {
 
 export const NestedLists: StoryObj = screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
   state: (s) => {
-    const last = s.messages.findLast((message) => message.channelId === ENG_ID);
-    if (last) {
-      last.body = [
+    const answer = s.messages.find((message) => message.id === "m-2");
+    if (answer) {
+      answer.body = [
         "- Prepare the release",
         "  - [x] Review the notes",
         "    - [ ] Confirm details with the team",
