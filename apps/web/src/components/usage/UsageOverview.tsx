@@ -1,5 +1,5 @@
 import type { UsageOverview as Overview, UsageOutlook, UsageOverviewPeriod } from "@agenteschat/client";
-import { useUsageOverview } from "@agenteschat/client";
+import { useOverview, useUsageOverview } from "@agenteschat/client";
 import { formatPercent, formatShortDate, formatTime, formatTokensShort } from "@agenteschat/client/lib/format";
 import { USAGE_PERIODS } from "@agenteschat/client/lib/person-usage";
 import { accountName, notSharedText, planMeterText, splitUsage } from "@agenteschat/client/lib/plan-usage";
@@ -118,7 +118,9 @@ function useAgentTones(ids: readonly string[]) {
 export function UsageOverview({ orgId, children }: { orgId: string; children?: ReactNode }) {
   const { t } = useTranslation();
   const [period, setPeriod] = useState<UsageOverviewPeriod>("month");
-  const query = useUsageOverview(orgId, period);
+  // This read also controls whether the API cards below the overview appear.
+  useOverview(orgId, true);
+  const query = useUsageOverview(orgId, period, true);
   if (query.error && !query.data) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   const view = query.data;
   if (!view) return <LoadingPage rows={3} />;

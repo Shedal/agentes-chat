@@ -4137,17 +4137,29 @@ export function useSetAgentMail(orgId: string) {
 
 // ── Management (phase 4) ────────────────────────────────────────────────────
 
-export const useOverview = (orgId: string) => {
+// A visible usage summary refreshes each minute and when its window or app returns to the foreground.
+const usageRefresh = {
+  refetchInterval: 60_000,
+  refetchIntervalInBackground: false,
+  refetchOnWindowFocus: "always",
+} as const;
+
+export const useOverview = (orgId: string, refresh = false) => {
   const api = useApi();
-  return useQuery({ queryKey: keys.overview(orgId), queryFn: () => api.orgs.overview(orgId), staleTime: 30_000 });
+  return useQuery({
+    queryKey: keys.overview(orgId),
+    queryFn: () => api.orgs.overview(orgId),
+    staleTime: 30_000,
+    ...(refresh ? usageRefresh : {}),
+  });
 };
 
 /**
  * Whether the workspace bills per use (`workspaceUsesApi`): only then a screen shows a budget, the API per agent or
  * what the API cost. False while loading, so a workspace on plans alone never shows a budget that then leaves.
  */
-export function useWorkspaceUsesApi(orgId: string) {
-  const overview = useOverview(orgId).data;
+export function useWorkspaceUsesApi(orgId: string, refresh = false) {
+  const overview = useOverview(orgId, refresh).data;
   const agents = useAgents(orgId).data ?? [];
   const ai = useAiStatus(orgId).data;
   return workspaceUsesApi(agents, ai, overview?.budgetUsedPercent ?? 0);
@@ -4775,9 +4787,14 @@ export function useDenyJoinRequest(orgId: string) {
   });
 }
 
-export const useUsageReport = (orgId: string, enabled = true) => {
+export const useUsageReport = (orgId: string, enabled = true, refresh = false) => {
   const api = useApi();
-  return useQuery({ queryKey: keys.usageReport(orgId), queryFn: () => api.orgs.usageReport(orgId), enabled });
+  return useQuery({
+    queryKey: keys.usageReport(orgId),
+    queryFn: () => api.orgs.usageReport(orgId),
+    enabled,
+    ...(refresh ? usageRefresh : {}),
+  });
 };
 
 /** The workspace's Composio calls this month (Uso, and Conectores past 80%). */
@@ -4820,17 +4837,22 @@ export function useAuditRow(orgId: string, id: string): AuditRow | null {
 }
 
 /** Configurações › Uso: every plan account by computer and the API per agent (ADR 0063). */
-export const usePlanUsage = (orgId: string) => {
+export const usePlanUsage = (orgId: string, refresh = false) => {
   const api = useApi();
-  return useQuery({ queryKey: keys.planUsage(orgId), queryFn: () => api.orgs.planUsage(orgId) });
+  return useQuery({
+    queryKey: keys.planUsage(orgId),
+    queryFn: () => api.orgs.planUsage(orgId),
+    ...(refresh ? usageRefresh : {}),
+  });
 };
 
 /** Configurações › IA e uso › Uso (ADR 0296): will the AI last until it renews, and a period's use. */
-export const useUsageOverview = (orgId: string, period: UsageOverviewPeriod = "month") => {
+export const useUsageOverview = (orgId: string, period: UsageOverviewPeriod = "month", refresh = false) => {
   const api = useApi();
   return useQuery({
     queryKey: keys.usageOverview(orgId, period),
     queryFn: () => api.orgs.usageOverview(orgId, period),
+    ...(refresh ? usageRefresh : {}),
     // Another period keeps the last one's numbers on screen until its own come.
     placeholderData: (previous) => previous,
   });

@@ -1,9 +1,10 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
 import type { UsageOverviewPeriod } from "@agenteschat/client";
+import { environmentManager, focusManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { burnMarks } from "../src/components/usage/burn-marks";
 import { createFakeApi, fakeUsageOverview, meWithRole, ORG_ID, seedState } from "./fake-api";
@@ -197,6 +198,59 @@ test("the period is the one choice: another one asks for its own numbers", async
   await settle();
   expect(text(screen().getByRole("dialog", { name: "Por modelo" }))).toContain("tokens nos últimos 7 dias");
   expect(asked).toEqual(["month", "last7"]);
+});
+
+test("the usage summary refreshes while open and skips polling in a hidden browser tab", async () => {
+  const api = createFakeApi(seedState());
+  const overview = spyOn(api.orgs, "usageOverview");
+  const workspace = spyOn(api.orgs, "overview");
+  const plans = spyOn(api.orgs, "planUsage");
+  const breakdown = spyOn(api.orgs, "usageReport");
+  const reads = () => [overview, workspace, plans, breakdown].map((read) => read.mock.calls.length);
+
+  // Run the currently scheduled minute callbacks without advancing the rest of the app's timers.
+  const scheduled = spyOn(globalThis, "setInterval");
+  const cleared = spyOn(globalThis, "clearInterval");
+  const tick = () =>
+    act(async () => {
+      const active = scheduled.mock.calls.filter(([, ms], i) => {
+        const timer = scheduled.mock.results[i]?.value;
+        return ms === 60_000 && !cleared.mock.calls.some(([id]) => id === timer);
+      });
+      for (const [callback] of active) callback();
+    });
+  const isServer = environmentManager.isServer();
+  environmentManager.setIsServer(() => false);
+  focusManager.setFocused(true);
+  try {
+    await renderApp(`/org/${ORG_ID}/settings/usage`, { api });
+    const first = reads();
+    expect(first.every((n) => n > 0)).toBe(true);
+    await tick();
+    await settle();
+    const refreshed = first.map((n) => n + 1);
+    expect(reads()).toEqual(refreshed);
+
+    focusManager.setFocused(false);
+    await tick();
+    expect(reads()).toEqual(refreshed);
+    await act(async () => focusManager.setFocused(true));
+    await settle();
+    expect(reads()).toEqual(refreshed.map((n) => n + 1));
+
+    const people = screen().getByRole("tab", { name: "Pessoas" });
+    await act(async () => fireEvent.mouseDown(people, { button: 0 }));
+    expect(people.getAttribute("aria-selected")).toBe("true");
+    const left = reads();
+    await tick();
+    expect(reads()).toEqual(left);
+  } finally {
+    cleanup();
+    focusManager.setFocused(undefined);
+    environmentManager.setIsServer(() => isServer);
+    scheduled.mockRestore();
+    cleared.mockRestore();
+  }
 });
 
 test("at the limit: who used it, and the other accounts by whether an agent thinks with them now", async () => {
