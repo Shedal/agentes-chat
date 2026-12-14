@@ -6774,10 +6774,15 @@ html:not([data-pointer]) .avatar-builder__swatch:focus-visible {
   list-style: none;
   margin-inline-start: -1.2em;
 }
-.md__task > .md__task-line {
+.md__task > .md__task-line,
+.wiki-rich .md__task:not(:has(> :is(ul, ol))) {
   display: flex;
   gap: var(--space-2);
   align-items: baseline;
+}
+.wiki-rich .md__task:has(> :is(ul, ol)) > .md__task-box {
+  display: inline-block;
+  margin-inline-end: var(--space-2);
 }
 .md__task-label {
   min-width: 0;
@@ -6791,11 +6796,13 @@ html:not([data-pointer]) .avatar-builder__swatch:focus-visible {
   transform: translateY(2px);
 }
 /* Done: the kit checkbox's look, its fill and its tick (a square inside a square read as a stop button). */
+.md__task[data-done] > .md__task-box,
 .md__task[data-done] > .md__task-line > .md__task-box {
   position: relative;
   background: var(--action);
   border-color: var(--action);
 }
+.md__task[data-done] > .md__task-box::after,
 .md__task[data-done] > .md__task-line > .md__task-box::after {
   content: "";
   position: absolute;

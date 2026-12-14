@@ -52,6 +52,14 @@ describe("the wiki's visual editor", () => {
     expect(save()).toBe("- Parent\n  3. Edited child\n  4. Next\n- Sibling");
   });
 
+  test("nested tasks use the editor's own checkbox and save their state independently", () => {
+    const { root, save } = open("- [x] Parent\n  - [ ] Child");
+    const child = root.querySelector("ul > li > ul > li");
+    expect(child?.querySelector(":scope > .md__task-box")?.getAttribute("contenteditable")).toBe("false");
+    child?.setAttribute("data-done", "");
+    expect(save()).toBe("- [x] Parent\n  - [x] Child");
+  });
+
   test("changing one block rewrites only that block; the others stay as written", () => {
     const source = "Primeira linha\nquebrada.\n\n- a\n  - b\n\nÚltimo parágrafo.";
     const { root, save } = open(source);

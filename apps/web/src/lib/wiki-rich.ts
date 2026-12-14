@@ -93,7 +93,7 @@ function listHtml(list: MdList, at?: number): string {
     const task = item.match(TASK);
     if (!task) return `<li>${inlineHtml(item)}${children}</li>`;
     const done = task[1] !== " ";
-    return `<li class="md__task"${done ? " data-done" : ""}><span class="md__task-line"><span class="md__task-box" contenteditable="false"></span><span class="md__task-label">${inlineHtml(task[2] ?? "")}</span></span>${children}</li>`;
+    return `<li class="md__task"${done ? " data-done" : ""}><span class="md__task-box" contenteditable="false"></span>${inlineHtml(task[2] ?? "")}${children}</li>`;
   });
   return `<${tag}${source}${start}>${items.join("")}</${tag}>`;
 }
