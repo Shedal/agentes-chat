@@ -49,6 +49,7 @@ import {
   newMcpToken,
   permissionPrompt,
 } from "./mcp";
+import { NATIVE_DELEGATION_GUIDANCE } from "./native-delegation";
 import { isInside } from "./paths";
 import type { Spawn } from "./scope-gate";
 
@@ -1299,6 +1300,9 @@ export class CodexAppServers implements CodexAppRunner {
   /** The session's thread on this process: resumed by its stored id, else a new one with the instructions. */
   private async openThread(live: AppLive, input: CodexTurnInput, opts: CodexTurnOptions): Promise<true | AppOutcome> {
     const client = live.client;
+    const instructions = [input.system.trim(), input.nativeDelegation ? NATIVE_DELEGATION_GUIDANCE : ""]
+      .filter(Boolean)
+      .join("\n\n");
     const common = {
       cwd: input.cwd,
       ...codexThreadPolicy(input.profile ?? "work", (opts.platform ?? process.platform) === "win32"),
@@ -1310,6 +1314,7 @@ export class CodexAppServers implements CodexAppRunner {
         const r = await client.request<ThreadResponse>("thread/resume", {
           threadId: stored,
           ...common,
+          ...(input.nativeDelegation !== undefined ? { developerInstructions: instructions } : {}),
           excludeTurns: true,
         });
         live.threadId = str(r?.thread?.id) || stored;
@@ -1322,7 +1327,6 @@ export class CodexAppServers implements CodexAppRunner {
         );
       }
     }
-    const instructions = input.system.trim();
     try {
       const r = await client.request<ThreadResponse>("thread/start", {
         ...common,

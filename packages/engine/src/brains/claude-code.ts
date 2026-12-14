@@ -15,6 +15,7 @@ import {
   HELD_TURN_PROTOCOL,
   LOCKED_BRAIN_PROTOCOL,
   type MachineReplies,
+  NATIVE_DELEGATION_PROTOCOL,
   type PubSub,
   parseBrainEvent,
   SPEED_PROTOCOL,
@@ -255,6 +256,19 @@ export function contextFields(
   const tokens = turn.contextTokens || autoContextFor(kind);
   if (!tokens || (protocol !== undefined && protocol < CONTEXT_LIMIT_PROTOCOL)) return {};
   return { contextTokens: tokens };
+}
+
+/** Native delegation is controlled independently of the context window. */
+export function delegationFields(
+  protocol: number,
+  turn: Pick<BrainTurn, "nativeDelegation">,
+  kind: string,
+): Pick<BrainTurnRequest, "nativeDelegation"> {
+  if (protocol < NATIVE_DELEGATION_PROTOCOL) return {};
+  if (kind === "codex") return { nativeDelegation: turn.nativeDelegation ?? false };
+  return kind === "claude_code" && turn.nativeDelegation !== undefined
+    ? { nativeDelegation: turn.nativeDelegation }
+    : {};
 }
 
 /** The turn's speed, sent only to a runner that knows it (`SPEED_PROTOCOL`). */
@@ -566,6 +580,7 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
       const session = turn.session;
       if (!session || deps.keepAlive === false) return false;
       const status = await deps.hub.status(session.machineId).catch(() => null);
+      if (turn.nativeDelegation === false && (status?.protocol ?? 0) < NATIVE_DELEGATION_PROTOCOL) return false;
       if (!status || status.protocol < BRAIN_WARM_PROTOCOL || claudeCodeAvailability(status, turn.account))
         return false;
       try {
@@ -595,6 +610,7 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
             ...(permissions ? { permissions } : {}),
             ...accountFields(status.protocol, turn),
             ...contextFields(status.protocol, turn, "claude_code"),
+            ...delegationFields(status.protocol, turn, "claude_code"),
             ...(turn.timeZone ? { timeZone: turn.timeZone } : {}),
             agent,
           },
@@ -618,6 +634,10 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
       const unavailable = claudeCodeAvailability(status, turn.account);
       if (unavailable) {
         yield unavailable;
+        return;
+      }
+      if (status && turn.nativeDelegation === false && status.protocol < NATIVE_DELEGATION_PROTOCOL) {
+        yield err("runner_outdated", "Update the runner to enforce the native delegation setting.", true);
         return;
       }
       const queue = new Queue();
@@ -687,6 +707,7 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
           ...(permissions ? { permissions } : {}),
           ...accountFields(status?.protocol, turn),
           ...contextFields(status?.protocol, turn, "claude_code"),
+          ...delegationFields(status?.protocol ?? 0, turn, "claude_code"),
           ...(turn.personWaiting ? { personWaiting: true } : {}),
           ...(turn.timeZone ? { timeZone: turn.timeZone } : {}),
           // Each answer the turn finishes before it goes on is its own message (ADR 0112).

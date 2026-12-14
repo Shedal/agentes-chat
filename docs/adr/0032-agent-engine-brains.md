@@ -419,3 +419,15 @@ Only the lead's messages are posted. The runner reports child activity without p
 records child token usage separately where the app-server reports it. The runner retires the process and revokes its
 bridge at the end of a supervised turn, including cancellation. The next turn resumes the lead's saved thread. An
 app-server exit during a supervised turn reports an error without replaying work through exec.
+
+### Per-agent preference
+
+The agent's More options screen on web and phone stores a nullable preference for Claude Code and Codex. The agent's
+owner or a workspace admin can change it, and the brain audit records it. Reset restores Codex's Off default and
+Claude Code's existing tool-profile behavior. The workspace's right hand does not offer this setting. A runner
+older than protocol 114 cannot enforce an explicit Off choice, so the engine refuses to send that turn to it.
+
+Claude Code uses the existing profile's Agent and Task tools. Turning the switch off omits them, workflows and
+skills that can fork other agents. Any open CLI process is reopened under the new launch policy. Codex resumes its
+saved thread with updated instructions. When native tools are available in an eligible turn, the lead is encouraged
+to delegate bounded work, conserve the plan with cheaper models where available, and verify the results.

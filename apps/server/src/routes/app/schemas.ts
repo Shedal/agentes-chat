@@ -1484,6 +1484,7 @@ export const AgentBrain = z
     contextTokens: ContextLimit.nullable().openapi({
       description: "The most context it reads, any brain; null = its model's window (the smaller one wins).",
     }),
+    nativeDelegation: z.boolean().nullable().optional(),
     accounts: z.array(MachineAccount).openapi({
       description:
         "The agent's owner's accounts on its computer, both kinds, and the one it thinks with (ADR 0059); every one there for `canUseOthersPlans`.",

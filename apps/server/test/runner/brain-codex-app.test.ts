@@ -172,6 +172,7 @@ test.skipIf(!posix)("delegation has sanitized child activity and separate, dedup
   const ctx = { ...t.ctx, codexVersion: () => "codex-cli 0.172.0" };
   const work = start(ctx, request(1, "DELEGATE", { nativeDelegation: true, model: "gpt-6" }));
   await work.done;
+  expect(t.rpcs("thread/start")[0]?.developerInstructions).toContain("Keep the selected lead model");
   const started = work.events.find((e) => e.type === "tool_started");
   expect(started).toMatchObject({ type: "tool_started", name: "codex_subagent" });
   expect(work.events.find((e) => e.type === "tool_call")).toEqual({
@@ -244,6 +245,7 @@ test.skipIf(!posix)(
     await start(ctx, request(1, "hello")).done;
     expect(JSON.stringify(t.starts()[0]?.args)).not.toContain("features.multi_agent");
     await start(ctx, request(2, "hello", { nativeDelegation: false })).done;
+    expect(t.rpcs("thread/resume").at(-1)?.developerInstructions).not.toContain("Keep the selected lead model");
     const off = t.starts()[1]?.args;
     expect(off).toContain("agents.enabled=false");
     expect(off).toContain("features.multi_agent=false");
