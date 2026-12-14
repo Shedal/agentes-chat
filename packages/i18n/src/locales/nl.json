@@ -20875,6 +20875,7 @@
       "messages_one": "{{count}} bericht",
       "messages_other": "{{count}} berichten",
       "readOnly": "Alleen lezen.",
+      "chooseRecipient": "Vermeld één beschikbare agent om je bericht te versturen.",
       "steer": "Wil je bijsturen? Praat dan met {{name}}.",
       "steer_female": "Wil je bijsturen? Praat dan met {{name}}.",
       "talk": "Praat met {{name}}",

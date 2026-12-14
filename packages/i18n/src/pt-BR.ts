@@ -21737,7 +21737,7 @@ export const ptBR = {
       /** That row's place: where the person asked ("in #eng"). */
       askedIn: "em {{channel}}",
     },
-    /** A question opened in the panel over the conversation ("Theo ⇄ Iris"): what the two agents said, read only. */
+    /** The exchange opened in the panel over the conversation ("Theo ⇄ Iris"). */
     consultPanel: {
       label: "Conversa entre {{from}} e {{to}}",
       /** The phone's bar (the web draws the arrows as an icon between the names). */
@@ -21747,6 +21747,7 @@ export const ptBR = {
       messages_one: "{{count}} mensagem",
       messages_other: "{{count}} mensagens",
       readOnly: "Só leitura.",
+      chooseRecipient: "Mencione um agente disponível para enviar a mensagem.",
       steer: "Para mudar o rumo, fale com o {{name}}.",
       steer_female: "Para mudar o rumo, fale com a {{name}}.",
       talk: "Falar com o {{name}}",

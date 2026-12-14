@@ -2210,6 +2210,8 @@ export interface RunConsultation {
  * person asked, oldest first. Read only.
  */
 export interface ConsultationConversation {
+  /** Exact participants the signed-in requester may guide while this exchange is open. */
+  steerableAgentIds?: string[];
   consultation: RunConsultation;
   messages: Message[];
   /** How many other questions the two agents have from this conversation. Older servers send none. */

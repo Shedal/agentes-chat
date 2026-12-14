@@ -208,6 +208,7 @@ import {
   threadIsConfidential,
 } from "./confidential";
 import { serverInstructionsPrompt } from "./connectors/mcp";
+import { wakePendingConsultationGuidance } from "./consultation-steering";
 import {
   announceConsultationChange,
   answersHandOffs,
@@ -328,7 +329,7 @@ import {
 import { computerBackSoon, type MachineCaller } from "./machine-hub";
 import { TASK_OFFLINE_GRACE_MS } from "./machine-tasks";
 import { getMachine, platformRecovering, reconnectEnds, reconnectedWithin } from "./machines";
-import { ownTypedSql } from "./message-origin";
+import { consultationGuidanceSql, ownTypedSql } from "./message-origin";
 import { PLACE_KEPT_MS } from "./message-place";
 import {
   getMessage,
@@ -388,6 +389,7 @@ import { missStaleRoutineRun, routineRunWaitingForComputer, routineRunWaitingFor
 import { closeRoutineRun, type RoutineRunEnd, recordRoutineReportMessage, routineFailureEnd } from "./routine-ledger";
 import {
   ACTIVE_RUN_STATUSES,
+  pendingConsultationGuidanceId,
   personAmong,
   type ReleaseReason,
   releaseHeldInbox,
@@ -1915,6 +1917,7 @@ async function executeRunInner(
     // a hand-off among them is being worked on again, not waiting on a person (`reportHandOffs`).
     if ((status === "waiting_approval" || status === "waiting_input") && !run.background)
       await releaseHeldInbox(db, deps.pubsub, run.id).catch(() => null);
+    if (status === "waiting_input") await wakePendingConsultationGuidance(db, run).catch(() => {});
     // It answered another agent's question (ADR 0034), or a task the right hand handed it: the asker hears it.
     if (channelRow && answersHandOffs(channelRow))
       await onConsultedRunFinished({ db, pubsub: deps.pubsub, judge: deps.context?.judge }, run, status, error).catch(
@@ -2670,6 +2673,7 @@ async function executeRunInner(
               eq(agentRuns.id, run.id),
               eq(agentRuns.status, "running"),
               sql`${agentRuns.pendingMessageIds} = ${`{${pending.join(",")}}`}::uuid[]`,
+              isNull(pendingConsultationGuidanceId),
             ),
           )
           .returning({ id: agentRuns.id });
@@ -9159,6 +9163,7 @@ async function lastPersonAmong(
         inArray(messages.id, ids),
         eq(messages.authorType, "person"),
         isNull(messages.deletedAt),
+        sql`not ${consultationGuidanceSql}`,
         sql`(${agentId}::uuid = any(${messages.mentionedAgentIds})
           or (${quoted} = 'agent' and ${messages.meta} #>> '{replyTo,author,id}' = ${agentId})
           or (cardinality(${messages.mentionedAgentIds}) = 0 and coalesce(${quoted}, '') <> 'agent'))`,

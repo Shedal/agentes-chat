@@ -6,7 +6,7 @@ import type { ModelGateway } from "../gateway";
 import type { IntentWriter } from "../intent-line";
 import { createLlmJudge, type Judge } from "../judge";
 import type { MachineCaller } from "../machine-hub";
-import { ownTyped } from "../message-origin";
+import { consultationGuidanceSql, ownTyped } from "../message-origin";
 import type { Message } from "../messages";
 import { cheapModelForOrg } from "../router";
 import { createLlmScheduleReader, type ScheduleReader } from "../schedule-reader";
@@ -117,13 +117,27 @@ export async function loadThread(
   const [root] = await db
     .select()
     .from(messages)
-    .where(and(eq(messages.orgId, orgId), eq(messages.id, threadRootId), isNull(messages.deletedAt)));
+    .where(
+      and(
+        eq(messages.orgId, orgId),
+        eq(messages.id, threadRootId),
+        isNull(messages.deletedAt),
+        sql`not ${consultationGuidanceSql}`,
+      ),
+    );
   // A confidential thread (ADR 0190) is nothing to summarize, reflect on or learn from: no other model reads it.
   if (!root || isConfidential(root.meta)) return null;
   const replies = await db
     .select()
     .from(messages)
-    .where(and(eq(messages.orgId, orgId), eq(messages.threadId, threadRootId), isNull(messages.deletedAt)))
+    .where(
+      and(
+        eq(messages.orgId, orgId),
+        eq(messages.threadId, threadRootId),
+        isNull(messages.deletedAt),
+        sql`not ${consultationGuidanceSql}`,
+      ),
+    )
     // The newest replies: past `limit` a long thread (a routine posting for days) must still end at its last message,
     // or its summary would stay frozen on the oldest ones.
     .orderBy(desc(messages.createdAt), desc(messages.id))
@@ -326,6 +340,7 @@ export async function ensurePeriodSummary(
         lt(messages.createdAt, period.to),
         // A confidential thread's messages (ADR 0190) are in no period's summary.
         sql`coalesce(${messages.meta}->>'confidential', '') <> 'true'`,
+        sql`not ${consultationGuidanceSql}`,
       ),
     )
     // The newest 500 of the period, oldest first (a busy week keeps its latest days).

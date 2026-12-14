@@ -20185,6 +20185,7 @@
       "whereDm": "智能体之间",
       "messages_other": "{{count}} 条消息",
       "readOnly": "只读。",
+      "chooseRecipient": "提及一位可用的智能体以发送消息。",
       "steer": "要调整方向，请和 {{name}} 对话。",
       "steer_female": "要调整方向，请和 {{name}} 对话。",
       "talk": "和 {{name}} 对话",

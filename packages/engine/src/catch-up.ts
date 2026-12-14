@@ -2,6 +2,7 @@ import { and, asc, desc, type Executor, eq, inArray, isNull, type SQL, schema, s
 import type { ReleasedAsks } from "./catch-up-triage";
 import { ago } from "./context";
 import { andList, cutText, possessive } from "./format";
+import { consultationGuidanceSql } from "./message-origin";
 import { landedAfterSql } from "./message-place";
 import { stripSentinel } from "./reply-policy";
 import { type AgentRun, replyThreadOf } from "./runs";
@@ -81,6 +82,7 @@ export async function catchUpText(
           landedAfterSql(messages, trigger.createdAt),
           sql`not (${messages.id} = any(${`{${skip.join(",")}}`}::uuid[]))`,
           isNull(messages.deletedAt),
+          sql`not ${consultationGuidanceSql}`,
           sql`${messages.meta}->'usageWait' is null and ${messages.meta}->'notice' is null`,
         ),
       )

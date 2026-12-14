@@ -21464,6 +21464,7 @@
       "messages_many": "{{count}} messaggi",
       "messages_other": "{{count}} messaggi",
       "readOnly": "Sola lettura.",
+      "chooseRecipient": "Menziona un agente disponibile per inviare il messaggio.",
       "steer": "Per cambiare direzione, parla con {{name}}.",
       "steer_female": "Per cambiare direzione, parla con {{name}}.",
       "talk": "Parla con {{name}}",
