@@ -169,7 +169,7 @@ export function createMockArtifacts(
   });
   /** The Drive's folders: none seeded (a test adds its own with `createFolder`). */
   const published = new Map<string, DriveLink>();
-  const scope = (orgId: string, target: DriveLinkTarget) => [orgId, target.artifactId, target.folderId].join("/");
+  const scope = (orgId: string, target: DriveLinkTarget) => `${orgId}/${target.artifactId}`;
   const folders = perOrg(async (): Promise<DriveFolder[]> => []);
   const inside = (all: DriveFolder[], id: string): Set<string> => {
     const out = new Set([id]);
@@ -320,26 +320,32 @@ export function createMockArtifacts(
       messageId: mockId("msg"),
     }),
     inspectLink: async (orgId, target) => ({
-      title: target.artifactId ? (await find(orgId, target.artifactId)).meta.title : "Drive",
-      count: target.artifactId ? 1 : (await store(orgId)).length,
+      title: (await find(orgId, target.artifactId)).meta.title,
+      count: 1,
       link: published.get(scope(orgId, target)) ?? null,
       snapshot: "reviewed",
     }),
     publishLink: async (orgId, input) => {
+      record("artifacts.publishLink", orgId, input);
       const link = {
         id: mockId("link"),
         url: "https://example.com/s/JDPd72S0FEKc24oiE9Rf4w",
-        expiresAt: new Date(Date.now() + input.minutes * 60_000).toISOString(),
+        viewUrl: "https://example.com/api/public-drive/JDPd72S0FEKc24oiE9Rf4w/view",
+        expiresAt: input.minutes === "never" ? null : new Date(Date.now() + input.minutes * 60_000).toISOString(),
       };
       published.set(scope(orgId, input), link);
       return link;
     },
     changeLink: async (_orgId, id, minutes) => {
       record("artifacts.changeLink", _orgId, id, minutes);
-      const link = Array.from(published.values()).find((item) => item.id === id);
-      if (!link) throw new MockNotFoundError("Link");
-      link.expiresAt = new Date(Date.now() + minutes * 60_000).toISOString();
-      return link;
+      const entry = Array.from(published.entries()).find(([, link]) => link.id === id);
+      if (!entry) throw new MockNotFoundError("Link");
+      const updated = {
+        ...entry[1],
+        expiresAt: minutes === "never" ? null : new Date(Date.now() + minutes * 60_000).toISOString(),
+      };
+      published.set(entry[0], updated);
+      return updated;
     },
     revokeLink: async (_orgId, id) => {
       for (const [key, link] of published) if (link.id === id) published.delete(key);

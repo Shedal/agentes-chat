@@ -3,6 +3,7 @@ import { workAuraColors } from "../agent/aura";
 import type { AgentColorName } from "../agent/engine.js";
 import { cx } from "../cx";
 import { Icon } from "../icons/Icon";
+import { PixelSpinner } from "./PixelSpinner";
 
 /** What an agent in a call is doing, for its chip: people get none. */
 export type CallTileState = "listening" | "thinking" | "speaking" | "joining";
@@ -18,7 +19,7 @@ export interface CallTileProps extends HTMLAttributes<HTMLDivElement> {
   video?: ReactNode;
   /** An agent's state, for its chip's mark and the joining look (the face waits, dimmed). */
   state?: CallTileState;
-  /** The chip's words ("Listening", "Ada will join in a moment"). */
+  /** The chip's words ("Ada will join in a moment"). */
   chip?: string;
   /** Speaking now: a ring round the tile in `color`'s tones. */
   speaking?: boolean;
@@ -63,7 +64,7 @@ export function CallTile({
       {backdrop && <div className="ac-call-tile__backdrop">{backdrop}</div>}
       {video ? <div className="ac-call-tile__video">{video}</div> : <div className="ac-call-tile__face">{face}</div>}
       <div className="ac-call-tile__foot">
-        <span className="ac-call-tile__name">
+        <span className="ac-call-tile__name" title={name}>
           {muted && (
             // Focusable so its tip reaches the keyboard too: at the voice limit it carries the why.
             // biome-ignore lint/a11y/noNoninteractiveTabindex: a mark whose tip says why it is there
@@ -71,9 +72,14 @@ export function CallTile({
               <Icon name="micOff" size={16} />
             </span>
           )}
-          {name}
+          <span className="ac-call-tile__who">{name}</span>
         </span>
-        {chip && <span className="ac-call-tile__chip">{chip}</span>}
+        {chip && (
+          <span className="ac-call-tile__chip">
+            {state === "thinking" && <PixelSpinner size={14} />}
+            {chip}
+          </span>
+        )}
       </div>
     </div>
   );
