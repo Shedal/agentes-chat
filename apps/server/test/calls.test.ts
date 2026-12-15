@@ -31,6 +31,7 @@ test("with no voice service nothing shows and every call route answers call.unav
   const available = await owner(`/api/app/organizations/${orgId}/calls/available`);
   expect(await available.json()).toEqual({ available: false });
   expect(await (await owner(`/api/app/organizations/${orgId}/calls/live`)).json()).toEqual([]);
+  expect(await (await owner(`/api/app/organizations/${orgId}/calls/presence`)).json()).toEqual([]);
   const res = await callIn(owner, orgId, channelId);
   expect(res.status).toBe(409);
   expect(await errorCode(res)).toBe("call.unavailable");
@@ -64,6 +65,8 @@ test("a call in a voice channel: start, the live list, an agent in, the transcri
   expect(join.url).toStartWith("wss://");
   const live = (await (await owner(`/api/app/organizations/${orgId}/calls/live`)).json()) as { id: string }[];
   expect(live.map((c) => c.id)).toEqual([call.id]);
+  const present = await (await owner(`/api/app/organizations/${orgId}/calls/presence`)).json();
+  expect(present).toEqual([{ kind: "person", id: expect.any(String), channelId: room.id }]);
   await owner(`/api/app/organizations/${orgId}/channels/${room.id}/members`, { json: { agentId } });
   const invited = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/agents`, { json: { agentId } });
   expect(invited.status).toBe(200);
@@ -108,6 +111,7 @@ test("someone outside the workspace reads nothing of its calls", async () => {
     available: false,
   });
   expect((await stranger(`/api/app/organizations/${orgId}/calls/live`)).status).toBe(403);
+  expect((await stranger(`/api/app/organizations/${orgId}/calls/presence`)).status).toBe(403);
 });
 
 test("a voice service that doesn't answer is a 503 with its own code, never our paths", async () => {
@@ -138,4 +142,32 @@ test("the activity ping is rate limited, and voices list and preview", async () 
   expect(sample.headers.get("content-type")).toBe("audio/mpeg");
   expect((await owner(`/api/app/organizations/${orgId}/voices/nope/preview`)).status).toBe(404);
   expect((await owner(`/api/app/organizations/${orgId}/voices/..%2Fconfig/preview`)).status).toBe(400);
+});
+
+test("the calls' own model is built from VOICE_REPLY_*: Chat Completions by default, the Messages API when asked", async () => {
+  const reply = {
+    VOICE_REPLY_URL: "https://api.example.com/",
+    VOICE_REPLY_API_KEY: "test-reply-key-not-real",
+    VOICE_REPLY_MODEL: "small-model",
+    VOICE_REPLY_PRICES: "0.1,0.4",
+  };
+  const built = async (env: Record<string, string>) => {
+    t = await createTestServer({ env, voice: createFakeVoiceService() });
+    const model = t.engine.calls?.serverModel;
+    await t.close();
+    t = undefined;
+    return model;
+  };
+  const openai = await built(reply);
+  expect(openai?.endpoint).toEqual({ style: "openai", baseURL: "https://api.example.com" });
+  expect(openai?.prices).toEqual({ input: 100, output: 400, cacheRead: 100, cacheWrite: 100 });
+  // Nano-USD per token: the Messages API's cache read is a tenth of input, its 5-minute write 1.25 times it.
+  expect(await built({ ...reply, VOICE_REPLY_STYLE: "anthropic" })).toMatchObject({
+    endpoint: { style: "anthropic", baseURL: "https://api.example.com" },
+    model: "small-model",
+    prices: { input: 100, output: 400, cacheRead: 10, cacheWrite: 125 },
+  });
+  expect(
+    (await built({ ...reply, VOICE_REPLY_STYLE: "anthropic", VOICE_REPLY_PRICES: "0.1,0.4,0.02,0.2" }))?.prices,
+  ).toEqual({ input: 100, output: 400, cacheRead: 20, cacheWrite: 200 });
 });
