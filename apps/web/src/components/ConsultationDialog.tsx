@@ -15,7 +15,7 @@ import {
   thoughtWithLine,
 } from "@agenteschat/client/lib/consult-group";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { clockAt, dayLabel, firstName, joinNames, namesText } from "@agenteschat/client/lib/format";
+import { dayLabel, firstName, joinNames, namesText } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { tooLongText, tooLongToSend } from "@agenteschat/client/lib/message-length";
 import { buildTimeline } from "@agenteschat/client/lib/timeline";
@@ -24,7 +24,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
-import { anchorsScroll } from "@/chat/anchor";
+import { anchorsScroll, markNewest } from "@/chat/anchor";
 import { tokenizeBody } from "@/chat/body";
 import { MessageBody } from "@/chat/MessageBody";
 import { AgentAvatar, AgentWho } from "@/components/AgentAvatar";
@@ -43,7 +43,7 @@ import { useToast } from "@/lib/toast";
  * wrote, and the cards it posted here (an approval, a question, a secret request), drawn as the conversation draws
  * them (`renderMessage`). The person who started an active delegation can send guidance to its participants when
  * the server allows it. The DM sends this page no events: it reloads while the question is out. It holds what was
- * said for that question alone, with its own count and time; "Ver a conversa
+ * said for that question alone. "Ver a conversa
  * inteira" puts the two agents' other questions from here around it, staying on this one. Opened from a row of several asked agents (`group`), it is named as the row is ("Theo ⇄ Atlas e
  * mais 1") and offers one choice per agent, saying where each stands, to read each exchange in turn.
  */
@@ -113,9 +113,12 @@ export function ConsultationDialog({
     setWholeOf(consultationId);
     if (all.isError) void all.refetch();
   };
+  const messageList = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (messageList.current) markNewest(messageList.current);
+  });
   // What came before lands above: the exchange keeps its place.
   const exchangeTop = useRef<HTMLDivElement>(null);
-  const messageList = useRef<HTMLElement>(null);
   const sentId = useRef<string | null>(null);
   useLayoutEffect(() => {
     if (whole) exchangeTop.current?.scrollIntoView({ block: "start" });
@@ -199,13 +202,19 @@ export function ConsultationDialog({
   const said =
     query.data?.messages.some((m) => m.author.id === c?.consultedAgentId && m.channelId !== channelId) ?? false;
 
-  // The read-only footer offers the conversation's composer as a way to talk to the asker.
-  const readOnly = (
+  // Read only. Beside the button that talks to the agent that asked, a lock says it on hover; with no such button, the
+  // words say it and where to steer.
+  const readOnly = asker ? (
+    <span className="consult-dialog__lock" title={t("chat.consultPanel.readOnly")}>
+      <Icon name="lock" size={16} />
+      <span className="ac-visually-hidden">{t("chat.consultPanel.readOnly")}</span>
+    </span>
+  ) : (
     <span className="ac-iconline">
       <Icon name="lock" size={16} />
       <span>
-        <b>{t("chat.consultPanel.readOnly")}</b>
-        {!asker && ` ${t("chat.consultPanel.steer", { name: from.name, context: from.context })}`}
+        <b>{t("chat.consultPanel.readOnly")}</b>{" "}
+        {t("chat.consultPanel.steer", { name: from.name, context: from.context })}
       </span>
     </span>
   );
@@ -291,15 +300,6 @@ export function ConsultationDialog({
           <MetaLine
             where={
               channelName ? t("chat.consultPanel.where", { channel: channelName }) : t("chat.consultPanel.whereDm")
-            }
-            parts={
-              // Its own exchange's, also with the whole conversation around it.
-              c && query.data?.messages.length
-                ? [
-                    t("chat.consultPanel.messages", { count: query.data.messages.length }),
-                    clockAt(i18n.language, c.createdAt),
-                  ]
-                : []
             }
           />
         }
