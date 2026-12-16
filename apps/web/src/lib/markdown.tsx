@@ -301,13 +301,12 @@ export interface MarkdownProps {
 const TASK = /^\[( |x|X)\]\s+([\s\S]*)$/;
 const CALLOUT = /^\[!([\w-]+)\][+-]?\s*(.*)$/i;
 
-/** Each child list belongs to its parent <li>. The bubble stamp reserves room on the final leaf. */
+/** Each child list belongs to its parent <li>. */
 function renderList(
   list: MdList,
   key: string,
   inline: (text: string, key: string) => ReactNode,
   message: boolean,
-  last = true,
 ): ReactNode {
   const L = list.ordered ? "ol" : "ul";
   const from = message && list.start !== undefined ? { counterReset: `md-ol ${list.start - 1}` } : undefined;
@@ -316,17 +315,10 @@ function renderList(
       {list.items.map((item, index) => {
         const itemKey = `${key}-${index}`;
         const children = list.sublists?.[index] ?? [];
-        const lastItem = last && index === list.items.length - 1;
-        const lastLeaf = message && lastItem && !children.length;
         const task = item.match(TASK);
         const done = task && task[1] !== " ";
         return (
-          <li
-            key={itemKey}
-            className={task ? "md__task" : undefined}
-            data-done={done || undefined}
-            data-md-last-item={lastLeaf || undefined}
-          >
+          <li key={itemKey} className={task ? "md__task" : undefined} data-done={done || undefined}>
             {task ? (
               <span className="md__task-line">
                 <span className="md__task-box" role="img" aria-label={done ? "✓" : "○"} />
@@ -335,9 +327,7 @@ function renderList(
             ) : (
               inline(item, itemKey)
             )}
-            {children.map((child, i) =>
-              renderList(child, `${itemKey}-list${i}`, inline, message, lastItem && i === children.length - 1),
-            )}
+            {children.map((child, i) => renderList(child, `${itemKey}-list${i}`, inline, message))}
           </li>
         );
       })}
