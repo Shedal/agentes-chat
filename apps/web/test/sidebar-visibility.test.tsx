@@ -111,10 +111,12 @@ describe("what a member's sidebar lists", () => {
       };
       await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
       await settle(8);
-      expect(agentRows()).toContain("Atlas");
+      const scroll = nav().querySelector(".sidebar__scroll");
+      expect(scroll?.getAttribute("data-pending")).toBe("true");
       expect(nav().querySelector('[data-section="favorites"]')).toBeNull();
       resume();
       await settle(8);
+      expect(scroll?.hasAttribute("data-pending")).toBe(false);
       expect(!!nav().querySelector('[data-section="favorites"]')).toBe(!empty);
       cleanup();
     }

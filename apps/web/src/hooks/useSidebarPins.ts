@@ -28,7 +28,7 @@ export function useSidebarFavorites() {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const toast = useToast();
-  const saved = useSidebarViewQuery(org.id).data;
+  const { data: saved, isLoading } = useSidebarViewQuery(org.id);
   const view = saved ?? SIDEBAR_VIEW_DEFAULT;
   const setView = useSetSidebarView(org.id);
   const dir = useDirectory(org.id);
@@ -70,6 +70,7 @@ export function useSidebarFavorites() {
   const pins: SidebarPins = { agents: ids("agent"), channels: ids("channel"), people: ids("person") };
   return {
     view,
+    isLoading,
     setView,
     /** Favoritos as keys (`agent:<id>`…), in order. */
     list,
