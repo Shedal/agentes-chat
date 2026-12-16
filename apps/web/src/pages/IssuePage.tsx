@@ -707,7 +707,11 @@ function WorkBox({ issue: i }: { issue: Issue }) {
                     : t("threads.status.working");
             return (
               <li key={d.number}>
-                <Link to="/org/$orgId/issues/$number" params={{ orgId: org.id, number: String(d.number) }}>
+                <Link
+                  to="/org/$orgId/issues/$number"
+                  params={{ orgId: org.id, number: String(d.number) }}
+                  className="ac-iconline"
+                >
                   <AgentAvatar agentId={d.agentId} name={name} size="sm" />
                   <span className="issue-work__text">
                     <b>

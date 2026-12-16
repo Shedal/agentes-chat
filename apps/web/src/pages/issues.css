@@ -2343,6 +2343,9 @@ html:not([data-pointer]) .task-talk__summary:focus-visible {
   }
 }
 
+.issue-handoffs .issue-subl li a > :first-child {
+  align-self: flex-start;
+}
 .issue-handoffs .issue-work__text small {
   display: -webkit-box;
   -webkit-line-clamp: 2;
