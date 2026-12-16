@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
+import { queryVisible } from "@/lib/activity-dom";
 
 /** The opener of a sheet that just went, for one taking its place in the same commit (opened from inside it). */
 let handedOver: HTMLElement | null = null;
@@ -50,7 +51,7 @@ export function useModalSheet(sheet: RefObject<HTMLElement | null>, keep?: strin
       const lost = !now || now === document.body || el.contains(now);
       const back = opener?.isConnected ? opener : replaced?.isConnected ? replaced : null;
       if (lost) {
-        const target = back ?? document.querySelector<HTMLElement>('[id^="composer-"]');
+        const target = back ?? queryVisible<HTMLElement>('[id^="composer-"]');
         if (!keepKeyboardClosed.current || (back && !back.closest(KEYBOARD_FIELD))) {
           target?.focus({ preventScroll: true });
         }
