@@ -40,6 +40,11 @@ and `dm_agents` in a DM. An agent that isn't in the channel joins it only for so
 403 `call.agent_not_member`). The service answers whether the agent is in or will join in a moment (its machines'
 live limit); the apps never say a call is full. Each agent gets one voice for every language, picked by the service
 the first time it joins (`agents.voice_id`), and a look for its face (`agents.call_look`: calm, natural, expressive).
+The server tells the service how the name reads (`voiceHint`: `feminine` or `masculine`, the same reading as the apps'
+grammar, `isFeminineName`) and who picked the voice it has (`voiceSource`). The service picks a voice of that kind
+while it has one free. A voice it picked (`agents.voice_source` `auto`, or null on older rows) that doesn't match the
+name is picked again on the next join; one a person chose in the agent's settings (`chosen`) never changes. An older
+service ignores both fields and answers the voice the agent has.
 
 **Talking.** When an agent is addressed, the service asks the server for its answer (`POST /api/voice/v1/reply`),
 which goes through the Model Gateway on the workspace's small model, streamed back as NDJSON and recorded as usage
@@ -48,6 +53,15 @@ is posted in the conversation as the person who said it, naming the agent (`/han
 agent's normal run takes it with its budget, tools and approvals. When that run ends, one read of its trigger message
 queues `call.say`, and the service speaks its answer when the room is quiet. Short written answers go in as the
 agent's own line (`/chat`).
+
+**The calls' own model.** A workspace signed in with a plan instead of an API key has no small model to answer
+with. `VOICE_REPLY_URL`, `VOICE_REPLY_API_KEY`, `VOICE_REPLY_MODEL` and `VOICE_REPLY_PRICES` (all four or none)
+name an OpenAI-compatible endpoint of the server's own that spoken answers and the recap use ahead of the
+workspace's models. Only the calls code holds it and hands it to `gateway.complete` per call (`OrgCall.server`), which
+calls it through the workspace-endpoint adapter (ADR 0146) after the standing check, and records usage with the
+workspace and the agent at its prices. Routing, summaries and agents' runs never see it, and no workspace is offered
+it. Unset, calls use the workspace's own models. `VOICE_REPLY_STYLE` (`openai` by default, or `anthropic`) names the
+endpoint's API, as for workspaces' endpoints; spoken answers ask for effort `none` on any model, the recap keeps its own.
 
 **Voice time.** The service keeps each workspace's monthly voice time and its price; the server never sees either.
 At the limit an agent stops speaking but keeps listening, taking notes and answering in the chat; the first time in
