@@ -93,7 +93,7 @@ describe("the sidebar on a phone (drawer)", () => {
 
   test("a left swipe opens Calendar details only when closed", async () => {
     onPhone();
-    await go("calendar");
+    await go("calendar?view=day");
     const toggle = document.querySelector(".cal-page button[data-open-right-swipe]") as HTMLElement;
     if (toggle.getAttribute("aria-expanded") === "true") await click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
