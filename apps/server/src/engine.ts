@@ -44,7 +44,6 @@ import {
   createChatToolSource,
   createClaudeCodeBrain,
   createCoAuthorToolSource,
-  createCodeSuggestionToolSource,
   createCommentToolSource,
   createConnectorToolSource,
   createContextToolSource,
@@ -85,6 +84,7 @@ import {
   createPassToolSource,
   createPermissionToolSource,
   createPersonAppsToolSource,
+  createPersonalBrowserToolSource,
   createProductHelpToolSource,
   createReactToolSource,
   createReleaseAsksToolSource,
@@ -117,6 +117,7 @@ import {
   deviceWaitHooks,
   type EmailArt,
   emailArtAt,
+  endpointPricesFromUsd,
   ensureCodeSessionsOn,
   envSpeechEngines,
   feedbackDestination,
@@ -140,10 +141,12 @@ import {
   missionTurnPermissions,
   noteWakeIntent,
   notifyOwnerOnBudget,
+  notifyPlatformAiRefused,
   OpencodeBrain,
   officeLiveExporter,
   outboundFetch,
   ownMcpFields,
+  platformCapFallback,
   platformCapJudge,
   prepareAgentCode,
   probeMcpServer,
@@ -319,7 +322,10 @@ export function buildEngine(o: EngineOptions) {
       gateway,
       resolveModel: (orgId) => smallModelFor({ db, gateway }, orgId, smallModels),
     });
-    context.judge = withJudgeFallback(
+    // Past the platform AI, the workspace's own key refusing its small model is the cap too, and its admins hear it
+    // once a month (ADR 0079 amendment of 2026-12-16).
+    const toldRefused = new Set<string>();
+    const fallback = withJudgeFallback(
       platformCapJudge(
         db,
         createJevJudge({
@@ -333,6 +339,12 @@ export function buildEngine(o: EngineOptions) {
       llmJudge,
       () => jevKey.usable(),
     );
+    context.judge = platformCapFallback(db, fallback, async (orgId, model, reason) => {
+      const month = new Date().toISOString().slice(0, 7);
+      if (toldRefused.has(`${orgId}:${month}`)) return;
+      toldRefused.add(`${orgId}:${month}`);
+      await notifyPlatformAiRefused({ db, pubsub: adapters.pubsub }, orgId, month, { model, reason });
+    });
   }
   context.intents =
     o.intents === undefined
@@ -375,6 +387,7 @@ export function buildEngine(o: EngineOptions) {
     db,
     pubsub: adapters.pubsub,
     replicaId: o.replicaId,
+    maxHellos: config.MACHINE_HELLOS_AT_ONCE,
     readyEmail: adapters.email.delivers ? { publicUrl: config.PUBLIC_URL, gateway } : null,
     errors: o.errors,
     keyWrappers,
@@ -535,8 +548,6 @@ export function buildEngine(o: EngineOptions) {
       }),
       createReactToolSource({ pubsub: adapters.pubsub }),
       createSayNowToolSource({ pubsub: adapters.pubsub }),
-      // An agent that programs on a computer suggests a code session for a change asked in the chat (ADR 0215 §11).
-      createCodeSuggestionToolSource(),
       // A GIF or the agent's sticker when asked (ADR 0091): listed by the workspace's switches and the agent's.
       createMediaToolSource({ pubsub: adapters.pubsub, gifs: adapters.gifs ?? null }),
       // Long work goes to the background and reports back by itself, on every brain (ADR 0121).
@@ -557,7 +568,11 @@ export function buildEngine(o: EngineOptions) {
       // Runs nobody called by name may stay quiet (reply-policy.ts): listed only for them.
       createPassToolSource(),
       createArtifactToolSource(artifacts, live),
-      createDriveLinkToolSource({ ...artifacts, secret: config.AGENTES_SECRET, publicUrl: config.PUBLIC_URL }),
+      createDriveLinkToolSource({
+        ...artifacts,
+        secret: config.AGENTES_SECRET,
+        publicUrl: config.DRIVE_PUBLIC_URL ?? config.PUBLIC_URL,
+      }),
       // A Drive file to an upload address an app handed out, from the server, for every brain.
       createSendFileToolSource({ ...artifacts, fetch: outboundFetch({ resolveHost: o.resolveHost }) }),
       // Spreadsheets, presentations and canvases agents edit with people, and images onto a canvas (ADR 0196, 0197);
@@ -667,6 +682,7 @@ export function buildEngine(o: EngineOptions) {
         rateLimiter: adapters.rateLimiter,
       }),
       browserTools,
+      createPersonalBrowserToolSource({ pubsub: adapters.pubsub, secret: config.AGENTES_SECRET }),
       // Reading the web, for every agent and run (ADR 0109): a search service when configured, else the agent's
       // own browser, else DuckDuckGo's HTML page.
       createWebToolSource({
@@ -963,8 +979,8 @@ export function buildEngine(o: EngineOptions) {
         }
       : null,
   };
-  // Calls with agents (ADR 0298): only with a voice service; spoken answers on the small model, the recap on the
-  // summary one.
+  // Calls with agents (ADR 0298): only with a voice service; spoken answers and the recap on the server's own model
+  // when set, else the workspace's small and summary ones.
   const calls: CallsEngine | undefined = adapters.voice
     ? {
         db,
@@ -973,6 +989,31 @@ export function buildEngine(o: EngineOptions) {
         gateway,
         replyModel: (orgId) => smallModelFor({ db, gateway }, orgId, smallModels),
         recapModel: (orgId) => resolveSummaryModel(context, orgId),
+        ...(config.VOICE_REPLY_URL &&
+        config.VOICE_REPLY_API_KEY &&
+        config.VOICE_REPLY_MODEL &&
+        config.VOICE_REPLY_PRICES
+          ? {
+              serverModel: {
+                endpoint: {
+                  style: config.VOICE_REPLY_STYLE ?? "openai",
+                  baseURL: config.VOICE_REPLY_URL.replace(/\/+$/, ""),
+                },
+                apiKey: config.VOICE_REPLY_API_KEY,
+                model: config.VOICE_REPLY_MODEL,
+                prices: endpointPricesFromUsd({
+                  // That API's 5-minute cache: a read at a tenth of the input price, a write at 1.25 times it.
+                  ...(config.VOICE_REPLY_STYLE === "anthropic"
+                    ? {
+                        cacheRead: config.VOICE_REPLY_PRICES.input / 10,
+                        cacheWrite: config.VOICE_REPLY_PRICES.input * 1.25,
+                      }
+                    : {}),
+                  ...config.VOICE_REPLY_PRICES,
+                }),
+              },
+            }
+          : {}),
         wake: () => void adapters.pubsub.publish(WAKE_TOPIC, { type: "wake" }).catch(() => {}),
       }
     : undefined;

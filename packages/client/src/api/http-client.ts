@@ -85,6 +85,8 @@ import type {
   ApprovalsLevel,
   AppsList,
   ArchivedChannel,
+  ArchiveHandover,
+  ArchiveImpact,
   Artifact,
   ArtifactDetail,
   ArtifactFilters,
@@ -97,6 +99,7 @@ import type {
   BlockState,
   BrainMachine,
   BrowserHandoff,
+  BrowserPairing,
   BrowserProfile,
   CalendarEvent,
   CalendarRange,
@@ -379,6 +382,8 @@ const artifactQuery = (f: ArtifactFilters) => ({
   who: f.who,
   sort: f.sort && f.sort !== "recent" ? f.sort : undefined,
   folder: f.folderId === null ? "root" : f.folderId,
+  limit: f.limit,
+  counts: f.counts === false ? "0" : undefined,
 });
 
 /**
@@ -984,7 +989,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         ),
       usageReport: (orgId, since) => request<UsageReport>(`${org(orgId)}/usage/report`, { query: { since } }),
       planUsage: (orgId) => request<OrgPlanUsage>(`${org(orgId)}/usage/plans`),
-      usageOverview: (orgId, period) => request<UsageOverview>(`${org(orgId)}/usage/overview`, { query: { period } }),
+      usageOverview: (orgId, period, account) =>
+        request<UsageOverview>(`${org(orgId)}/usage/overview`, { query: { period, account: account || undefined } }),
       peopleUsage: (orgId, period = {}) => request<PeopleUsage>(`${org(orgId)}/usage/people`, { query: period }),
       peopleUsageCsvUrl: (orgId, period = {}) => {
         const qs = new URLSearchParams(Object.entries(period).filter((e): e is [string, string] => !!e[1]));
@@ -1055,6 +1061,12 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       remove: async (orgId, groupId) =>
         (await request<{ groups: AgentGroup[] }>(`${org(orgId)}/agent-groups/${enc(groupId)}`, { method: "DELETE" }))
           .groups,
+      merge: async (orgId, groupId, into) =>
+        (
+          await request<{ groups: AgentGroup[] }>(`${org(orgId)}/agent-groups/${enc(groupId)}/merge`, {
+            json: { into },
+          })
+        ).groups,
       move: async (orgId, agentId, input) =>
         (
           await request<{ groups: AgentGroup[] }>(`${org(orgId)}/agents/${enc(agentId)}/group`, {
@@ -1129,7 +1141,11 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
             json: { audience },
           })
         ).mailboxes,
-      archive: (orgId, agentId) => request<void>(`${org(orgId)}/agents/${enc(agentId)}`, { method: "DELETE" }),
+      archive: (orgId, agentId, choices) =>
+        choices
+          ? request<ArchiveHandover>(`${org(orgId)}/agents/${enc(agentId)}/archive`, { json: choices })
+          : request<void>(`${org(orgId)}/agents/${enc(agentId)}`, { method: "DELETE" }).then(() => null),
+      archiveImpact: (orgId, agentId) => request<ArchiveImpact>(`${org(orgId)}/agents/${enc(agentId)}/archive-impact`),
       unarchive: (orgId, agentId) => request<void>(`${org(orgId)}/agents/${enc(agentId)}/unarchive`, { json: {} }),
       purge: (orgId, agentId) =>
         request<void>(`${org(orgId)}/agents/${enc(agentId)}`, { method: "DELETE", query: { purge: "true" } }),
@@ -1543,6 +1559,10 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         }),
     },
     devices: {
+      pairBrowser: (orgId) => request<BrowserPairing>(`${org(orgId)}/devices/browsers`, { json: {} }),
+      updateBrowser: (orgId, id, input) =>
+        request<void>(`${org(orgId)}/devices/browsers/${enc(id)}`, { method: "PATCH", json: input }),
+      removeBrowser: (orgId, id) => request<void>(`${org(orgId)}/devices/browsers/${enc(id)}`, { method: "DELETE" }),
       list: (orgId) => request<DevicesList>(`${org(orgId)}/devices`),
       updateComputer: (orgId, machineId, input) =>
         request<ComputerDevice>(`${org(orgId)}/devices/computers/${enc(machineId)}`, { method: "PATCH", json: input }),

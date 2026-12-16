@@ -13,7 +13,17 @@ export type CallVoice = "on" | "capped";
 export type CallLook = "calm" | "natural" | "expressive";
 export const CALL_LOOKS: readonly CallLook[] = ["calm", "natural", "expressive"];
 
-export interface CallParticipant {
+/**
+ * What someone's device last said about its microphone, camera and shared screen in the call (null: not said yet;
+ * absent from a server older than it).
+ */
+export interface CallMediaState {
+  micOn?: boolean | null;
+  cameraOn?: boolean | null;
+  screenOn?: boolean | null;
+}
+
+export interface CallParticipant extends CallMediaState {
   kind: CallParticipantKind;
   /** A person's user id or an agent's id. */
   id: string;
@@ -32,6 +42,13 @@ export interface CallView {
   participants: CallParticipant[];
 }
 
+/** Someone in a live call (`GET …/calls/presence`): `channelId` only for a channel I read or may join, never a DM. */
+export interface CallPresence {
+  kind: CallParticipantKind;
+  id: string;
+  channelId: string | null;
+}
+
 /** Where and how this device joins the call's media: the address comes from the server, never from the web's env. */
 export interface CallJoin {
   url: string;
@@ -48,6 +65,8 @@ export interface CallStarted {
 export interface CallVoiceOption {
   id: string;
   word: string;
+  /** Other voices that sound as this one does, and stand under it in a picker. */
+  also?: string[];
 }
 
 /** The words voices are named by (`call.voiceWords.*`). */
@@ -104,8 +123,11 @@ export interface CallRecapCard {
   decisions: string[];
   sections: { title: string; text: string; atMs: number | null }[];
   words: number;
-  state: "posted" | "tasks_made";
+  /** writing: posted as the call ended, still being summed up; failed: it couldn't be, the transcript stays. */
+  state: CallRecapState;
 }
+
+export type CallRecapState = "writing" | "posted" | "tasks_made" | "failed";
 
 /** Channel events about the channel's call. */
 export const CALL_CHANNEL_EVENTS = ["call.started", "call.updated", "call.ended"] as const;

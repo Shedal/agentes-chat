@@ -2,6 +2,8 @@ import { enc, type Requester } from "../api/http";
 import { withoutTrailingSlashes } from "../lib/server";
 import type {
   CallJoin,
+  CallMediaState,
+  CallPresence,
   CallPreviewLang,
   CallRecapCard,
   CallStarted,
@@ -16,6 +18,8 @@ export interface CallsApi {
   available(orgId: string): Promise<{ available: boolean }>;
   /** Live calls in conversations I can read: the sidebar's rosters. */
   live(orgId: string): Promise<CallView[]>;
+  /** Who is in a live call now; the call's channel only where I may see it (never a DM). */
+  presence(orgId: string): Promise<CallPresence[]>;
   get(orgId: string, callId: string): Promise<CallView>;
   /** Starts the conversation's call, or joins the one going on. `clientId` names this tab. */
   start(orgId: string, channelId: string, clientId: string): Promise<CallStarted>;
@@ -25,6 +29,8 @@ export interface CallsApi {
   decline(orgId: string, callId: string): Promise<void>;
   /** I spoke or pressed Stay: the call isn't idle. */
   activity(orgId: string, callId: string): Promise<void>;
+  /** My microphone, camera and screen now, for the sidebars of people outside the call. */
+  media(orgId: string, callId: string, media: CallMediaState): Promise<void>;
   inviteAgent(orgId: string, callId: string, agentId: string): Promise<CallView>;
   removeAgent(orgId: string, callId: string, agentId: string): Promise<CallView>;
   transcript(orgId: string, callId: string): Promise<{ items: CallTranscriptItem[] }>;
@@ -43,6 +49,7 @@ export function createCallsApi(request: Requester, options: { base?: string } = 
   return {
     available: (orgId) => request<{ available: boolean }>(`${org(orgId)}/calls/available`),
     live: (orgId) => request<CallView[]>(`${org(orgId)}/calls/live`),
+    presence: (orgId) => request<CallPresence[]>(`${org(orgId)}/calls/presence`),
     get: (orgId, callId) => request<CallView>(call(orgId, callId)),
     start: (orgId, channelId, clientId) =>
       request<CallStarted>(`${org(orgId)}/channels/${enc(channelId)}/call`, { json: { clientId } }),
@@ -50,6 +57,7 @@ export function createCallsApi(request: Requester, options: { base?: string } = 
     leave: (orgId, callId) => request<void>(`${call(orgId, callId)}/leave`, { json: {} }),
     decline: (orgId, callId) => request<void>(`${call(orgId, callId)}/decline`, { json: {} }),
     activity: (orgId, callId) => request<void>(`${call(orgId, callId)}/activity`, { json: {} }),
+    media: (orgId, callId, media) => request<void>(`${call(orgId, callId)}/media`, { json: media }),
     inviteAgent: (orgId, callId, agentId) => request<CallView>(`${call(orgId, callId)}/agents`, { json: { agentId } }),
     removeAgent: (orgId, callId, agentId) =>
       request<CallView>(`${call(orgId, callId)}/agents/${enc(agentId)}`, { method: "DELETE" }),
