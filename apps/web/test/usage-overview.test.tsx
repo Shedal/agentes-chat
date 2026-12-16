@@ -365,6 +365,15 @@ test("the usage summary refreshes while open and skips polling in a hidden brows
     await settle();
     expect(reads()).toEqual(refreshed.map((n) => n + 1));
 
+    await pick("Conta", /^ChatGPT/);
+    const picked = overview.mock.calls.at(-1);
+    expect(picked?.[2]).toContain(":codex:");
+    const accountReads = reads();
+    await tick();
+    await settle();
+    expect(overview.mock.calls.at(-1)).toEqual(picked);
+    expect(reads()).toEqual(accountReads.map((n, i) => n + (i < 2 ? 1 : 0)));
+
     const people = screen().getByRole("tab", { name: "Pessoas" });
     await act(async () => fireEvent.mouseDown(people, { button: 0 }));
     expect(people.getAttribute("aria-selected")).toBe("true");
