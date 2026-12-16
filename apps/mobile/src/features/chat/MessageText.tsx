@@ -4,13 +4,12 @@ import { memo, useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Icon, Text } from "@/ui";
 import { RADIUS } from "@/ui/radius";
-import { SPACE } from "@/ui/rhythm";
 import { useColors } from "../shared/hooks";
 import { tapHaptic } from "../shared/parts";
 import { ChartCard } from "./ChartCard";
 import { CodeCard } from "./CodeCard";
 import { keepOpen, keptOpen } from "./kept-sizes";
-import { blockGap, blocksOf, CHAT_TEXT_MAX_SCALE, type ChatText, type Inline } from "./logic";
+import { blockGap, blocksOf, CHAT_TEXT_MAX_SCALE, type ChatText, type Inline, LIST_DEPTH_INDENT } from "./logic";
 import { useRowLook, WordsSurfaceContext } from "./look";
 import { Spans } from "./MessageSpans";
 import { TableCard } from "./TableCard";
@@ -110,7 +109,7 @@ export const MessageText = memo(function MessageText({
               </Text>
             );
           case "bullet": {
-            const indent = b.depth ? { marginStart: b.depth * SPACE[3] } : undefined;
+            const indent = b.depth ? { marginStart: b.depth * LIST_DEPTH_INDENT } : undefined;
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: the blocks of one text, in order
               <View key={i} style={[styles.bullet, above, indent]}>

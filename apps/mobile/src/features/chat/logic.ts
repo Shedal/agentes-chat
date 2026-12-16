@@ -1219,6 +1219,8 @@ export type Block =
  * items 6 apart and 8 under the sentence that opens them, a heading 20 under what it ends and 4 over what it opens.
  */
 export const TEXT_RHYTHM = { block: 12, item: 6, intoList: 8, heading: 20, underHeading: 4 } as const;
+/** The indent of each nested list level, in the conversation and the text selection sheet. */
+export const LIST_DEPTH_INDENT = space[3];
 
 /** `TEXT_RHYTHM` above a block of `kind` coming after one of `prev` (none: the text's first, nothing above it). */
 export function blockGap(prev: Block["kind"] | undefined, kind: Block["kind"]): number {
