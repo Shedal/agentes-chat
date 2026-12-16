@@ -19,7 +19,7 @@ import { dayLabel, firstName, joinNames, namesText } from "@agenteschat/client/l
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { tooLongText, tooLongToSend } from "@agenteschat/client/lib/message-length";
 import { buildTimeline } from "@agenteschat/client/lib/timeline";
-import { Button, Composer, cx, DayDivider, Dialog, DialogFooter, Icon, Segmented } from "@agenteschat/ui";
+import { Button, Composer, cx, DayDivider, Dialog, DialogFooter, EmptyState, Icon, Segmented } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -334,7 +334,11 @@ export function ConsultationDialog({
         >
           {query.isLoading && <LoadingConversation />}
           {query.isError && !query.data && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
-          {query.isSuccess && !query.data && <p className="thread-origin">{t("chat.consultPanel.missing")}</p>}
+          {query.isSuccess && !query.data && (
+            <EmptyState size="panel" title={t("chat.consultPanel.missing")}>
+              {t("chat.consultPanel.missingWhy")}
+            </EmptyState>
+          )}
           {Boolean(query.data?.others) && !whole && (
             <div className="consult-dialog__whole">
               <Button variant="quiet" size="sm" loading={all.isFetching} onClick={openWhole}>
