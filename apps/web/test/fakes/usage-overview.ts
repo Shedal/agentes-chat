@@ -417,7 +417,7 @@ export function catalogEstimates(state: FakeState) {
       ...view,
       ...(money ? { customEstimate: true } : {}),
       outlook: view.outlook && { ...view.outlook, kind: "api", account: null, window: null, estimate: true },
-      sources: view.sources.map((source) =>
+      sources: (view.sources ?? []).map((source) =>
         source.type === "api"
           ? {
               ...source,
