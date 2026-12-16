@@ -5781,7 +5781,19 @@
       "thisRoutine": "Deze routine",
       "noteRoutine": "{{routine}} doet {{actions}} vanaf nu zelf, met elke waarde. Buiten deze routine blijft het vragen. Ongedaan maken: de instellingen van de routine.",
       "doneRoutine": "Goedgekeurd. {{routine}} vraagt dit niet meer.",
-      "undoRoutine": "Ongedaan maken kan bij de instellingen van de routine."
+      "undoRoutine": "Ongedaan maken kan bij de instellingen van de routine.",
+      "several_one": "Keurt deze en de volgende goed, met elke waarde.",
+      "several_other": "Keurt deze {{count}} en de volgende goed, met elke waarde.",
+      "off": {
+        "level": "{{name}} staat op Altijd vragen.",
+        "mail": "E-mailacties vragen elke keer om je akkoord.",
+        "outside": "Kwam via een webhook of een gekoppelde app: alleen deze keer.",
+        "asked": "{{name}} vroeg hier bewust om je akkoord.",
+        "once": "Dit verzoek geldt alleen deze keer.",
+        "cover": "Als vervanger keur je alleen deze keer goed.",
+        "named": "Altijd goedkeuren is alleen voor {{label}}.",
+        "owner": "{{name}} kreeg na het verzoek een andere eigenaar."
+      }
     },
     "valueLine": "{{label}}: {{value}}",
     "email": {
@@ -20240,6 +20252,17 @@
     },
     "details": "Details bekijken",
     "limits": "Limieten nu",
+    "bar": {
+      "label": "Limieten van {{name}}",
+      "left": "{{percent}} over",
+      "budget": "Budget",
+      "renews": "reset over {{time}}",
+      "minutes": "{{m}} min",
+      "hours": "{{h}} u",
+      "hoursMinutes": "{{h}} u {{m}} min",
+      "days": "{{d}} d",
+      "daysHours": "{{d}} d {{h}} u"
+    },
     "removedNote": "Dit account staat niet meer op een computer. Het gebruik ervan telt hier nog mee.",
     "oldNote": "Gebruik van voordat accounts werden vastgelegd, dus via welk account het ging is niet bekend.",
     "apiNone": "Geen agent denkt nu via de API.",

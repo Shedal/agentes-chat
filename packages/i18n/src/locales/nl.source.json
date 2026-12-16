@@ -14150,6 +14150,36 @@
   "approval.always.undoRoutine": {
     "value": "To undo it, go to the routine's settings."
   },
+  "approval.always.several": {
+    "value": {
+      "one": "Approves this one and the next ones, with any values.",
+      "other": "Approves these {{count}} and the next ones, with any values."
+    }
+  },
+  "approval.always.off.level": {
+    "value": "{{name}} is set to Always ask."
+  },
+  "approval.always.off.mail": {
+    "value": "Email actions ask every time."
+  },
+  "approval.always.off.outside": {
+    "value": "This came from a webhook or an integrated app: this time only."
+  },
+  "approval.always.off.asked": {
+    "value": "{{name}} asked for this on purpose."
+  },
+  "approval.always.off.once": {
+    "value": "This request is for this time only."
+  },
+  "approval.always.off.cover": {
+    "value": "Covering for someone, you approve this time only."
+  },
+  "approval.always.off.named": {
+    "value": "Only {{label}} can always approve this."
+  },
+  "approval.always.off.owner": {
+    "value": "{{name}} changed hands after asking."
+  },
   "approval.valueLine": {
     "value": "{{label}}: {{value}}"
   },
@@ -49362,6 +49392,33 @@
   },
   "usageOverview.limits": {
     "value": "Limits now"
+  },
+  "usageOverview.bar.label": {
+    "value": "Limits of {{name}}"
+  },
+  "usageOverview.bar.left": {
+    "value": "{{percent}} left"
+  },
+  "usageOverview.bar.budget": {
+    "value": "Budget"
+  },
+  "usageOverview.bar.renews": {
+    "value": "renews in {{time}}"
+  },
+  "usageOverview.bar.minutes": {
+    "value": "{{m}} min"
+  },
+  "usageOverview.bar.hours": {
+    "value": "{{h}} h"
+  },
+  "usageOverview.bar.hoursMinutes": {
+    "value": "{{h}} h {{m}} min"
+  },
+  "usageOverview.bar.days": {
+    "value": "{{d}} d"
+  },
+  "usageOverview.bar.daysHours": {
+    "value": "{{d}} d {{h}} h"
   },
   "usageOverview.removedNote": {
     "value": "This account is no longer on any computer. Its usage still counts here."

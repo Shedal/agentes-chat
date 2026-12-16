@@ -6288,6 +6288,18 @@ export const ptBR = {
         "{{routine}} faz {{actions}} sozinha de agora em diante, com qualquer valor. Fora desta rotina continua pedindo. Para desfazer: configurações da rotina.",
       doneRoutine: "Aprovado. {{routine}} não pede mais para isso.",
       undoRoutine: "Para desfazer, vá nas configurações da rotina.",
+      several_one: "Aprova este e os próximos, com qualquer valor.",
+      several_other: "Aprova os {{count}} e os próximos, com qualquer valor.",
+      off: {
+        level: "{{name}} está em Sempre perguntar.",
+        mail: "Ações de e-mail pedem o ok toda vez.",
+        outside: "Veio de um webhook ou de um app integrado: vale só desta vez.",
+        asked: "{{name}} pediu este ok de propósito.",
+        once: "Este pedido vale só desta vez.",
+        cover: "Cobrindo alguém, você aprova só desta vez.",
+        named: "Aprovar sempre é só para {{label}}.",
+        owner: "{{name}} mudou de dono depois de pedir.",
+      },
     },
     valueLine: "{{label}}: {{value}}",
     email: {
@@ -21051,6 +21063,21 @@ export const ptBR = {
     details: "Ver detalhes",
     /** The view of one account: its windows now, under its chart. */
     limits: "Limites agora",
+    /** The bars of the list by account: what is left of each window and when it renews, the time left marked. */
+    bar: {
+      /** Every bar of one account, for a screen reader. */
+      label: "Limites de {{name}}",
+      left: "{{percent}} livre",
+      /** The API's month against the budgets of its agents. */
+      budget: "Orçamento",
+      renews: "renova em {{time}}",
+      /** How long until it renews, in the tag at the end of a bar. */
+      minutes: "{{m}} min",
+      hours: "{{h}} h",
+      hoursMinutes: "{{h}} h {{m}} min",
+      days: "{{d}} d",
+      daysHours: "{{d}} d {{h}} h",
+    },
     removedNote: "Esta conta não está mais em nenhum computador. O uso dela continua contado aqui.",
     oldNote: "Uso de antes de registrarmos as contas, então não dá para saber por qual conta foi.",
     apiNone: "Nenhum agente pensa pela API agora.",

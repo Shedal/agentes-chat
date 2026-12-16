@@ -5784,7 +5784,19 @@
       "thisRoutine": "Diese Routine",
       "noteRoutine": "{{routine}} erledigt das ab jetzt selbstständig, mit beliebigen Werten: {{actions}}. Außerhalb dieser Routine wird weiter gefragt. Rückgängig machen: in den Einstellungen der Routine.",
       "doneRoutine": "Freigegeben. {{routine}} fragt danach nicht mehr.",
-      "undoRoutine": "Zum Rückgängigmachen geh in die Einstellungen der Routine."
+      "undoRoutine": "Zum Rückgängigmachen geh in die Einstellungen der Routine.",
+      "several_one": "Gibt diese und die nächsten frei, mit beliebigen Werten.",
+      "several_other": "Gibt diese {{count}} und die nächsten frei, mit beliebigen Werten.",
+      "off": {
+        "level": "{{name}} steht auf Immer fragen.",
+        "mail": "E-Mail-Aktionen brauchen jedes Mal dein OK.",
+        "outside": "Kam über einen Webhook oder eine verbundene App: nur dieses Mal.",
+        "asked": "{{name}} hat bewusst um dieses OK gebeten.",
+        "once": "Diese Anfrage gilt nur dieses Mal.",
+        "cover": "Als Vertretung gibst du nur dieses Mal frei.",
+        "named": "Immer freigeben gibt es nur für {{label}}.",
+        "owner": "{{name}} hat nach der Anfrage eine andere verantwortliche Person."
+      }
     },
     "valueLine": "{{label}}: {{value}}",
     "email": {
@@ -20176,6 +20188,17 @@
     },
     "details": "Details ansehen",
     "limits": "Limits jetzt",
+    "bar": {
+      "label": "Limits von {{name}}",
+      "left": "{{percent}} übrig",
+      "budget": "Budget",
+      "renews": "setzt sich in {{time}} zurück",
+      "minutes": "{{m}} Min.",
+      "hours": "{{h}} Std.",
+      "hoursMinutes": "{{h}} Std. {{m}} Min.",
+      "days": "{{d}} T.",
+      "daysHours": "{{d}} T. {{h}} Std."
+    },
     "removedNote": "Dieses Konto ist auf keinem Computer mehr. Seine Nutzung zählt hier weiter.",
     "oldNote": "Nutzung aus der Zeit, bevor Konten erfasst wurden, daher ist nicht bekannt, über welches Konto sie lief.",
     "apiNone": "Derzeit denkt kein Agent über die API.",

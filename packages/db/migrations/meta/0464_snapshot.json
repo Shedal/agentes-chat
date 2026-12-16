@@ -1,6 +1,6 @@
 {
-  "id": "c7ca270a-081d-4bd4-b92e-e9373d5deae5",
-  "prevId": "d913f170-771e-440d-ac44-3abe6771cb4e",
+  "id": "66a8115f-b048-474e-82eb-4145d005e4b1",
+  "prevId": "fa76cd32-ee86-4f92-bb9d-135efb6ddb6a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -392,12 +392,6 @@
         "context_tokens": {
           "name": "context_tokens",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "native_delegation": {
-          "name": "native_delegation",
-          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },
@@ -7707,6 +7701,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "retired_at": {
+          "name": "retired_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -7733,6 +7733,7 @@
             }
           ],
           "isUnique": true,
+          "where": "\"oauth_clients\".\"retired_at\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -21850,6 +21851,12 @@
         "approve_always": {
           "name": "approve_always",
           "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approve_always_off": {
+          "name": "approve_always_off",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
