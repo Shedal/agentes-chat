@@ -1421,6 +1421,23 @@ describe("what the agent thinks with changes: its computer waits look again", ()
   });
 });
 
+test("the brain read returns the saved API model and effort separately from computer models", async () => {
+  const { fx, deps } = await world();
+  const model = `custom:${fx.credential.id}:example-reasoning-model`;
+  const brain = () => getAgentBrain(deps, fx.owner.id, fx.org.id, fx.agent.id);
+  const agent = (patch: Partial<typeof schema.agents.$inferInsert>) =>
+    fx.db.update(schema.agents).set(patch).where(eq(schema.agents.id, fx.agent.id));
+  await agent({ model });
+  await setAgentBrain(deps, fx.owner.id, fx.org.id, fx.agent.id, { brain: "model", effort: "medium" });
+  expect(await brain()).toMatchObject({ apiModel: model, model: null, effectiveModel: null, effort: "medium" });
+  await agent({ model: "auto" });
+  expect((await brain()).apiModel).toBe("auto");
+  await agent({ brain: "claude_code", brainModel: "sonnet" });
+  const computer = await brain();
+  expect(computer).toMatchObject({ model: "sonnet", effectiveModel: "sonnet" });
+  expect(computer.apiModel).toBeUndefined();
+});
+
 describe("the key an agent on the API thinks with (the picker's Conta)", () => {
   test("its own key; else its provider's, though nobody made it the default; none without one or on a plan", async () => {
     const { fx, deps } = await world();

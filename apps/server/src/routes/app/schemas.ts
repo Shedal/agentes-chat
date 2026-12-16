@@ -1462,6 +1462,9 @@ export const AgentBrain = z
       description:
         "As stored; null = the brain's default. Always null for the `model` brain: an agent on an API key or a workspace endpoint keeps its model in the agent's own `model` (`GET …/agents/{agentId}`).",
     }),
+    apiModel: z.string().optional().openapi({
+      description: "The agent's selected API model, including Auto. Returned for API agents outside personal scope.",
+    }),
     effectiveModel: z.string().nullable().openapi({
       description:
         'What a computer brain runs with (`model` or its default). Null for the `model` brain, which is not "no model": read the agent\'s `model` and `credentialId`.',

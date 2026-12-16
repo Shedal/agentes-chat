@@ -766,6 +766,8 @@ export interface AgentBrainView {
   brain: BrainKind;
   /** As stored (null = the brain's default). */
   model: string | null;
+  /** The agent's selected API model, returned by the workspace brain read. */
+  apiModel?: string;
   /** What it runs with (`model ?? defaultModel`), null for the model brain: its model is the agent's own `model`. */
   effectiveModel: string | null;
   /**
@@ -1424,6 +1426,7 @@ export async function getAgentBrain(
   ]);
   return {
     ...view(agent, machine, machines, accounts, userId, roleIds, admin),
+    ...(brainOf(agent.brain) === "model" ? { apiModel: agent.model } : {}),
     keys,
     keyId: inUse?.id ?? null,
     ...(access.scope ? { workspaceAi: await workspaceAi(deps.db, access.agent, userId) } : {}),

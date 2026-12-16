@@ -219,9 +219,10 @@ export function useAiChoice(orgId: string, target: AiChoiceTarget): AiChoiceStat
           // Lodi on the API is the workspace's, whose model isn't theirs to change.
           if (choice.brain === "model") {
             const { model, ...rest } = choice;
+            const setModel = model && (current?.brain !== "model" || model !== current.model);
             const fields = {
               ...(choice.key !== undefined ? { credentialId: choice.key } : {}),
-              ...(model ? { model } : {}),
+              ...(setModel ? { model } : {}),
             };
             if (scope !== "mine" && Object.keys(fields).length > 0)
               await api.agents.update(orgId, target.agentId, fields);
@@ -259,6 +260,7 @@ export function useAiChoice(orgId: string, target: AiChoiceTarget): AiChoiceStat
       }
     },
     onSuccess: () => {
+      if (brainTarget) void qc.invalidateQueries({ queryKey: keys.agentBrain(orgId, target.agentId) });
       if (brainTarget || target.kind === "agents")
         for (const key of [keys.agentPages(orgId), keys.agents(orgId), keys.aiStatus(orgId)])
           void qc.invalidateQueries({ queryKey: key });
@@ -296,6 +298,7 @@ export function currentOf(
       brain: AiChoice["brain"];
       account: string | null;
       model: string | null;
+      apiModel?: string;
       effort: AiChoice["effort"];
       computer: { machineId: string } | null;
       keyId?: string | null;
@@ -321,7 +324,7 @@ export function currentOf(
         brain: b.brain,
         account: b.brain === "model" ? null : b.account,
         machineId: b.computer?.machineId ?? null,
-        model: b.model,
+        model: b.brain === "model" ? (b.apiModel ?? b.model) : b.model,
         effort: b.effort,
         ...(b.brain === "model" && b.keyId ? { usesKey: b.keyId } : {}),
       };

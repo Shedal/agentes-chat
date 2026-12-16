@@ -7624,6 +7624,8 @@ export interface AgentBrain {
   brain: BrainKind;
   /** As stored; null = the brain's default. */
   model: string | null;
+  /** The agent's selected API model. Absent on plans, in personal scope and on older servers. */
+  apiModel?: string;
   effectiveModel: string | null;
   /** `os`: its system, where a plan doesn't run there (absent: an older server). */
   computer: { machineId: string; name: string; online: boolean; os?: string } | null;

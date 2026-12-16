@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import type { Agent, AgentBrain, AgentBrainInput, MachineAccount } from "@agenteschat/client";
+import { type Agent, type AgentBrain, type AgentBrainInput, keys, type MachineAccount } from "@agenteschat/client";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -301,6 +301,61 @@ describe("Quem pensa: Automático", () => {
     await settle(4);
     expect(brainCalls(state)).toEqual([{ brain: "model", contextTokens: null }]);
   });
+});
+
+test("an API agent reopens with its saved endpoint model and newly chosen effort", async () => {
+  const credentialId = "11111111-1111-4111-8111-111111111111";
+  const modelName = "example-reasoning-model";
+  const model = `custom:${credentialId}:${modelName}`;
+  const state = seedState();
+  state.credentials.push({
+    id: credentialId,
+    provider: "custom",
+    label: "Workspace endpoint",
+    keyHint: "abcd",
+    createdAt: new Date().toISOString(),
+    revokedAt: null,
+    endpoint: { style: "openai", baseURL: "https://example.com/v1", models: [] },
+  });
+  state.extraModels = [
+    {
+      id: model,
+      provider: "custom",
+      label: "Example Reasoning Model",
+      inputUsdPerMTok: 1,
+      outputUsdPerMTok: 1,
+      endpoint: { credentialId, name: modelName },
+      efforts: ["low", "medium"],
+    },
+  ];
+  const api = createFakeApi(state);
+  await api.agents.update(ORG_ID, ADA_ID, { model, credentialId });
+  await api.agents.setBrain(ORG_ID, ADA_ID, { brain: "model", effort: "low" });
+  const brain = api.agents.brain;
+  api.agents.brain = async (orgId, agentId) => ({
+    ...(await brain(orgId, agentId)),
+    apiModel: state.agents.find((a) => a.id === agentId)?.model,
+    keyId: credentialId,
+  });
+  const { services } = await open(state, api);
+
+  const dialog = await brainDialog();
+  const modelField = (box: HTMLElement) => within(box).getByRole("combobox", { name: "Modelo" });
+  const effortField = (box: HTMLElement) => within(box).getByRole("combobox", { name: "Esforço" });
+  expect(modelField(dialog).textContent).toBe("Example Reasoning Model");
+  expect(effortField(dialog).textContent).toBe("Baixo");
+  await act(async () => fireEvent.keyDown(effortField(dialog), { key: "Enter" }));
+  await settle(3);
+  await click(screen().getByRole("option", { name: "Médio" }));
+  await settle(8);
+  expect(brainCalls(state).at(-1)).toEqual({ brain: "model", effort: "medium" });
+  expect(state.calls.filter((c) => c.method === "agents.update")).toHaveLength(1);
+  expect(services.queryClient.getQueryData(keys.agentBrain(ORG_ID, ADA_ID))).toMatchObject({ effort: "medium" });
+  await done(dialog);
+
+  const reopened = await brainDialog();
+  expect(modelField(reopened).textContent).toBe("Example Reasoning Model");
+  expect(effortField(reopened).textContent).toBe("Médio");
 });
 
 describe("Velocidade (ADR 0149)", () => {
