@@ -203,6 +203,20 @@ describe("what a row chooses and saves", () => {
     // A model the catalog doesn't list takes up to high; Claude 5.5's row lists every level.
     expect(aiChoiceEfforts(k, "claude-a", [])).toEqual(["low", "medium", "high"]);
     expect(aiChoiceEfforts(k, "claude-opus-5-5", [])).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    const custom = "custom:key1:flash";
+    expect(
+      aiChoiceEfforts(
+        k,
+        custom,
+        [],
+        [
+          { id: "custom:key2:flash", efforts: ["medium"] },
+          { id: custom, efforts: ["low", "high", "max"] },
+        ],
+      ),
+    ).toEqual(["low", "high", "max"]);
+    expect(aiChoiceEfforts(k, custom, [], [{ id: custom, efforts: [] }])).toEqual([]);
+    expect(aiChoiceEfforts(k, custom, [], [{ id: custom }])).toEqual(["low", "medium", "high"]);
   });
 
   test("the current choice as each target's own view says it", () => {
@@ -242,6 +256,17 @@ describe("what a row chooses and saves", () => {
     // A key just picked wins over the one in use; a plan has none.
     expect(chosen([key("k1"), key("k2")], { brain: "model", key: "k1", usesKey: "k2" })).toEqual(["key:k1"]);
     expect(currentOf(agent, { brain: { ...brain, brain: "claude_code", keyId: "k2" } })).not.toHaveProperty("usesKey");
+  });
+
+  test("on the API, the model is the agent's own, which its brain's view leaves out", () => {
+    const brain = { brain: "model" as const, account: null, model: null, effort: null, computer: null };
+    const agent = { kind: "agent" as const, agentId: "a" };
+    expect(currentOf(agent, { brain, apiModel: "claude-sonnet-5-5" })).toMatchObject({ model: "claude-sonnet-5-5" });
+    // Not known yet: the view's own, as before.
+    expect(currentOf(agent, { brain })).toMatchObject({ model: null });
+    // A computer's brain says its model itself.
+    const onPlan = { ...brain, brain: "claude_code" as const, account: "w1", model: "opus" };
+    expect(currentOf(agent, { brain: onPlan, apiModel: "claude-sonnet-5-5" })).toMatchObject({ model: "opus" });
   });
 });
 

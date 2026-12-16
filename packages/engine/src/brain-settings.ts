@@ -16,6 +16,7 @@ import {
   GROK_WINDOWS_PROTOCOL,
   isBrainEffort,
   isBrainSpeed,
+  isContextTokens,
   OPENCODE_ACP_PROTOCOL,
   OPENCODE_PROTOCOL,
   type OwnPlanUsage,
@@ -38,11 +39,12 @@ import {
 } from "@agenteschat/db";
 import {
   AUTO_MODEL,
-  type ContextLimit,
   catalogModelOf,
   contextWindowOf,
   isAutoModel,
   isContextLimit,
+  isImageModel,
+  looksLikeImageModel,
   MODEL_CATALOG,
   makerOfModel,
   modelProvider,
@@ -490,6 +492,15 @@ export function normalizeBrainModel(
   if (kind === "model") {
     throw new ValidationError("The API brain uses the agent's model", "brain.invalid_model");
   }
+  // Image models never think (ADR 0197): a run on one fails its first turn every time. Before the stored check, so a
+  // save that repeats one doesn't keep it.
+  if (isImageModel(v) || looksLikeImageModel(v) || /nano-?banana/i.test(v)) {
+    throw new ValidationError(
+      `${v} is an image model: an agent thinks with a chat model and makes pictures with generate_image (the workspace's image AI) or its CLI's own image tool. Leave its model on auto.`,
+      "brain.invalid_model",
+      { brain: kind, model: v },
+    );
+  }
   // The apps send the model with every save, and a plan's list may have dropped it since: repeating it is no new choice.
   if (v === stored) return v;
   // "Automático": each run picks the tier (`auto-model.ts`).
@@ -789,8 +800,8 @@ export interface AgentBrainView {
   effort: BrainEffortSetting | null;
   /** How fast it answers in conversations (ADR 0149): kept whatever it thinks with, applied only where it fits. */
   speed: BrainSpeed;
-  /** The most context it reads, in tokens (`CONTEXT_LIMITS`, any brain); null = its model's window. */
-  contextTokens: ContextLimit | null;
+  /** Include a previously stored non-preset limit so it can be seen and cleared. New choices use CONTEXT_LIMITS. */
+  contextTokens: number | null;
   /**
    * The accounts on its computer it may think with, both kinds ([] without a computer): its owner's, every one that
    * serves the whole workspace (ADR 0059 §3), and the one it thinks with; emails only of the caller's own.
@@ -1003,7 +1014,7 @@ function view(
     accountPinned: agent.brainAccountPinned,
     effort: isBrainEffortSetting(agent.brainEffort) ? agent.brainEffort : null,
     speed: isBrainSpeed(agent.brainSpeed) ? agent.brainSpeed : "standard",
-    contextTokens: isContextLimit(agent.contextTokens) ? agent.contextTokens : null,
+    contextTokens: isContextTokens(agent.contextTokens) ? agent.contextTokens : null,
     ...listed,
     // The right hand keeps its audience: the switch says whether other people's DMs think with the plan. Any other
     // agent answers only its owner when it does itself, or when its plan's "Atender todos" does.
