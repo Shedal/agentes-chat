@@ -253,7 +253,12 @@ test("an Entra app serves only its configured MCP endpoint and uses scopes for s
         issuer,
         authorization_endpoint: `${endpoint}/authorize`,
         token_endpoint: tokenEndpoint,
+        registration_endpoint: `${endpoint}/register`,
+        client_id_metadata_document_supported: true,
       });
+    if (url.href === `${endpoint}/register`) {
+      return Response.json({ client_id: "dynamic-client" }, { status: 201 });
+    }
     if (url.href === `${endpoint}/token`) {
       sent.push(new URLSearchParams(String(init?.body)));
       return Response.json({ access_token: "fixture-access", refresh_token: "fixture-refresh", expires_in: 3600 });

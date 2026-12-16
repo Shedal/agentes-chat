@@ -1123,8 +1123,16 @@ export async function beginMcpOAuth(
   // offline_access.
   const asked = oauthScope(meta, [...(presetForServer(input.serverUrl)?.scopes ?? input.scopes)]);
   const registration = mcpRegistrationKey(input.issuer, input.serverUrl);
+  const https = oauthRedirectUri(deps.publicUrl);
+  // Started at the server's loopback origin (ADR 0265 §5): back there when its client was registered with it, since
+  // this computer's own browser may not reach `PUBLIC_URL`; else `PUBLIC_URL`'s, as everywhere else.
+  const loopback = deps.atLoopback && deps.loopbackUrl ? oauthRedirectUri(deps.loopbackUrl) : null;
+  // Where this sign-in may come back to this server: a client that lists none of them was registered for another
+  // address of it (`PUBLIC_URL` changed) and is never sent one it doesn't know.
+  const returns = loopback ? [loopback, https] : [https];
   const client = await ensureOAuthClient(deps, orgId, registration, meta, {
     redirectUris: oauthRedirectUris(deps),
+    returns,
     scope: asked,
     preferCimd: !wantsRelay && presetForServer(input.serverUrl)?.prefersCimd === true,
     relay: wantsRelay,
@@ -1148,11 +1156,13 @@ export async function beginMcpOAuth(
   const usesEntra = entraRegistration(registration);
   if (usesEntra && !input.personal)
     throw new ValidationError("Choose Personal to connect with your Entra identity", "connector.personal_required");
-  const https = oauthRedirectUri(deps.publicUrl);
   const registered = client.redirectUris ?? [];
-  // An admin's own app returns where they registered it. A client whose server refused our https callback returns
-  // only through the desktop app, whoever asks.
-  const relay = !client.providedByPerson && (wantsRelay || (registered.length > 0 && !registered.includes(https)));
+  // An admin's own app returns where they registered it. A client that lists none of this sign-in's returns (its
+  // server refused our https callback, or it was registered for this server's old address and nobody registers
+  // anew now) returns only through the desktop app, whoever asks.
+  const relay =
+    !client.providedByPerson &&
+    (wantsRelay || (registered.length > 0 && !returns.some((uri) => registered.includes(uri))));
   // The spelling of this computer's address the vendor takes, else the other one it was registered with.
   const preferred = relayRedirectUri(computer?.loopback);
   const relayUri = relay ? (registered.includes(preferred) ? preferred : registered.find(isRelayRedirect)) : undefined;
@@ -1161,10 +1171,8 @@ export async function beginMcpOAuth(
     if (computer) throw closed();
     return { status: "needs_key", reason: "not_approved" };
   }
-  // Started at the server's loopback origin (ADR 0265 §5): back there when its client was registered with it, since
-  // this computer's own browser may not reach `PUBLIC_URL`; else `PUBLIC_URL`'s, as everywhere else.
-  const loopback = deps.atLoopback && deps.loopbackUrl ? oauthRedirectUri(deps.loopbackUrl) : null;
-  const redirectUri = relayUri ?? (loopback && registered.includes(loopback) ? loopback : https);
+  const redirectUri =
+    relayUri ?? (!client.providedByPerson && loopback && registered.includes(loopback) ? loopback : https);
   // An admin's own app asks for the scopes they typed, when they typed any.
   const scope = (client.providedByPerson && client.scope) || asked;
   const state = randomToken(32);

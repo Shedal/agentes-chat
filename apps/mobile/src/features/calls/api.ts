@@ -1,12 +1,23 @@
 import { type ApiClient, createRequester, enc } from "@agenteschat/client";
 import { authedFetch } from "@/lib/auth";
 import { serverUrl } from "@/lib/server";
-import type { CallJoin, CallLook, CallStart, CallView, TranscriptItem, VoiceOption } from "./types";
+import type {
+  CallJoin,
+  CallLook,
+  CallMedia,
+  CallPresence,
+  CallStart,
+  CallView,
+  TranscriptItem,
+  VoiceOption,
+} from "./types";
 
 /** The calls routes (`/api/app/organizations/{orgId}/…`, ADR 0297). */
 export interface CallsApi {
   available(orgId: string): Promise<{ available: boolean }>;
   live(orgId: string): Promise<CallView[]>;
+  /** Who is in a live call now; the call's channel only where I may see it (never a DM). */
+  presence(orgId: string): Promise<CallPresence[]>;
   get(orgId: string, callId: string): Promise<CallView>;
   /** Starts the conversation's call, or joins the one already live there. */
   start(orgId: string, channelId: string, clientId: string): Promise<CallStart>;
@@ -14,6 +25,8 @@ export interface CallsApi {
   leave(orgId: string, callId: string): Promise<void>;
   decline(orgId: string, callId: string): Promise<void>;
   activity(orgId: string, callId: string): Promise<void>;
+  /** This phone's microphone, camera and screen now, for the sidebars of people outside the call. */
+  media(orgId: string, callId: string, media: CallMedia): Promise<void>;
   addAgent(orgId: string, callId: string, agentId: string): Promise<CallView>;
   removeAgent(orgId: string, callId: string, agentId: string): Promise<void>;
   transcript(orgId: string, callId: string): Promise<{ items: TranscriptItem[] }>;
@@ -34,6 +47,7 @@ function httpCalls(): CallsApi {
   return {
     available: (orgId) => request(`${org(orgId)}/calls/available`),
     live: (orgId) => request(`${org(orgId)}/calls/live`),
+    presence: (orgId) => request(`${org(orgId)}/calls/presence`),
     get: (orgId, callId) => request(call(orgId, callId)),
     start: (orgId, channelId, clientId) =>
       request(`${org(orgId)}/channels/${enc(channelId)}/call`, { method: "POST", json: { clientId } }),
@@ -41,6 +55,7 @@ function httpCalls(): CallsApi {
     leave: (orgId, callId) => request(`${call(orgId, callId)}/leave`, { method: "POST", json: {} }),
     decline: (orgId, callId) => request(`${call(orgId, callId)}/decline`, { method: "POST", json: {} }),
     activity: (orgId, callId) => request(`${call(orgId, callId)}/activity`, { method: "POST", json: {} }),
+    media: (orgId, callId, media) => request(`${call(orgId, callId)}/media`, { method: "POST", json: media }),
     addAgent: (orgId, callId, agentId) =>
       request(`${call(orgId, callId)}/agents`, { method: "POST", json: { agentId } }),
     removeAgent: (orgId, callId, agentId) =>

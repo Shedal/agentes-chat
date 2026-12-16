@@ -132,14 +132,21 @@ export const NOTIFICATION_KINDS = [
    */
   "composio_limit",
   /**
+   * Past its platform AI for the month, the workspace's own AI key refused the small model that decides in its place
+   * (ADR 0079 amendment of 2026-12-16): who manages billing or AI keys hears it once that month, the model in
+   * `source.label`, the month in `latest.title`, the provider's reason in `latest.text`. Inbox only (no category, so
+   * never a push).
+   */
+  "platform_ai_refused",
+  /**
    * An agent's owner asks for one more browser profile for it (ADR 0110): the people who can grant profiles
    * (`manage_connectors`), one row per agent, `source.agentId` and its name in `source.label`. Waiting until seen.
    */
   "browser_profile_request",
   /**
-   * A computer's workspace disk passed `DISK_WARN_USE` in use (ADR 0115): who configures the workspace hears it once
-   * each time it crosses, `source.machineId` and its name in `source.label`, `latest.diskUse` the share in use and
-   * `latest.diskFreeGb` what is left.
+   * A computer's workspace disk passed `DISK_WARN_USE`, then `DISK_LAST_USE`, in use (ADR 0115): who configures the
+   * workspace hears it once each time it crosses one, `source.machineId` and its name in `source.label`,
+   * `latest.diskUse` the share in use, `latest.diskFreeGb` what is left, `latest.storage` its own Cloud computer.
    */
   "computer_disk_full",
   /**
@@ -473,6 +480,8 @@ export interface NotificationLatest {
   /** `computer_disk_full`: the share of the disk in use (0 to 1) and the GB left. */
   diskUse?: number;
   diskFreeGb?: number;
+  /** `computer_disk_full`: the workspace's own Cloud computer, whose disk Settings › Storage shows. */
+  storage?: boolean;
   /** `device.join_request`: the computer's system (`darwin`, `windows`, `linux`), address and rough place. */
   os?: string;
   ip?: string;

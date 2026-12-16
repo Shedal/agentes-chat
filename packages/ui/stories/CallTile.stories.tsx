@@ -1,19 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import type { ReactNode } from "react";
-import { gradientOf } from "../src/agent/engine.js";
+import type { AgentColorName } from "../src/agent/engine.js";
 import { Avatar } from "../src/components/Avatar";
-import { CallTile } from "../src/components/CallTile";
+import { CallTile, type CallTileState } from "../src/components/CallTile";
+import { CallTileSky } from "../src/components/CallTileSky";
 
-/** The tile takes its size from the call's grid: a 16:9 cell as wide as the stage gives it. */
-const cell = (width: number) => (Story: () => ReactNode) => (
-  <div style={{ width, aspectRatio: "16 / 9", display: "grid" }}>
-    <Story />
-  </div>
-);
-const sky = (color: string) => {
-  const [top, bottom] = gradientOf(color);
-  return <div style={{ background: `linear-gradient(${top}, ${bottom})` }} />;
-};
+const sky = (color: AgentColorName, state?: CallTileState) => <CallTileSky color={color} state={state} level={voice} />;
 const ada = <Avatar kind="agent" name="Ada" size="fill" framed={false} appearance={{ color: "sky", eyes: "round" }} />;
 const voice = { current: 0.2 };
 
@@ -21,19 +12,32 @@ const meta = {
   title: "Kit/Calls/CallTile",
   component: CallTile,
   parameters: { layout: "centered" },
-  decorators: [cell(360)],
-  args: { name: "Ada", face: ada, backdrop: sky("sky"), color: "sky" },
+  // The tile takes its size from the call's grid: a 16:9 cell as wide as the stage gives it (`parameters.cell`, 360 by
+  // default). A story that draws its own grid sets `cell: false`: Storybook stacks a story's decorators in the meta's.
+  decorators: [
+    (Story, { parameters }) =>
+      parameters.cell === false ? (
+        <Story />
+      ) : (
+        <div
+          style={{ width: `min(${parameters.cell ?? 360}px, 100vw - 32px)`, aspectRatio: "16 / 9", display: "grid" }}
+        >
+          <Story />
+        </div>
+      ),
+  ],
+  args: { name: "Ada", face: ada, backdrop: sky("sky", "listening"), color: "sky" },
 } satisfies Meta<typeof CallTile>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Listening: Story = { args: { state: "listening", chip: "Listening" } };
+export const Listening: Story = { args: { state: "listening" } };
 export const Speaking: Story = {
   args: {
     state: "speaking",
-    chip: "Speaking",
     speaking: true,
+    backdrop: sky("sky", "speaking"),
     face: (
       <Avatar
         kind="agent"
@@ -51,15 +55,22 @@ export const Thinking: Story = {
   args: {
     state: "thinking",
     chip: "Thinking",
+    backdrop: sky("sky", "thinking"),
     face: <Avatar kind="agent" name="Ada" size="fill" framed={false} state="thinking" appearance={{ color: "sky" }} />,
   },
 };
-export const Joining: Story = { args: { state: "joining", chip: "Ada will join in a moment" } };
+export const Reconnecting: Story = { args: { state: "listening", dropped: { words: "Reconnecting", trying: true } } };
+export const CouldntReconnect: Story = {
+  name: "Couldn't reconnect",
+  args: { state: "listening", dropped: { words: "Couldn't reconnect", trying: false } },
+};
+export const Joining: Story = {
+  args: { state: "joining", chip: "Ada will join in a moment", backdrop: sky("sky", "joining") },
+};
 export const VoiceTimeUsedUp: Story = {
   name: "Voice time used up",
   args: {
     state: "listening",
-    chip: "Listening",
     muted:
       "Voice time for this month is used up. Ada still listens, takes notes and answers in the chat. Voice comes back on January 1.",
   },
@@ -91,7 +102,7 @@ export const Camera: Story = {
 };
 export const LongNames: Story = {
   name: "Long names, narrow tile",
-  decorators: [cell(200)],
+  parameters: { cell: 200 },
   args: {
     name: "Maximiliana Wolfeschlegelsteinhausenberger",
     state: "joining",
@@ -101,28 +112,35 @@ export const LongNames: Story = {
 };
 export const Stage: Story = {
   name: "A stage of six",
-  decorators: [],
+  parameters: { cell: false, layout: "padded" },
+  // Three across, two on a phone.
   render: () => (
-    <div style={{ width: 960, display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
+    <div
+      style={{
+        width: 960,
+        maxWidth: "100%",
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fit, minmax(max(150px, (100% - 24px) / 3), 1fr))",
+        gap: 12,
+      }}
+    >
       {[
         { name: "Walter (you)", face: <Avatar name="Walter Demo" size="fill" /> },
         {
           name: "Ada",
           face: ada,
-          backdrop: sky("sky"),
+          backdrop: sky("sky", "speaking"),
           color: "sky",
           state: "speaking",
-          chip: "Speaking",
           speaking: true,
         },
         { name: "Maya", face: <Avatar name="Maya Demo" size="fill" />, muted: "Muted" },
         {
           name: "Atlas",
           face: <Avatar kind="agent" name="Atlas" size="fill" framed={false} appearance={{ color: "violet" }} />,
-          backdrop: sky("violet"),
+          backdrop: sky("violet", "listening"),
           color: "violet",
           state: "listening",
-          chip: "Listening",
         },
         {
           name: "Lodi",
@@ -136,7 +154,7 @@ export const Stage: Story = {
               appearance={{ color: "amber" }}
             />
           ),
-          backdrop: sky("amber"),
+          backdrop: sky("amber", "thinking"),
           color: "amber",
           state: "thinking",
           chip: "Thinking",

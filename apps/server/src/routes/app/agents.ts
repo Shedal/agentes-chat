@@ -12,6 +12,7 @@ import {
   allowsPrivateEndpoints,
   applyAgentSetup,
   archiveAgent,
+  archiveImpact,
   askAgentProposal,
   audienceMailLoss,
   audienceOf,
@@ -54,6 +55,7 @@ import {
   listsAgentTo,
   listTeamTemplates,
   type Membership,
+  mergeAgentGroups,
   modelListOrgsOf,
   moveAgentToGroup,
   NEW_AGENT_DEFAULTS,
@@ -68,6 +70,7 @@ import {
   publishAgentsChanged,
   publishMachineAgentsChanged,
   removeCredentialCopies,
+  requireAgentManager,
   requirePermission,
   reviewAgentPackage,
   revokeCredential,
@@ -443,6 +446,11 @@ export function agentRoutes(deps: AppDeps) {
         200: json(
           z.object({
             agents: z.array(z.record(z.string(), z.unknown())),
+            mcps: z.array(z.record(z.string(), z.unknown())).optional(),
+            plugins: z
+              .array(z.object({ plugin: z.string(), agent: z.string(), why: z.string() }))
+              .optional()
+              .openapi({ description: "Plugins asked for, each on one agent by handle (ADR 0301, 2026-12-15)." }),
             skills: z.array(z.record(z.string(), z.unknown())),
             wiki: z.array(z.record(z.string(), z.unknown())),
             board: z.record(z.string(), z.unknown()).optional(),
@@ -1852,6 +1860,98 @@ export function agentRoutes(deps: AppDeps) {
     },
   );
 
+  const Successor = z.uuid().nullable().optional();
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/organizations/{orgId}/agents/{agentId}/archive-impact",
+      tags,
+      security,
+      summary: "What depends on an agent, for its archive dialog (who manages it)",
+      description:
+        "Each group its archive leaves (routines on, widgets, open tasks, channels it leads or answers in without a mention, requests waiting for a person, Telegram and WhatsApp), counted with a few names anyone in the workspace may read, and the agents the caller may hand them to, the suggested one first.",
+      request: { params: AgentParams },
+      responses: {
+        200: {
+          description: "The groups and who may take over",
+          content: {
+            "application/json": {
+              schema: z.object({
+                routines: z.object({ count: z.number().int(), names: z.array(z.string()) }),
+                widgets: z.object({ count: z.number().int(), boards: z.array(z.string()) }),
+                tasks: z.object({
+                  count: z.number().int(),
+                  items: z.array(z.object({ number: z.number().int(), title: z.string() })),
+                }),
+                channels: z.object({
+                  count: z.number().int(),
+                  leads: z.array(z.string()),
+                  answers: z.array(z.string()),
+                }),
+                approvals: z.object({ count: z.number().int() }),
+                surfaces: z.array(z.object({ plugin: z.string(), account: z.string().nullable() })),
+                successors: z.array(z.uuid()),
+                suggested: z.uuid().nullable(),
+              }),
+            },
+          },
+        },
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const { orgId, agentId } = c.req.valid("param");
+      const actor = c.get("user").id;
+      const { membership } = await requireAgentManager(db, actor, orgId, agentId);
+      return c.json(await archiveImpact(db, actor, orgId, agentId, membership), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/agents/{agentId}/archive",
+      tags,
+      security,
+      summary: "Archive an agent, handing what depends on it to other agents (who manages it)",
+      description:
+        "`routines`, `tasks`, `channels`: the agent that takes each over, or null to leave it as an archive always did (routines paused, tasks unassigned, channels with no one new). Its requests waiting for a person are canceled. A routine the new agent can't run stays paused (`routinesKept`). Undo with `…/unarchive`, which gives back the tasks it left unassigned.",
+      request: {
+        params: AgentParams,
+        body: {
+          content: {
+            "application/json": {
+              schema: z.object({ routines: Successor, tasks: Successor, channels: Successor }),
+            },
+          },
+        },
+      },
+      responses: {
+        200: {
+          description: "What was handed over",
+          content: {
+            "application/json": {
+              schema: z.object({
+                routines: z.number().int(),
+                routinesKept: z.number().int(),
+                tasks: z.number().int(),
+                channels: z.number().int(),
+              }),
+            },
+          },
+        },
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const { orgId, agentId } = c.req.valid("param");
+      const choices = c.req.valid("json");
+      const done = await archiveAgent(db, c.get("user").id, orgId, agentId, adapters.pubsub, false, choices);
+      await publishMachineAgentsChanged(adapters.pubsub, orgId);
+      return c.json(done ?? { routines: 0, routinesKept: 0, tasks: 0, channels: 0 }, 200);
+    },
+  );
+
   app.openapi(
     createRoute({
       method: "post",
@@ -1982,6 +2082,24 @@ export function agentRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, groupId } = c.req.valid("param");
       return c.json({ groups: await deleteAgentGroup(groups, c.get("user").id, orgId, groupId) }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/agent-groups/{groupId}/merge",
+      tags,
+      security,
+      summary:
+        "Merge a group into another: its agents and channels move to the end of `into`'s, and it is deleted (who manages every agent in it)",
+      request: { params: GroupParams, body: body(z.object({ into: z.uuid() })) },
+      responses: { 200: json(Groups), ...errors },
+    }),
+    async (c) => {
+      const { orgId, groupId } = c.req.valid("param");
+      const { into } = c.req.valid("json");
+      return c.json({ groups: await mergeAgentGroups(groups, c.get("user").id, orgId, groupId, into) }, 200);
     },
   );
 
