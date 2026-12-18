@@ -1,4 +1,5 @@
 import { StorageError } from "@agenteschat/adapters";
+import { BROWSER_EXTENSION_FILE, BROWSER_EXTENSION_PATH } from "@agenteschat/client/lib/browser-extension";
 import { supportChatOf } from "@agenteschat/config";
 import {
   hostLook,
@@ -101,6 +102,7 @@ import { speechKeyRoutes, voiceRoutes } from "./routes/app/voice";
 import { waitingRoutes } from "./routes/app/waiting";
 import { watchRoutes } from "./routes/app/watch";
 import { wikiRoutes } from "./routes/app/wiki";
+import { browserDeviceRoutes, browserDeviceSettings } from "./routes/browser-devices";
 import {
   createDesktopReleases,
   createNativeReleases,
@@ -120,6 +122,7 @@ import { machineAppRoutes, registerMachinePublicRoutes } from "./routes/machines
 import { type AppsRouteOptions, registerAppsRoot, registerOauthRoutes } from "./routes/oauth";
 import { registerPluginTokens } from "./routes/plugin-tokens";
 import { pushRelayRoutes } from "./routes/push-relay";
+import { registerRecorderRoutes } from "./routes/recorder";
 import { registerSiteIcons } from "./routes/site-icons";
 import { registerWaitlist } from "./routes/waitlist";
 import { registerRoutineHooks, registerWebhookReceiver, webhookAdminRoutes } from "./routes/webhooks";
@@ -301,6 +304,8 @@ export function createApp(options: AppOptions) {
     api.route("/app", machineAppRoutes(deps));
     api.route("/app", deviceWaitRoutes(deps));
     api.route("/app", deviceAppRoutes(deps));
+    api.route("/app", browserDeviceSettings(deps));
+    api.route("/browser-devices", browserDeviceRoutes(deps));
     api.route("/app", machineAccountRoutes(deps));
     api.route("/app", planUsageRoutes(deps));
     api.route("/app", personUsageRoutes(deps));
@@ -331,6 +336,8 @@ export function createApp(options: AppOptions) {
     registerMachinePublicRoutes(api, deps);
     // A plugin's program asks for its short-lived token here, with its install's credential (ADR 0280).
     registerPluginTokens(api, deps);
+    // A call's hidden recording viewer: its own secret, its own routes.
+    registerRecorderRoutes(api, deps);
     registerConnectLinkInfo(api, deps);
     registerDesktopRoutes(
       api,
@@ -402,6 +409,14 @@ export function createApp(options: AppOptions) {
         route: routeOf(c),
         orgId: c.req.param("orgId"),
         allowWith: "OUTBOUND_ALLOW_HOSTS or OUTBOUND_ALLOW_CIDRS",
+      });
+    }
+    if (error instanceof ValidationError && error.code === "url.not_found") {
+      log.warn("outbound address refused: host not found", {
+        host: error.params?.host,
+        route: routeOf(c),
+        orgId: c.req.param("orgId"),
+        resolveOn: "this server",
       });
     }
     const mapped = domainErrorResponse(error, c);
@@ -511,6 +526,15 @@ export function createApp(options: AppOptions) {
     // Client-side routing: unknown non-API paths render the web app.
     const spa = serveStatic({ root: options.webDir, path: "index.html" });
     const isApi = (path: string) => path.startsWith("/api/");
+    // The link copied on a phone must download this build's ZIP or fail, even when opened outside the app.
+    app.get(BROWSER_EXTENSION_PATH, async (c) => {
+      const res = await assets(c, async () => {});
+      if (!res) return c.text("Not found", 404, { "cache-control": "no-store" });
+      res.headers.set("cache-control", "no-cache");
+      res.headers.set("content-type", "application/zip");
+      res.headers.set("content-disposition", `attachment; filename="${BROWSER_EXTENSION_FILE}"`);
+      return res;
+    });
     // The runner bundle (ADR 0025): always revalidated, JavaScript, and never the SPA when missing.
     app.get("/runner/*", async (c) => {
       const res = await assets(c, async () => {});

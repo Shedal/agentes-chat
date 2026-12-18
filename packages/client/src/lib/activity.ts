@@ -121,6 +121,7 @@ export type ActivityKind =
   | "sendingDm"
   | "settingStatus"
   | "settingReplyStyle"
+  | "settingVoice"
   | "settingCommitLine"
   | "sendingFeedback"
   | "offeringFeedback"
@@ -253,6 +254,7 @@ const BUILTIN: Record<string, ActivityKind> = {
   read_file: "pcFiles",
   review_media: "pcFiles",
   list_files: "pcFiles",
+  search_files: "pcFiles",
   export_file: "exportingFile",
   upload_file: "exportingFile",
   import_file: "importingFile",
@@ -364,7 +366,10 @@ const BUILTIN: Record<string, ActivityKind> = {
   create_widget: "updatingDashboard",
   update_widget: "updatingDashboard",
   share_dashboard: "updatingDashboard",
+  edit_widget: "updatingDashboard",
+  refresh_widget: "updatingDashboard",
   list_dashboards: "readingDashboards",
+  read_widget: "readingDashboards",
   request_branch_push: "pushingBranch",
   delete_branches: "deletingBranches",
   post_message: "postingMessage",
@@ -373,6 +378,7 @@ const BUILTIN: Record<string, ActivityKind> = {
   send_dm: "sendingDm",
   set_status: "settingStatus",
   set_reply_style: "settingReplyStyle",
+  set_call_voice: "settingVoice",
   commit_co_author: "settingCommitLine",
   send_feedback: "sendingFeedback",
   offer_feedback: "offeringFeedback",
@@ -510,8 +516,8 @@ function activityOf(tool: string | null | undefined, connector?: string | null, 
   if (builtin) return { kind: builtin };
   // The tools on demand: looking one up (a big connector's own directory too) is ours, not an app.
   if (name === "find_tools" || name.endsWith("_find_tools")) return { kind: "findingTools" };
-  // The agent's own browser (ADR 0040) and screen (ADR 0062): not apps called "browser" and "desktop".
-  if (name.startsWith("browser_")) return { kind: "browsing" };
+  // Personal tabs share the activity label. Only the agent's own browser has a runner live view.
+  if (name === "personal_browser" || name.startsWith("browser_")) return { kind: "browsing" };
   if (name.startsWith("desktop_")) return { kind: "usingScreen" };
   if (name.startsWith("phone_")) return { kind: "testingOnPhone" };
   const label = connector?.trim();
