@@ -291,7 +291,7 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
       "Kopiere den Block in `SKILL.md` und packe nur diese Datei in `create-agent-package.zip`. Wähle unter **Skills › Etwas Neues beibringen › .zip-Datei** im Web oder **Skills › Skill installieren › .zip hochladen** auf dem Smartphone das ZIP aus, installiere den Skill und wähle den Agenten dafür.",
     ask: "Bitte ihn zum Beispiel „Erstelle ein .agentes-Paket für zwei Videoagenten mit Schnittboard und Wiki-Anleitung. Nur der Agent für Drehbücher soll Notion nutzen.“",
     description:
-      "Zum Erstellen, Prüfen und Korrigieren von .agentes-Paketen mit Agenten, Skills, Wiki, Board, Routinen und MCP-Anfragen für Lodi.",
+      "Zum Erstellen, Prüfen und Korrigieren von .agentes-Paketen mit Agenten, Skills, Wiki, Board, Routinen, MCP-Anfragen und Plugins für Lodi.",
     plan: "Kläre die Rolle und Ergebnisse jedes Agenten, die Zeitzone und wer welche App braucht. Verwende nur für dieses Team vorgesehene Dateien.",
     optional:
       "Das Beispiel im Skill zeigt optionale Felder. Lass weg, was nicht gewünscht ist. Möglich sind bis zu 40 Skills, 100 Seiten, 40 Spalten, 100 Aufgaben und 20 Routinen. stage erlaubt todo, in_progress, in_review, done und canceled. Nutze HH:mm und eine IANA-Zeitzone. Für tägliche Ausführung entfällt weekdays.",
@@ -312,11 +312,17 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
       "Fordere unter mcps bis zu 10 Verbindungen an. Trage die Kennungen unter agents und den Grund unter why ein. Nutze connector für die Katalog-ID oder url für eine öffentliche HTTPS-Adresse ohne Parameter. Füge keine Schlüssel, Token, Passwörter, Header oder Befehle ein.",
     signIn:
       "Wähle nach der Installation auf Lodis Karte **Verbinden** und melde dich an. Gib einen nötigen Schlüssel nur im Verbindungsformular ein. Ein neues persönliches Konto gibt den genannten Agenten Lese- und Schreibzugriff. Für ein vorhandenes Konto wähle **Zugriff prüfen**. Du kannst später zurückkehren.",
+    plugins: "Plugins anfordern",
+    pluginRule:
+      "Fordere unter plugins bis zu 10 Plugins an, jedes für einen Agenten. Trage die ID unter plugin ein (heygen, whatsapp, x-api, telegram, app-store-connect oder google-play), die Kennung unter agent und den Grund unter why. Füge keine Schlüssel, Konten, Telefonnummern oder Befehle ein.",
+    pluginInstall:
+      "Wähle nach der Installation auf Lodis Karte neben jedem Plugin **Installieren** und folge den Schritten. Wenn du ein Plugin installierst, wird **Code ausführen** für seinen Agenten eingeschaltet.",
+    video: "Freigegebene Drehbücher in Avatar-Videos umsetzen.",
     send: "Packen und an Lodi senden",
     archive:
       "Packe den Inhalt von team mit manifest.json ganz oben in `team.agentes`. Alternativ kannst du diesen Code mit Python 3 im übergeordneten Ordner ausführen.",
     review:
-      "Sende Lodi eine Datei pro Nachricht oder erwähne @lodi im Kanal. Wähle **Inhalt prüfen** und sieh Anweisungen, Skripte, Verbindungen und Zeiten durch. Nur der Absender kann **Paket installieren** wählen. Routinen werden aktiv. Bei einem Namenskonflikt wird nichts installiert. Korrigiere das Paket und sende es erneut.",
+      "Sende Lodi eine Datei pro Nachricht oder erwähne @lodi im Kanal. Wähle **Inhalt prüfen**, um jeden Eintrag mit seinem Text zu sehen, abzuwählen, was du nicht willst, und die Agenten zu bearbeiten. Nur der Absender kann **Paket installieren** wählen. Routinen werden aktiv. Ein Agent, dessen @ vergeben ist, bekommt das nächste freie, etwa @luma-2. Ist der Name eines Skills oder einer Spalte vergeben, wird nichts installiert. Lass den Eintrag weg oder korrigiere das Paket und sende es erneut.",
   }),
   import: {
     title: "Bring deine Agenten mit",
@@ -448,9 +454,7 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
       {
         id: "permissions",
         heading: "Das Gedächtnis gibt keine Berechtigungen",
-        blocks: [
-          "Nichts im Gedächtnis erlaubt einem Agenten mehr. Was er darf, steht weiter unter **Tools und Zugriff**.",
-        ],
+        blocks: ["Nichts im Gedächtnis erlaubt einem Agenten mehr. Was er darf, steht weiter unter **Apps**."],
       },
       {
         id: "proposals",
@@ -477,14 +481,14 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Einmal oder immer",
         blocks: [
           "Eine Freigabe gilt für genau eine Aktion, mit ihren Werten. Ändert der Agent irgendetwas, fragt er erneut.",
-          "**Immer freigeben** lässt den Agenten diese Art von Aktion ab jetzt mit beliebigen Werten tun, ohne zu fragen. Bei der Anfrage einer Routine macht **Immer in dieser Routine** dasselbe nur für diese Routine. **Immer freigeben** steht im Menü **⋯** der Anfrage, nicht auf der Karte selbst. Es gibt es nur, solange der Agent auf der Stufe **Nur Riskantes** steht, auch für Merge und Deploy, aber nie für Sendungen aus einem Postfach (darüber entscheidet dessen Inhaber), für Anfragen, die der Agent bewusst an jemanden stellt, oder wenn etwas von außen den Lauf gestartet hat, etwa der Webhook einer Routine. **Immer in dieser Routine** gibt es nicht für Merge, Deploy, Rollback und Ähnliches. Rückgängig machen kannst du es unter **Tools und Zugriff** auf der Seite des Agenten oder in den Einstellungen der Routine.",
+          "**Immer freigeben** lässt den Agenten diese Art von Aktion ab jetzt mit beliebigen Werten tun, ohne zu fragen. Bei der Anfrage einer Routine macht **Immer in dieser Routine** dasselbe nur für diese Routine. **Immer freigeben** steht im Menü **⋯** der Anfrage, nicht auf der Karte selbst. Es gibt es nur, solange der Agent auf der Stufe **Nur Riskantes** steht, auch für Merge und Deploy, aber nie für Sendungen aus einem Postfach (darüber entscheidet dessen Inhaber), für Anfragen, die der Agent bewusst an jemanden stellt, oder wenn etwas von außen den Lauf gestartet hat, etwa der Webhook einer Routine. **Immer in dieser Routine** gibt es nicht für Merge, Deploy, Rollback und Ähnliches. Rückgängig machen kannst du es unter **Apps** auf der Seite des Agenten oder in den Einstellungen der Routine.",
         ],
       },
       {
         id: "tool-levels",
         heading: "Jedes Tool einer verbundenen App",
         blocks: [
-          "Jedes Tool einer per Adresse verbundenen App hat eine eigene Stufe, die du in **Einstellungen\u00a0›\u00a0Konnektoren und MCP** bei den Tools dieser Verbindung wählst. Auf der Seite des Agenten zeigt **Tools und Zugriff**, welche Apps und Tools er nutzen darf.",
+          "Jedes Tool einer per Adresse verbundenen App hat eine eigene Stufe, die du in **Einstellungen\u00a0›\u00a0Apps** bei den Tools dieser Verbindung wählst. Auf der Seite des Agenten zeigt **Apps**, welche Apps und Tools er nutzen darf.",
           {
             list: [
               "**Schaut nur**: liest und ändert nichts. Fragt nie.",
@@ -667,7 +671,7 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
               "Die Seite oder den Bildschirm, den ein Agent gerade nutzt, Screenshots eingeschlossen",
             ],
           },
-          "TypeSafe betreibt Jev in den USA und trainiert seine Modelle nicht mit dem, was du sendest. Daten werden so lange aufbewahrt, wie es für den Dienst nötig ist. Null Aufbewahrung gibt es in den Enterprise-Tarifen.",
+          "TypeSafe betreibt Jev in den USA und in weiteren Regionen, in denen es tätig ist, und trainiert seine Modelle nicht mit dem, was du sendest. Daten werden so lange aufbewahrt, wie es für den Dienst nötig ist. Null Aufbewahrung gibt es in den Enterprise-Tarifen.",
           "Die Datenschutzerklärung von TypeSafe: https://typesafe.ai/legal/privacy-policy. Der Auftragsverarbeitungsvertrag: https://typesafe.ai/legal/data-processing.",
           "Mit einem OpenRouter-Schlüssel laufen dieselben Anfragen auf dem Weg zu TypeSafe über OpenRouter, unter den Bedingungen von OpenRouter und deinen Datenschutzeinstellungen dort: https://openrouter.ai/privacy.",
         ],
@@ -957,7 +961,7 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
         blocks: [
           {
             list: [
-              "Klicke in **Einstellungen › Konnektoren und MCP › Integrationen** auf **App verbinden**, gib ihr einen Namen und wähle ihre Kanäle.",
+              "Klicke in **Einstellungen › Apps › Integrationen** auf **App verbinden**, gib ihr einen Namen und wähle ihre Kanäle.",
               "Füge bei Bedarf eine Webhook-Adresse hinzu: Jede Antwort eines Agenten in ihren Kanälen geht dorthin, signiert mit [Standard Webhooks](https://www.standardwebhooks.com).",
               "Kopiere den Token und das Webhook-Secret. Sie werden nur einmal angezeigt.",
               "Poste die erste Nachricht jedes Gesprächs von außen ohne `thread_id` und den Rest mit ihrer `id` als `thread_id`. Schicke die Antworten in diesem Thread an die Person zurück.",
@@ -1081,6 +1085,14 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "sectors",
+        heading: "Abteilungen",
+        blocks: [
+          "Eine Abteilung fasst Agenten und Kanäle nach Bereich, Kunde oder Thema zusammen und ändert keine Berechtigung. **Team\u00a0›\u00a0Abteilungen** zeigt alle, mit Leitung, Agenten und Kanälen. Die Auswahl **Abteilung** eines Kanals oder Agenten endet mit **Abteilungen verwalten**, das diese Liste öffnet.",
+          "Wer Agenten verwaltet, legt dort über das Menü jeder Karte Abteilungen an, bearbeitet, legt zusammen und löscht sie. Zwei Abteilungen haben nie denselben Namen. Um zwei doppelte zusammenzulegen, wähl bei einer davon **Mit einer anderen zusammenlegen**: Ihre Agenten und Kanäle kommen in die andere, und sie wird gelöscht. Wer eine Abteilung löscht, löscht keine Agenten und keine Kanäle: Sie landen bei **Keine Abteilung**.",
+        ],
+      },
+      {
         id: "settings",
         heading: "Einstellungen",
         blocks: [
@@ -1097,7 +1109,7 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Einstellungen\u00a0›\u00a0Rollen**: Jede Rolle fügt Berechtigungen, Kanäle und Agenten hinzu.",
               "**Einstellungen\u00a0›\u00a0Vault**: Passwörter, Schlüssel und Kontakte deiner Agenten. Passwörter sehen sie nie.",
               "**Einstellungen\u00a0›\u00a0Agenten und Zugriff**: Was jeder Agent nutzen kann: eine Stufe pro Konnektor.",
-              "**Einstellungen\u00a0›\u00a0Konnektoren und MCP**: Dienste und MCP-Server, verbunden für das Team oder nur für dich.",
+              "**Einstellungen\u00a0›\u00a0Apps**: Dienste und MCP-Server, verbunden für das Team oder nur für dich.",
               "**Einstellungen\u00a0›\u00a0Skills**: Markdown-Anweisungen, die Agenten öffnen, wenn sie sie brauchen.",
               "**Einstellungen\u00a0›\u00a0Speicher**: Wo die Dateien des Workspace liegen.",
               "**Einstellungen\u00a0›\u00a0Geräte**: Rechner, Server und Handys, auf denen die Agenten arbeiten.",
@@ -1122,7 +1134,7 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
             list: [
               "Jemanden einladen: **Personen einladen** im Workspace-Menü oder **Einstellungen\u00a0›\u00a0Einladungen**.",
               "Den Agenten eine KI geben: **Einstellungen\u00a0›\u00a0KI und Verbrauch**, mit einem Abo, das du schon bezahlst, oder einem API-Schlüssel ([KI-Abos und -Konten](/help/ai-plans)).",
-              "Eine App wie E-Mail, einen Kalender oder GitHub verbinden: **Einstellungen\u00a0›\u00a0Konnektoren und MCP**, dann unter **Einstellungen\u00a0›\u00a0Agenten und Zugriff** wählen, welche Agenten sie nutzen.",
+              "Eine App wie E-Mail, einen Kalender oder GitHub verbinden: **Einstellungen\u00a0›\u00a0Apps**, dann unter **Einstellungen\u00a0›\u00a0Agenten und Zugriff** wählen, welche Agenten sie nutzen.",
               "Etwas nach Zeitplan erledigen lassen: Bitte einen Agenten darum („jeden Montag um 9, …“), und er legt eine Routine an. **Routinen** listet alle auf.",
               "Einem Agenten einen Rechner zum Arbeiten geben: **Einstellungen\u00a0›\u00a0Geräte** ([deine Rechner und Handys](/help/computers)).",
               "Den Workspace auf deinem Rechner oder Handy nutzen: **Einstellungen\u00a0›\u00a0Apps von agentes.chat**.",

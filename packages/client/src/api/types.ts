@@ -1,4 +1,11 @@
-export type { PackageCard, PackageDetails, PackageMcp } from "@agenteschat/tokens/agent-package";
+export type {
+  PackageAgentEdit,
+  PackageCard,
+  PackageChoices,
+  PackageDetails,
+  PackageMcp,
+  PackagePlugin,
+} from "@agenteschat/tokens/agent-package";
 
 import type { PackageCard } from "@agenteschat/tokens/agent-package";
 /** Types of the private web-app API (`/api/app/*`, apps/server/src/routes/app). */
@@ -1186,6 +1193,13 @@ export interface Agent {
   /** Calls (ADR 0297): its voice (null until it gets one in its first call) and how much its face reacts. */
   voiceId?: string | null;
   callLook?: "calm" | "natural" | "expressive";
+  /** The room its camera shows in calls (`CAMERA_SCENES`): the one in use, its default when nobody chose one. */
+  cameraScene?: string | null;
+  /**
+   * In a call, it sits in one office with the other agents of the call's channel or its team whose rooms are offices
+   * too. Absent from an older server: on.
+   */
+  shareOffice?: boolean;
 }
 
 /**
@@ -1249,6 +1263,35 @@ export const BRAKES_DEFAULTS: AgentBrakes = {
   project: "",
   otherProjects: false,
 };
+
+/** What depends on an agent, for its archive dialog: each group counted, a few names, and who may take over. */
+export interface ArchiveImpact {
+  routines: { count: number; names: string[] };
+  widgets: { count: number; boards: string[] };
+  tasks: { count: number; items: { number: number; title: string }[] };
+  channels: { count: number; leads: string[]; answers: string[] };
+  approvals: { count: number };
+  /** Telegram and WhatsApp: `plugin` its id, `account` the bot or number people know. */
+  surfaces: { plugin: string; account: string | null }[];
+  /** The agents I may hand these to, the suggested one first. */
+  successors: string[];
+  suggested: string | null;
+}
+
+/** Who takes over each group as an agent is archived; null leaves it paused or unassigned. */
+export interface ArchiveChoices {
+  routines?: string | null;
+  tasks?: string | null;
+  channels?: string | null;
+}
+
+/** What an archive handed over; `routinesKept`: routines the new agent couldn't run, left paused. */
+export interface ArchiveHandover {
+  routines: number;
+  routinesKept: number;
+  tasks: number;
+  channels: number;
+}
 
 /** An agent no longer in the team (archived or deleted): what its messages and reports still show. */
 export interface FormerAgent {
@@ -1411,6 +1454,10 @@ export interface AgentInput {
   /** Calls (ADR 0297): the voice the agent speaks with, and how much its face reacts. */
   voiceId?: string;
   callLook?: "calm" | "natural" | "expressive";
+  /** Its camera's room; null: its default room again. */
+  cameraScene?: string | null;
+  /** Whether it shares an office with teammates in calls. */
+  shareOffice?: boolean;
 }
 
 /** A person's answer to an agent's proposal of costly work nobody asked for (ADR 0131 §3). */
@@ -1741,6 +1788,8 @@ export interface Model {
   provider: string;
   /** Its context window in tokens: which context limits are worth offering with it. */
   contextWindow?: number;
+  /** Levels the endpoint lists. An empty list means the model takes no effort. */
+  efforts?: BrainEffort[];
   inputUsdPerMTok: number;
   outputUsdPerMTok: number;
   /** The workspace can use it (has a key for the provider). Expected from the backend; derived until then. */
@@ -2257,6 +2306,16 @@ export type ChannelEvent =
       agentRunId?: string | null;
       /** With `message` left out: the person who wrote it (null for an agent), so their typing line ends with it. */
       authorUserId?: string | null;
+      /**
+       * Its run posted it and goes on working (ADR 0112): not that run's end, its working row stays. Absent on a
+       * server from before it, whose apps took every message of a run for its end.
+       */
+      goesOn?: true;
+      /**
+       * Not a new message: one already there changed in place (a run's line that its provider or its internet is back).
+       * No answer and no end of its run: only the message redraws.
+       */
+      changed?: true;
     }
   /** Someone joined or left, or an agent's way of replying changed (agents carry `autoReply`). */
   | {
@@ -2686,6 +2745,13 @@ export type UserEvent =
 
 export type ApprovalStatus = "pending" | "approved" | "refused" | "expired" | "canceled";
 
+/**
+ * Why "Aprovar sempre" is off on a request for the person who decides it (engine `approval-rules.ts`): the agent always
+ * asks, a mailbox's action, a run a webhook or an integration app fed, a request the agent made on purpose, this time
+ * only, decided while covering someone, a request that names who decides, an agent that changed hands since it asked.
+ */
+export type ApproveAlwaysOff = "level" | "mail" | "outside" | "asked" | "once" | "cover" | "named" | "owner";
+
 /** A sensitive action waiting for a person (apps/server/src/routes/app/approvals.ts). */
 export interface Approval {
   id: string;
@@ -2750,10 +2816,27 @@ export interface Approval {
   /** One approval only: what the agent said at each turn before asking. */
   trail?: { text: string; at: string }[];
   /**
+   * One approval only: the message its run answers (the start of its text), for whoever reads that conversation. Null
+   * or absent: none, not yours to read, or an older server.
+   */
+  trigger?: {
+    messageId: string;
+    channelId: string;
+    threadId: string | null;
+    author: { type: "person" | "agent" | "app"; id: string | null };
+    text: string;
+    at: string;
+  } | null;
+  /**
    * "Aprovar sempre" is offered: approving with `always` lets the agent run this server tool (each of these wrapped
    * actions; none: the tool itself) without asking again, with any values. Null or absent: not offered.
    */
   approveAlways?: { tool: string; actions: string[]; routineId?: string } | null;
+  /**
+   * Waiting and yours to decide, why "Aprovar sempre" is off for you (ADR 0273, addendum of 2026-12-16): the card shows
+   * it faint with this reason, never hides it. Null or absent: offered where `approveAlways` is set.
+   */
+  approveAlwaysOff?: ApproveAlwaysOff | null;
   /** Approved ahead (`schedule_action`): when the routine's run does it by itself; null: it runs once approved. */
   runAt?: string | null;
   /** The routine whose run at `runAt` it is for. */
@@ -3419,6 +3502,8 @@ export interface WorkView {
   lastUpdate: { text: string; at: string; seq: number } | null;
   /** Waiting on an answer: what its run asked, the message that holds the card, and who it is for. */
   question?: { text: string; messageId: string | null; requestedForUserId?: string | null } | null;
+  /** Waiting on an approval: who it was asked of. Absent: an older server. */
+  approval?: { askedOf: string[] } | null;
   plan: { id: string; text: string; state: "todo" | "doing" | "done" }[];
   issue: { id: string; number: number } | null;
   resultMessageId: string | null;
@@ -4657,7 +4742,8 @@ export type ArtifactContent =
    */
   | { kind: "block"; spec?: Record<string, unknown>; html?: string; subtitle?: string }
   | { kind: "poll"; question: string; options: string[]; multiple: boolean }
-  | { kind: "choices"; questions: ChoiceQuestion[] }
+  /** `goOn`: the agent went on with the recommended options; another pick redoes the work. */
+  | { kind: "choices"; questions: ChoiceQuestion[]; goOn?: true }
   | ArtifactFileContent
   | ArtifactLiveContent;
 
@@ -4673,7 +4759,8 @@ export type ArtifactLiveContent =
 /** One question of a choice card (ADR 0124): its options show as 1, 2, 3…, then "Outra resposta". */
 export interface ChoiceQuestion {
   question: string;
-  options: { label: string; description?: string }[];
+  /** `recommended`: the agent's pick, at most one per question. */
+  options: { label: string; description?: string; recommended?: true }[];
 }
 
 /**
@@ -4827,7 +4914,7 @@ export interface DriveLink {
   viewUrl?: string;
   expiresAt: string | null;
 }
-export type DriveLinkTarget = { artifactId?: string; folderId?: string };
+export type DriveLinkTarget = { artifactId: string };
 export interface DriveLinkInspection {
   title: string;
   count: number;
@@ -4995,6 +5082,10 @@ export interface ArtifactFilters {
   sort?: "recent" | "name" | "kind";
   /** In this Drive folder; null = the top level; absent = anywhere. */
   folderId?: string | null;
+  /** Page size override (defaults to 100 on the server). */
+  limit?: number;
+  /** Pass false to omit kind counts on the first page when only the rows are shown (e.g. recent files). */
+  counts?: boolean;
 }
 
 /** A page of the Drive: the next one starts at `nextCursor`; the first also counts the files per kind. */
@@ -6246,6 +6337,11 @@ export interface Machine {
   /** ADR 0040 (protocol 12): whether the agent browser can run there; null or absent when its runner doesn't say. */
   browser?: MachineBrowser | null;
   /**
+   * ADR 0058 (protocol 18): whether the agents' desktops can run there; `reason`, in the runner's words, says what to
+   * install. Null or absent when its runner doesn't say.
+   */
+  desktop?: { available: boolean; reason: string | null; code?: string | null } | null;
+  /**
    * ADR 0062 (protocol 21): whether agents can use their own desktops there (only where each agent is its own OS
    * user); `reason`, in the runner's words, says what is missing. Null or absent when its runner doesn't say.
    */
@@ -7112,8 +7208,14 @@ export interface WikiGraph {
     tags: string[];
     agentId?: string | null;
     sourceType?: string | null;
+    /** Absent from a server older than the wiki's views. */
+    updatedAt?: string;
+    /** The agent that saved it last; null: a person. */
+    editorAgentId?: string | null;
   }[];
   edges: { from: string; to: string }[];
+  /** Pages agents opened lately, the newest first; absent from a server older than the wiki's views. */
+  reads?: { agentId: string; slug: string; at: string }[];
 }
 
 // ── Threads (ADR 0029; apps/server/src/routes/app/threads.ts) ──────────────────
@@ -7628,6 +7730,11 @@ export interface AgentBrain {
    * even when it isn't the default; null with none or on a plan (absent: an older server).
    */
   keyId?: string | null;
+  /**
+   * On the API: the agent's stored model (`auto`, a catalog id, or `custom:<credentialId>:<model>`), the one the picker
+   * shows chosen when reopened; null on a plan (absent: an older server).
+   */
+  apiModel?: string | null;
 }
 
 /** The team's right hand's AIs: the viewer's own, or the workspace's (admins). */
@@ -8446,6 +8553,12 @@ export type NotificationKind =
   | "invitation_accepted"
   /** ADR 0107 §7: the workspace used its Composio calls for the month (connector admins). `latest.title`: the month. */
   | "composio_limit"
+  /**
+   * ADR 0079 amendment of 2026-12-16: past its platform AI for the month, the workspace's own AI key refused the small
+   * model that decides in its place (who manages billing or AI keys, once a month). `source.label`: the model;
+   * `latest.title`: the month; `latest.text`: the provider's reason.
+   */
+  | "platform_ai_refused"
   /**
    * ADR 0110: an agent's owner asks for one more browser profile for it (the people who grant profiles). Waiting;
    * `source.agentId` and its name in `source.label`. Opens the agent's page.
@@ -9826,17 +9939,52 @@ export interface UsageOutlook {
   budgetUsd?: number;
 }
 
-/** `GET …/usage/overview?period=`: Configurações › IA e uso › Uso (ADR 0296). */
+/**
+ * Where the workspace's tokens go, as Uso lists it and narrows to (ADR 0296, addendum of 2026-12-14): a plan account
+ * (one seat's logins as one), the API, an account that was removed, or a plan's use from before accounts were
+ * recorded.
+ */
+export interface UsageOverviewSource {
+  /** What `account` takes for its own view: the account's key (a seat's first login's), `api` or `plan:<kind>`. */
+  key: string;
+  type: "plan" | "api";
+  /** What thinks with it; null on the API. */
+  kind: MachineAccountKind | null;
+  /** Null on the API, for a removed account and for a plan's use from before accounts were recorded. */
+  account: PlanAccountInfo | null;
+  /** A plan account that is no longer there. */
+  removed: boolean;
+  /** How many logins of one seat it stands for. */
+  logins: number;
+  /** The agents that think with it now. */
+  agents: UsageOverviewNamed[];
+  /** A plan's windows as last reported (a seat's newest), each with who used it so far; null: not known, the API. */
+  usage: PlanAccountUsage["usage"];
+  /** The API's month against the budgets of the agents on it; null elsewhere, or with no agent on it. */
+  budget: { percent: number; ends: number; full: string | null; spentUsd?: number; budgetUsd?: number } | null;
+  /** The period's tokens through it. */
+  tokens: number;
+  /** The period's runs that called a model through it. */
+  responses: number;
+  /** Money only: what it cost through an API key, its use on a plan at the API's price; null: no price. */
+  usd?: number | null;
+  /** Part of `usd` is that estimate. */
+  estimate?: boolean;
+}
+
+/** `GET …/usage/overview?period=&account=`: Configurações › IA e uso › Uso (ADR 0296). */
 export interface UsageOverview {
   period: UsageOverviewPeriod;
+  /** The account this view is narrowed to (a `sources` key); null: every account. Absent: an older server. */
+  account?: string | null;
   /** The chart's first and last days (`YYYY-MM-DD`, UTC); this month's last is its end, the days after `today` to come. */
   from: string;
   to: string;
   /** The last day used so far: today, or `to` for a period that ended. */
   today: string;
   money: boolean;
-  /** Every day from `from` to `today`: tokens by model key. */
-  days: { date: string; tokens: Record<string, number> }[];
+  /** Every day from `from` to `today`: tokens by model key, and by source key (`sources`, absent on an older server). */
+  days: { date: string; tokens: Record<string, number>; sources?: Record<string, number> }[];
   tokens: number;
   kinds: { input: number; output: number; cacheRead: number; cacheWrite: number };
   /** The runs that called a model. */
@@ -9861,13 +10009,13 @@ export interface UsageOverview {
   outlook: UsageOutlook | null;
   /**
    * The workspace's other plan accounts, the ones agents think with now first. Each window says who used it so far
-   * (`agents`, absent on an older server).
+   * (`agents`, absent on an older server). Every account's view only: one account's has none.
    */
   accounts: { account: PlanAccountInfo; usage: PlanAccountUsage["usage"]; agents: UsageOverviewNamed[] }[];
   /**
    * The API's month, when agents use it and the outlook is a plan's: where it ends at this pace (`ends`, percent of
    * the budgets) and when it passes them before the month ends (`full`), and who spent it so far (`parts`, only the
-   * agents whose spend the viewer sees). Older servers send none of the three.
+   * agents whose spend the viewer sees). Older servers send none of the three. Every account's view only.
    */
   api: {
     percent: number;
@@ -9878,6 +10026,11 @@ export interface UsageOverview {
     agents: UsageOverviewNamed[];
     parts?: (UsageOverviewNamed & { percent: number })[];
   } | null;
+  /**
+   * Every account the workspace has and the API, in any view: the period's biggest first, then those it didn't use
+   * (the ones agents think with now first). Absent: an older server, which has no view of one account.
+   */
+  sources?: UsageOverviewSource[];
 }
 
 // ── AI apps (ADR 0119): this server as a remote MCP server ──

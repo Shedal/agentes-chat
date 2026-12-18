@@ -127,6 +127,8 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
       return isSafeId(q.task) ? `/task-manager/${q.task}` : "/task-manager";
     case "routines":
       return open ? `/routines/${open}` : "/routines";
+    case "team":
+      return "/team";
     case "search":
       return "/search";
     case "drive":
@@ -162,6 +164,8 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
         }
         return isSafeId(sub) ? `/settings/devices/${sub}` : null;
       }
+      // The app store over Apps (ADR 0016, addendum of 2026-12-13): the phone's own store screen.
+      if (id === "connectors" && q.apps === "store") return "/connectors/store";
       return SETTINGS_SCREENS[id] ?? null;
     default:
       return null;
