@@ -377,10 +377,12 @@ export const SELF_TESTED = [
   "barend",
   "countfill",
   "iconmark",
+  "treetrunk",
   "calstack",
   "bleed",
   "stampout",
   "msgcard",
+  "tailface",
   "stampover",
   "msgaside",
   "plateover",
@@ -402,11 +404,15 @@ export const SELF_TESTED = [
   "textclip",
   "stripcut",
   "collapse",
+  "headbase",
+  "ratio",
+  "tileface",
   "ghostedge",
   "focusring",
   "covered",
   "band",
   "optheight",
+  "tilefill",
 ];
 
 /** Rules about a desktop layout only (panes floating beside the conversation, a toolbar's one row): a phone has none. */

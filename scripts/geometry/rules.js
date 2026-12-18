@@ -15,6 +15,8 @@
   const GAP_DIFF = 1.5;
   /** The narrowest window a side pane floats in instead of covering the screen (`.thread-panel` in threads.css). */
   const DESKTOP_MIN = 861;
+  /** Scripts written without spaces, which a line may break between any two letters (`midword`). */
+  const ANY_BREAK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
   /** What `cascadeorder` compares between two CSS orders: the box, its room, its type and its paint. */
   const ORDER_PROPS = [
     "display",
@@ -793,10 +795,13 @@
     square(out) {
       // A select's trigger and a segmented control's part are sized by the control they belong to, and so is a canvas
       // bar's picker, which shows its value and ▾ like a select, and the ▾ half of a slides toolbar's pair ("New
-      // slide" | ▾ for its layout), one control split in two (ADR 0196). The window's own buttons where the app draws
-      // them (`.ac-winbtn`, Windows) are Windows' size, 46 wide and as tall as the bar (ADR 0306).
+      // slide" | ▾ for its layout), one control split in two (ADR 0196), as the chevron half of a split control
+      // (`.ac-split`: a call's camera and its settings, the voice panel's microphone and sound). The window's own buttons
+      // where the app draws them (`.ac-winbtn`, Windows) are Windows' size, 46 wide and as tall as the bar (ADR 0306).
+      // The call card's buttons share its row's width, as a segmented control's parts do (ADR 0260 addendum of
+      // 2026-12-17).
       const parts =
-        "[role=combobox],[aria-haspopup=listbox],.ac-select__trigger,.ac-seg__item,[role=tab],[role=radio],.cnv-bar__pick,.sl-tools__pair > .sl-tools__open,.ac-winbtn";
+        "[role=combobox],[aria-haspopup=listbox],.ac-select__trigger,.ac-seg__item,[role=tab],[role=radio],.cnv-bar__pick,.sl-tools__pair > .sl-tools__open,.ac-split > .ac-btn--icon:not(:first-child),.ac-voice-toggle__more,.ac-voice-conn__acts > .ac-btn,.ac-winbtn";
       for (const el of document.querySelectorAll("button,a.ac-btn,[role=button]")) {
         if (!seen(el) || el.matches(parts) || hasWords(el)) continue;
         // One glyph: two side by side (a face and a +) are a pill of their own.
@@ -962,20 +967,26 @@
     /**
      * Words broken inside themselves: more lines than words, so the box is narrower than its own words. `wordwrap` looks
      * only at text right inside a row; this catches it however deep the row that squeezes it is (a title beside a bar's
-     * buttons, wrapped in a link or an edit-in-place). A box that hyphenates (`hyphens: auto`: a narrow calendar item's
-     * title) breaks a long word at its syllables on purpose.
+     * buttons, wrapped in a link or an edit-in-place). A name alone, one word of up to 30 letters ("Pesquisador" on an
+     * agent's card), on two lines is broken too. A longer word fits no line and wraps, as an address or a code of one
+     * piece does, and Chinese, Japanese, Korean and Thai break between any two letters. A box that hyphenates
+     * (`hyphens: auto`: a narrow calendar item's title) breaks a long word at its syllables on purpose.
      */
     midword(out) {
       for (const el of document.body.querySelectorAll("*")) {
         if (!ownText(el) || !seen(el) || el.closest("svg,pre,code,table") || style(el).hyphens === "auto") continue;
         let count = 0;
+        let text = "";
         const tops = new Set();
         for (const n of el.childNodes) {
           if (n.nodeType !== 3) continue;
           count += n.textContent.trim().split(/\s+/).filter(Boolean).length;
+          text += n.textContent;
           for (const r of textRange(n).getClientRects()) if (r.width > 0) tops.add(Math.round(r.top));
         }
-        if (count >= 2 && tops.size >= 3 && tops.size > count)
+        const word = text.trim();
+        const name = count === 1 && word.length <= 30 && /^\p{L}+$/u.test(word) && !ANY_BREAK.test(word);
+        if ((count >= 2 && tops.size >= 3 && tops.size > count) || (name && tops.size >= 2))
           out.push({ rule: "midword", node: el, el: sig(el), box: placeOf(el), lines: tops.size, text: words(el) });
       }
     },
@@ -1028,7 +1039,8 @@
       }
     },
     plate(out) {
-      const q = ".ac-btn--icon,[class*='__remove'],[class*='tile'],[class*='plate'],[class*='__close']";
+      const q =
+        ".ac-btn--icon,[class*='__remove'],[class*='tile'],[class*='plate'],[class*='__close'],[class*='__clear']";
       for (const el of document.querySelectorAll(q)) {
         if (!seen(el) || el.children.length !== 1 || ownText(el)) continue;
         const icon = el.firstElementChild;
@@ -2384,6 +2396,21 @@
       }
     },
     /**
+     * A call tile's camera or sky (a canvas, a video) is the tile's size: a canvas drawn for another shape (a square on
+     * a narrow stage) that sizes its box by its own pixels keeps that shape in a wider tile, its picture cropped.
+     */
+    tilefill(out) {
+      for (const box of document.querySelectorAll(".ac-call-tile__video, .ac-call-tile__backdrop")) {
+        if (!seen(box)) continue;
+        const b = box.getBoundingClientRect();
+        for (const el of box.querySelectorAll(":scope > :is(canvas, video)")) {
+          const r = el.getBoundingClientRect();
+          if (Math.abs(r.width - b.width) > 1 || Math.abs(r.height - b.height) > 1)
+            out.push({ rule: "tilefill", node: el, el: sig(el), box: sig(box), px: +(r.height - b.height).toFixed(1) });
+        }
+      }
+    },
+    /**
      * What opens in a side pane (the side panel, an aside, a split's column) takes the pane's width: a box in it that
      * holds the view's cards, sections or lists sets no px max-width, whether or not it binds at this width. The pane
      * sizes its view: a split's column grows with the window, so a page's reading width that fits it at 1280 leaves the
@@ -2796,6 +2823,37 @@
         const corners = [i.left, i.right].flatMap((x) => [i.top, i.bottom].map((y) => [x, y]));
         const off = Math.min(...ends.flatMap(([x, y]) => corners.map(([cx, cy]) => Math.hypot(x - cx, y - cy))));
         if (off > NEAR) out.push({ rule: "iconmark", node: mark, el: sig(mark), box: sig(host), px: +off.toFixed(1) });
+      }
+    },
+    /**
+     * A voice channel's tree (`.voice-roster` in calls.css) hangs from its row's speaker icon: the trunk's middle on the
+     * icon's middle and its top 3 below the icon, each within half a pixel. The trunk's top is a number in the CSS, not
+     * the row's height, so it has to follow the row on a phone or touch screen (36 tall) as on a desktop (32). Measured
+     * while a closed drawer hides it too: hidden, it is still laid out.
+     */
+    treetrunk(out) {
+      const GAP = 3;
+      for (const list of document.querySelectorAll(".voice-roster")) {
+        const row = list.querySelector(":scope > .voice-roster__row");
+        const prev = list.previousElementSibling;
+        const item = prev?.matches(".sidebar__item") ? prev : prev?.querySelector(":scope > .sidebar__item");
+        const icon = item?.querySelector(":scope > svg.ac-icon");
+        if (!row || !icon || style(list).display === "none" || style(icon).display === "none") continue;
+        const trunk = getComputedStyle(row, "::before");
+        const r = row.getBoundingClientRect();
+        const i = icon.getBoundingClientRect();
+        const x = r.left + row.clientLeft + parseFloat(trunk.left) + parseFloat(trunk.width) / 2;
+        const dx = x - (i.left + i.width / 2);
+        const dy = r.top + row.clientTop + parseFloat(trunk.top) - i.bottom - GAP;
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5)
+          out.push({
+            rule: "treetrunk",
+            node: list,
+            el: sig(list),
+            box: sig(item),
+            dx: +dx.toFixed(2),
+            dy: +dy.toFixed(2),
+          });
       }
     },
     /**
@@ -3483,6 +3541,37 @@
       }
     },
     /**
+     * The agent at work, a conversation's last row (`.working-tail`), stands on its look's face column: its face's
+     * middle is the middle of the other rows' faces within 1px, in every look (a face beside a name, beside a last
+     * bubble, a compact line's small one). Only where the conversation shows a face: a DM whose sides say who spoke has
+     * none to meet.
+     */
+    tailface(out) {
+      const mid = (el) => {
+        const r = el.getBoundingClientRect();
+        return r.left + r.width / 2;
+      };
+      for (const tail of document.querySelectorAll(".working-tail")) {
+        const col = tail.querySelector(":scope > .working-tail__face");
+        const face = col?.querySelector(".ac-avatar");
+        if (!face || !seen(face) || !tail.parentElement) continue;
+        // Each row's own face that shows (a quoted message's is the quote's).
+        const mids = [...tail.parentElement.querySelectorAll(":scope > .ac-msg:not(.ac-msg--own)")]
+          .flatMap((row) =>
+            [...row.querySelectorAll(".ac-msg__avatar .ac-avatar")]
+              .filter((a) => seen(a) && !a.closest(".ac-msg__reply"))
+              .slice(0, 1),
+          )
+          .map(mid)
+          .sort((a, b) => a - b);
+        if (!mids.length) continue;
+        // The faces' column: their median, so one row drawn apart (a card's own face) moves nothing.
+        const px = mid(face) - mids[Math.floor(mids.length / 2)];
+        if (Math.abs(px) > 1)
+          out.push({ rule: "tailface", node: col, el: sig(col), box: sig(tail), px: +px.toFixed(1) });
+      }
+    },
+    /**
      * A size container (`container-type: inline-size`) takes no width from what it holds: in a box that sizes to its
      * content (a flex item that doesn't grow, an inline-block) it shrinks to nothing, and its content spills out of it,
      * a row of buttons one per line. What it holds stays within twice its width. Its own width can be 0, so `seen`
@@ -3497,6 +3586,73 @@
         const spill = el.scrollWidth - el.clientWidth;
         if (spill > 1 && spill > el.clientWidth)
           out.push({ rule: "collapse", node: el, el: sig(el), px: +el.clientWidth.toFixed(1), text: words(el) });
+      }
+    },
+    /**
+     * Rule 10: a conversation header's name and the words on its line beside it (a topic, a call's clock and count)
+     * share one baseline within 1 px. Pinned to one top, a smaller line beside the name sits high. Each one's baseline is
+     * read where its first words start; words a box hides (a topic wrapped out of sight) don't count.
+     */
+    headbase(out) {
+      const baseOf = (el) => {
+        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+          acceptNode: (n) => (n.textContent.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
+        });
+        const text = walk.nextNode();
+        if (!text) return null;
+        const probe = document.createElement("span");
+        probe.style.cssText = "display: inline-block; width: 0; height: 0";
+        text.parentNode.insertBefore(probe, text);
+        const y = probe.getBoundingClientRect().bottom;
+        probe.remove();
+        return y > el.getBoundingClientRect().bottom + 0.5 ? null : y;
+      };
+      for (const head of document.querySelectorAll(".channel__head-text")) {
+        if (!seen(head)) continue;
+        const [name, ...rest] = [...head.children].filter(seen);
+        const base = name && baseOf(name);
+        if (base == null) continue;
+        const foot = name.getBoundingClientRect().bottom;
+        for (const el of rest) {
+          if (el.getBoundingClientRect().top >= foot) continue;
+          const y = baseOf(el);
+          if (y != null && Math.abs(y - base) > 1)
+            out.push({ rule: "headbase", node: el, el: sig(el), box: sig(head), px: +(y - base).toFixed(1) });
+        }
+      }
+    },
+    /**
+     * A call's tile keeps the shape it is drawn to (16:9, or the shape the stage's fit gives it): squeezed by its row
+     * or column (a strip of small tiles that shrinks) it shows its face off-centre and cut.
+     */
+    ratio(out) {
+      for (const el of document.querySelectorAll(".call-tile-slot")) {
+        if (!seen(el)) continue;
+        const m = /^([\d.]+)\s*\/\s*([\d.]+)$/.exec(style(el).aspectRatio ?? "");
+        if (!m) continue;
+        const want = Number(m[1]) / Number(m[2]);
+        const r = el.getBoundingClientRect();
+        if (!(want > 0) || r.width < 4 || r.height < 4) continue;
+        const px = r.width / want - r.height;
+        if (Math.abs(px) / r.height > 0.02 && Math.abs(px) > 1)
+          out.push({ rule: "ratio", node: el, el: sig(el), px: +px.toFixed(1) });
+      }
+    },
+    /**
+     * A call tile's face sits in the tile's middle within 1 px: a person's photo once grew it past its share by the
+     * photo's own size, pushing it down and cutting it.
+     */
+    tileface(out) {
+      for (const tile of document.querySelectorAll(".ac-call-tile")) {
+        const face = tile.querySelector(":scope > .ac-call-tile__face");
+        if (!face || !seen(tile) || !seen(face)) continue;
+        const t = tile.getBoundingClientRect();
+        const f = face.getBoundingClientRect();
+        if (t.width < 4 || t.height < 4) continue;
+        const dx = f.left + f.width / 2 - (t.left + t.width / 2);
+        const dy = f.top + f.height / 2 - (t.top + t.height / 2);
+        const px = Math.max(Math.abs(dx), Math.abs(dy));
+        if (px > 1) out.push({ rule: "tileface", node: face, el: sig(face), box: sig(tile), px: +px.toFixed(1) });
       }
     },
     /**
