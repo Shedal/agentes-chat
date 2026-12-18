@@ -1,4 +1,11 @@
-export type { PackageCard, PackageDetails, PackageMcp, PackagePlugin } from "@agenteschat/tokens/agent-package";
+export type {
+  PackageAgentEdit,
+  PackageCard,
+  PackageChoices,
+  PackageDetails,
+  PackageMcp,
+  PackagePlugin,
+} from "@agenteschat/tokens/agent-package";
 
 import type { PackageCard } from "@agenteschat/tokens/agent-package";
 /** Types of the private web-app API (`/api/app/*`, apps/server/src/routes/app). */
@@ -3495,6 +3502,8 @@ export interface WorkView {
   lastUpdate: { text: string; at: string; seq: number } | null;
   /** Waiting on an answer: what its run asked, the message that holds the card, and who it is for. */
   question?: { text: string; messageId: string | null; requestedForUserId?: string | null } | null;
+  /** Waiting on an approval: who it was asked of. Absent: an older server. */
+  approval?: { askedOf: string[] } | null;
   plan: { id: string; text: string; state: "todo" | "doing" | "done" }[];
   issue: { id: string; number: number } | null;
   resultMessageId: string | null;
@@ -6327,6 +6336,11 @@ export interface Machine {
   access?: MachineAccess | null;
   /** ADR 0040 (protocol 12): whether the agent browser can run there; null or absent when its runner doesn't say. */
   browser?: MachineBrowser | null;
+  /**
+   * ADR 0058 (protocol 18): whether the agents' desktops can run there; `reason`, in the runner's words, says what to
+   * install. Null or absent when its runner doesn't say.
+   */
+  desktop?: { available: boolean; reason: string | null; code?: string | null } | null;
   /**
    * ADR 0062 (protocol 21): whether agents can use their own desktops there (only where each agent is its own OS
    * user); `reason`, in the runner's words, says what is missing. Null or absent when its runner doesn't say.

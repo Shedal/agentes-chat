@@ -3183,8 +3183,15 @@
     {
       "idx": 470,
       "version": "7",
-      "when": 1797494626970,
-      "tag": "0470_native_delegation",
+      "when": 1797583508603,
+      "tag": "0470_recording_started_by_agent",
+      "breakpoints": true
+    },
+    {
+      "idx": 471,
+      "version": "7",
+      "when": 1797604312143,
+      "tag": "0471_native_delegation",
       "breakpoints": true
     }
   ]

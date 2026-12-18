@@ -316,7 +316,10 @@ test("a spoken answer sees the screen a person shares, as a look's result after 
   const [first, answer, words, look, seen] = request?.messages ?? [];
   expect(first?.content).toBe("Owner: hi Dev");
   expect(answer?.content).toBe("Hi!");
-  expect(words?.content).toEqual([{ type: "text", text: "Owner: can you see my screen?", cache: true }]);
+  expect(words?.content).toEqual([
+    { type: "text", text: "Owner: can you see my screen?", cache: true },
+    { type: "text", text: expect.stringMatching(/^# Now\n/) },
+  ]);
   expect(look).toEqual({
     role: "assistant",
     content: [{ type: "tool_use", id: "call_screen", name: "look_at_shared_screen", input: {} }],
@@ -435,11 +438,12 @@ test("work handed over keeps the speaker's own shared screen as their file on th
 
 test("who answers a turn: the router's judge, when chosen, picks among the agents in the call, everyone or nobody", async () => {
   const other = crypto.randomUUID();
-  const who = (turn: string, agentId = org.agentId) =>
+  const who = (turn: string, agentId = org.agentId, possiblySaid?: string) =>
     call(`${VOICE_PREFIX}/who`, VOICE, {
       json: {
         callId,
         agentId,
+        ...(possiblySaid ? { possiblySaid } : {}),
         speaker: "Walter Demo",
         turn,
         recent: [{ from: "Dev", text: "Pronto." }],
@@ -465,6 +469,10 @@ test("who answers a turn: the router's judge, when chosen, picks among the agent
     timeoutMs: 1400,
   });
   expect(whoAsked[0]?.state).toMatchObject({ turn: "Tá, Dev, você consegue compartilhar a tela aí?" });
+  expect(whoAsked[0]?.state).not.toHaveProperty("possiblySaid");
+  // The name the service heard in the turn, misheard or not, reaches the judge.
+  await who("Deve, qual é o prazo?", org.agentId, "Dev");
+  expect(whoAsked.at(-1)?.state).toMatchObject({ turn: "Deve, qual é o prazo?", possiblySaid: "Dev" });
   // No answer in time: a conflict, and nobody answers the turn.
   const slow = await who("slow");
   expect(slow.status).toBe(409);
