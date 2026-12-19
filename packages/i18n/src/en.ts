@@ -6537,6 +6537,9 @@ export const en = {
     /** A request in the conversation, as the agent asking (ApprovalAsk). */
     askPlain: "I need your OK to go on:",
     askPlainOther: "I need an OK to go on:",
+    permissionLasts: "The agent keeps this access until someone revokes it.",
+    connectorPermission:
+      "The agent gets access to every tool on this connector until someone revokes access. Approval rules still apply.",
     seeDetails: "See details",
     hideDetails: "Hide details",
     /** The message the request's run answers, quoted in its details with who wrote it and when (ApprovalTriggerQuote). */
@@ -6757,6 +6760,8 @@ export const en = {
       vault_make_password: "Make a password",
       /** A plan ask (`answer_with_plan`): the agent's plan doesn't answer `person` yet; `owner`: the plan's owner. */
       answer_with_plan: "Answer {{person}} with {{owner}}'s plan",
+      /** The same ask for a routine's run (`origin` names it): `person` is its creator. */
+      answer_with_plan_routine: "Run the routine “{{routine}}” for {{person}} with {{owner}}'s plan",
       pg_query: "Query {{target}}",
       request_approval: {
         merge: "Merge {{target}}",
@@ -10786,7 +10791,7 @@ export const en = {
         secret: "The integration's Client Secret",
         secretPlaceholder: "Paste the Client Secret",
         secretSaved: "Saved. Paste a new one to replace it",
-        save: "Save",
+        save: "Save Client Secret",
         saved: "Client Secret saved.",
       },
     },
@@ -11179,6 +11184,18 @@ export const en = {
       name: "Name (optional)",
       when: "When",
       kind: { schedule: "Time", event: "Event", email: "Email", webhook: "Webhook", connector: "MillionSend email" },
+      start: {
+        schedule: "On a schedule",
+        event: "When an event happens",
+        email: "When an email arrives",
+      },
+      example: {
+        schedule: "For example, every Monday at 9 AM.",
+        event: "For example, when someone opens a pull request on GitHub.",
+        email: "Filter by folder, sender or subject.",
+        connector: "Filter by recipient, sender or subject.",
+        webhook: "Another service sends data to the routine’s URL.",
+      },
       frequency: "Frequency",
       timezone: "Time zone",
       event: "Event",
@@ -11424,6 +11441,8 @@ export const en = {
       /** The switch on a routine a habit fits, off by default. On, its agent may be asked for one. Off, it does every run. */
       allow: "Can become a habit",
       /** Under `allow`, on or off: what turning it on lets the agent do. `name`: the routine's agent. */
+      allowShort: "Let {{name}} automate repetitive tasks.",
+      stopWhenOff: "Turning this off stops the habit. {{name}} takes over every run.",
       allowLine: "When the work repeats the same way, {{name}} can write code to automate the routine.",
     },
   },

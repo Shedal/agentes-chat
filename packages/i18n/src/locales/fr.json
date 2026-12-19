@@ -5942,6 +5942,8 @@
     "said": "<b>{{name}} :</b> « {{text}} »",
     "askPlain": "J'ai besoin de votre accord pour continuer :",
     "askPlainOther": "J'ai besoin d'un accord pour continuer :",
+    "permissionLasts": "L’agent conserve cet accès jusqu’à sa révocation.",
+    "connectorPermission": "L’agent a accès à tous les outils de ce connecteur jusqu’à la révocation de cet accès. Les règles d’approbation restent en vigueur.",
     "seeDetails": "Voir les détails",
     "hideDetails": "Masquer les détails",
     "trigger": {
@@ -6165,7 +6167,8 @@
         "actions_run_trigger": "Lancer {{method}} dans {{repo}}",
         "delete_repository": "Supprimer le dépôt {{repo}}"
       },
-      "answer_with_plan": "Répondre à {{person}} avec le forfait de {{owner}}"
+      "answer_with_plan": "Répondre à {{person}} avec le forfait de {{owner}}",
+      "answer_with_plan_routine": "Lancer la routine « {{routine}} » pour {{person}} avec le forfait de {{owner}}"
     }
   },
   "home": {
@@ -10076,7 +10079,7 @@
         "secret": "Client Secret de l’intégration",
         "secretPlaceholder": "Colle le Client Secret",
         "secretSaved": "Enregistré. Colles-en un autre pour le remplacer",
-        "save": "Enregistrer",
+        "save": "Enregistrer le Client Secret",
         "saved": "Client Secret enregistré."
       }
     },
@@ -10486,6 +10489,18 @@
         "webhook": "Webhook",
         "connector": "E-mail MillionSend"
       },
+      "start": {
+        "schedule": "Selon un horaire",
+        "event": "Quand un événement se produit",
+        "email": "À la réception d’un e-mail"
+      },
+      "example": {
+        "schedule": "Par exemple, tous les lundis à 9 h.",
+        "event": "Par exemple, quand quelqu’un ouvre une pull request sur GitHub.",
+        "email": "Filtrer par dossier, expéditeur ou objet.",
+        "connector": "Filtrer par destinataire, expéditeur ou objet.",
+        "webhook": "Un autre service envoie des données à l’URL de la routine."
+      },
       "frequency": "Fréquence",
       "timezone": "Fuseau horaire",
       "event": "Événement",
@@ -10706,6 +10721,8 @@
       "stopTestBody": "{{agent}} continue de faire chaque exécution, avec l'IA, et n'en fait pas une habitude pendant 30 jours.",
       "testStopped": "Essai de l'habitude arrêté.",
       "allow": "Peut devenir une habitude",
+      "allowShort": "Laissez {{name}} automatiser les tâches répétitives.",
+      "stopWhenOff": "Si vous désactivez cette option, l’habitude s’arrête et {{name}} reprend toutes les exécutions.",
       "allowLine": "Quand le travail se répète de la même façon, {{name}} peut écrire du code pour automatiser la routine."
     }
   },

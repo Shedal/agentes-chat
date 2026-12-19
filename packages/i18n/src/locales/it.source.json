@@ -14099,6 +14099,12 @@
   "approval.askPlainOther": {
     "value": "I need an OK to go on:"
   },
+  "approval.permissionLasts": {
+    "value": "The agent keeps this access until someone revokes it."
+  },
+  "approval.connectorPermission": {
+    "value": "The agent gets access to every tool on this connector until someone revokes access. Approval rules still apply."
+  },
   "approval.seeDetails": {
     "value": "See details"
   },
@@ -14581,6 +14587,9 @@
   },
   "approval.titles.answer_with_plan": {
     "value": "Answer {{person}} with {{owner}}'s plan"
+  },
+  "approval.titles.answer_with_plan_routine": {
+    "value": "Run the routine “{{routine}}” for {{person}} with {{owner}}'s plan"
   },
   "approval.titles.pg_query": {
     "value": "Query {{target}}"
@@ -23644,7 +23653,7 @@
     "value": "Saved. Paste a new one to replace it"
   },
   "routines.setup.sentry.save": {
-    "value": "Save"
+    "value": "Save Client Secret"
   },
   "routines.setup.sentry.saved": {
     "value": "Client Secret saved."
@@ -24531,6 +24540,30 @@
   "routines.form.kind.connector": {
     "value": "MillionSend email"
   },
+  "routines.form.start.schedule": {
+    "value": "On a schedule"
+  },
+  "routines.form.start.event": {
+    "value": "When an event happens"
+  },
+  "routines.form.start.email": {
+    "value": "When an email arrives"
+  },
+  "routines.form.example.schedule": {
+    "value": "For example, every Monday at 9 AM."
+  },
+  "routines.form.example.event": {
+    "value": "For example, when someone opens a pull request on GitHub."
+  },
+  "routines.form.example.email": {
+    "value": "Filter by folder, sender or subject."
+  },
+  "routines.form.example.connector": {
+    "value": "Filter by recipient, sender or subject."
+  },
+  "routines.form.example.webhook": {
+    "value": "Another service sends data to the routine’s URL."
+  },
   "routines.form.frequency": {
     "value": "Frequency"
   },
@@ -25086,6 +25119,12 @@
   },
   "routines.script.allow": {
     "value": "Can become a habit"
+  },
+  "routines.script.allowShort": {
+    "value": "Let {{name}} automate repetitive tasks."
+  },
+  "routines.script.stopWhenOff": {
+    "value": "Turning this off stops the habit. {{name}} takes over every run."
   },
   "routines.script.allowLine": {
     "value": "When the work repeats the same way, {{name}} can write code to automate the routine."

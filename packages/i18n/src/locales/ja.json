@@ -5540,6 +5540,8 @@
     "said": "<b>{{name}}:</b>「{{text}}」",
     "askPlain": "続けるにはあなたの承認が必要です:",
     "askPlainOther": "続けるには承認が必要です:",
+    "permissionLasts": "このアクセス権は、取り消されるまでエージェントに付与されます。",
+    "connectorPermission": "アクセス権が取り消されるまで、エージェントはこのコネクタのすべてのツールを利用できます。承認ルールは引き続き適用されます。",
     "seeDetails": "詳細を見る",
     "hideDetails": "詳細を隠す",
     "trigger": {
@@ -5743,7 +5745,8 @@
         "actions_run_trigger": "{{repo}}で{{method}}を実行",
         "delete_repository": "リポジトリ{{repo}}を削除"
       },
-      "answer_with_plan": "{{owner}}さんのプランで{{person}}さんに返信"
+      "answer_with_plan": "{{owner}}さんのプランで{{person}}さんに返信",
+      "answer_with_plan_routine": "{{owner}}さんのプランで{{person}}さんのルーティン「{{routine}}」を実行"
     }
   },
   "home": {
@@ -9375,7 +9378,7 @@
         "secret": "インテグレーションのClient Secret",
         "secretPlaceholder": "Client Secretを貼り付け",
         "secretSaved": "保存済み。置き換えるには新しいものを貼り付け",
-        "save": "保存",
+        "save": "Client Secretを保存",
         "saved": "Client Secretを保存しました。"
       }
     },
@@ -9775,6 +9778,18 @@
         "webhook": "Webhook",
         "connector": "MillionSend のメール"
       },
+      "start": {
+        "schedule": "指定した日時に実行",
+        "event": "イベントが発生したとき",
+        "email": "メールを受信したとき"
+      },
+      "example": {
+        "schedule": "例えば、毎週月曜日の午前9時に実行します。",
+        "event": "例えば、GitHub でプルリクエストが作成されたときに実行します。",
+        "email": "フォルダ、送信者、件名で絞り込めます。",
+        "connector": "宛先、送信者、件名で絞り込めます。",
+        "webhook": "別のサービスがルーティンの URL にデータを送信します。"
+      },
       "frequency": "頻度",
       "timezone": "タイムゾーン",
       "event": "イベント",
@@ -9983,6 +9998,8 @@
       "stopTestBody": "{{agent}}は引き続きAIで毎回実行し、30日間は習慣にしません。",
       "testStopped": "習慣のテストをやめました。",
       "allow": "習慣化を許可",
+      "allowShort": "繰り返しの作業を {{name}} が自動化できるようにします。",
+      "stopWhenOff": "オフにすると習慣が停止し、毎回 {{name}} が実行します。",
       "allowLine": "同じ手順を繰り返す作業なら、{{name}}がルーティンを自動化するコードを書けます。"
     }
   },

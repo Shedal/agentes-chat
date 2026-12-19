@@ -5767,6 +5767,8 @@
     "said": "<b>{{name}}:</b> „{{text}}“",
     "askPlain": "Ich brauche dein OK, um weiterzumachen:",
     "askPlainOther": "Ich brauche ein OK, um weiterzumachen:",
+    "permissionLasts": "Der Agent behält diesen Zugriff, bis er widerrufen wird.",
+    "connectorPermission": "Der Agent erhält Zugriff auf alle Werkzeuge dieses Konnektors, bis der Zugriff widerrufen wird. Die Genehmigungsregeln gelten weiterhin.",
     "seeDetails": "Details ansehen",
     "hideDetails": "Details ausblenden",
     "trigger": {
@@ -5980,7 +5982,8 @@
         "actions_run_trigger": "{{method}} in {{repo}} ausführen",
         "delete_repository": "Repository {{repo}} löschen"
       },
-      "answer_with_plan": "{{person}} mit dem Abo von {{owner}} antworten"
+      "answer_with_plan": "{{person}} mit dem Abo von {{owner}} antworten",
+      "answer_with_plan_routine": "Routine „{{routine}}“ für {{person}} mit dem Abo von {{owner}} ausführen"
     }
   },
   "home": {
@@ -9741,7 +9744,7 @@
         "secret": "Client Secret der Integration",
         "secretPlaceholder": "Client Secret einfügen",
         "secretSaved": "Gespeichert. Füge ein neues ein, um es zu ersetzen",
-        "save": "Speichern",
+        "save": "Client Secret speichern",
         "saved": "Client Secret gespeichert."
       }
     },
@@ -10146,6 +10149,18 @@
         "webhook": "Webhook",
         "connector": "MillionSend-E-Mail"
       },
+      "start": {
+        "schedule": "Nach Zeitplan",
+        "event": "Bei einem Ereignis",
+        "email": "Beim Eingang einer E-Mail"
+      },
+      "example": {
+        "schedule": "Zum Beispiel jeden Montag um 9 Uhr.",
+        "event": "Zum Beispiel, wenn jemand einen Pull Request auf GitHub öffnet.",
+        "email": "Nach Ordner, Absender oder Betreff filtern.",
+        "connector": "Nach Empfänger, Absender oder Betreff filtern.",
+        "webhook": "Ein anderer Dienst sendet Daten an die URL der Routine."
+      },
       "frequency": "Häufigkeit",
       "timezone": "Zeitzone",
       "event": "Ereignis",
@@ -10360,6 +10375,8 @@
       "stopTestBody": "{{agent}} erledigt weiter jede Ausführung, mit KI, und macht 30 Tage lang keine Gewohnheit daraus.",
       "testStopped": "Test der Gewohnheit beendet.",
       "allow": "Kann zur Gewohnheit werden",
+      "allowShort": "Lass {{name}} wiederkehrende Aufgaben automatisieren.",
+      "stopWhenOff": "Wenn du diese Option ausschaltest, endet die Gewohnheit und {{name}} übernimmt alle Ausführungen.",
       "allowLine": "Wenn sich die Arbeit immer gleich wiederholt, kann {{name}} die Routine mit Code automatisieren."
     }
   },
