@@ -5763,6 +5763,8 @@
     "said": "<b>{{name}}:</b> “{{text}}”",
     "askPlain": "Ik heb je akkoord nodig om door te gaan:",
     "askPlainOther": "Ik heb een akkoord nodig om door te gaan:",
+    "permissionLasts": "De agent behoudt deze toegang totdat iemand die intrekt.",
+    "connectorPermission": "De agent krijgt toegang tot alle tools van deze connector totdat iemand de toegang intrekt. De goedkeuringsregels blijven gelden.",
     "seeDetails": "Details bekijken",
     "hideDetails": "Details verbergen",
     "trigger": {
@@ -5977,7 +5979,8 @@
         "actions_run_trigger": "{{method}} in {{repo}} uitvoeren",
         "delete_repository": "Repository {{repo}} verwijderen"
       },
-      "answer_with_plan": "{{person}} antwoorden met het abonnement van {{owner}}"
+      "answer_with_plan": "{{person}} antwoorden met het abonnement van {{owner}}",
+      "answer_with_plan_routine": "Routine “{{routine}}” voor {{person}} uitvoeren met het abonnement van {{owner}}"
     }
   },
   "home": {

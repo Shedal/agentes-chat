@@ -6537,6 +6537,9 @@ export const en = {
     /** A request in the conversation, as the agent asking (ApprovalAsk). */
     askPlain: "I need your OK to go on:",
     askPlainOther: "I need an OK to go on:",
+    permissionLasts: "The agent keeps this access until someone revokes it.",
+    connectorPermission:
+      "The agent gets access to every tool on this connector until someone revokes access. Approval rules still apply.",
     seeDetails: "See details",
     hideDetails: "Hide details",
     /** The message the request's run answers, quoted in its details with who wrote it and when (ApprovalTriggerQuote). */
@@ -6757,6 +6760,8 @@ export const en = {
       vault_make_password: "Make a password",
       /** A plan ask (`answer_with_plan`): the agent's plan doesn't answer `person` yet; `owner`: the plan's owner. */
       answer_with_plan: "Answer {{person}} with {{owner}}'s plan",
+      /** The same ask for a routine's run (`origin` names it): `person` is its creator. */
+      answer_with_plan_routine: "Run the routine “{{routine}}” for {{person}} with {{owner}}'s plan",
       pg_query: "Query {{target}}",
       request_approval: {
         merge: "Merge {{target}}",
