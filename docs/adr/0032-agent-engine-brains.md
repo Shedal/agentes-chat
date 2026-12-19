@@ -420,3 +420,13 @@ Only the lead's messages are posted. The runner reports child activity without p
 records child token usage separately where the app-server reports it. The runner retires the process and revokes its
 bridge at the end of a supervised turn, including cancellation. The next turn resumes the lead's saved thread. An
 app-server exit during a supervised turn reports an error without replaying work through exec.
+
+## Addendum (2026-12-19): changing an agent's AI on the phone
+
+The profile gives “Thinks with” and “Usage” separate rows. The account, the plan window and the monthly budget can each use the full text column. People who can change the agent's AI open its settings from “Thinks with”. Usage still opens the breakdown.
+
+The settings show the active account, with its usage under the address. Tapping it opens a sheet. Every option keeps the same space for the check as the selection changes. The sheet saves only when the person confirms an available choice. Dismissing it discards the selection. Adding an account or signing in again opens the corresponding flow once the sheet closes.
+
+After the save, the phone offers Undo in the same temporary confirmation used for model and effort changes. This keeps the controls in place. A switch to a borrowed plan includes the notice to its owner. Undo restores an assigned API key or the workspace default when the previous choice is known.
+
+“Switch them too” stays available below the settings while the chosen account is active. It checks which agents still use the previous account, names those it could not move and offers Undo for the agents it moved.

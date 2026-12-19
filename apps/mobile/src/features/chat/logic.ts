@@ -1,6 +1,7 @@
 import type {
   Agent,
   AgentQuestion,
+  Approval,
   LiveConsult,
   LiveRun,
   Message,
@@ -106,9 +107,9 @@ export function bareLineInset(
 }
 
 /** In display order after the words. All visible changes share one card, even when the agent made several. */
-export function replyCards(m: Message, requests: number, summary = false) {
+export function replyCards(m: Message, requests: number, summary = false, viewer?: string | null) {
   const agent = m.author.type === "agent";
-  const receipts = agent && m.actions?.length ? shownReceipts(m) : [];
+  const receipts = agent && m.actions?.length ? shownReceipts(m, viewer) : [];
   const work = agent && m.longWork;
   const routines = agent && !m.local && m.meta?.routineRuns ? routineRunsOf(m.meta) : [];
   const workIndex = Number(receipts.length > 0);
@@ -262,7 +263,7 @@ export const rowFrame = (block: number, gap: number) => ({
 export const eventRowFrame = (gap: number, kind: EventLineView["kind"] = "notice") => ({
   paddingHorizontal: space[4],
   // Two outlined cards need more separation than joined bubbles or unframed text.
-  marginTop: kind === "card" ? Math.max(space[2], gap) : gap,
+  marginTop: kind === "notice" ? gap : Math.max(space[2], gap),
 });
 
 // ── Timeline ─────────────────────────────────────────────────────────────────
@@ -615,8 +616,8 @@ export function sameItems<T>(prev: readonly T[], next: readonly T[]): readonly T
  * what "Show" opens. A talker reply is never one: it shows as the agent's message (`noticeOf` leaves it out).
  */
 export interface EventLineView extends NoticeView {
-  /** GitHub events with a comment to open or a reply to request keep their buttons inside a card. */
-  kind: "notice" | "card";
+  /** A lone GitHub disclosure sits beside its summary. A reply request has a row of buttons. */
+  kind: "notice" | "summary" | "card";
   icon: "clock" | "agent" | "chat" | "check" | "bell" | "info" | "github";
 }
 
@@ -637,8 +638,8 @@ export function eventLineOf(
   const view = noticeView(m, names);
   if (!view) return null;
   const icon = NOTICE_ICON[noticeOf(m.meta)?.kind ?? ""] ?? "bell";
-  const card = icon === "github" && (view.answer || view.detail);
-  return { ...view, kind: card ? "card" : "notice", icon };
+  const kind = icon !== "github" ? "notice" : view.answer ? "card" : view.detail ? "summary" : "notice";
+  return { ...view, kind, icon };
 }
 
 // ── What a message carries ───────────────────────────────────────────────────
@@ -1107,6 +1108,18 @@ export function askTitleOf(card: {
   return card.headless ? null : "kind";
 }
 
+/** Keep the complete reason with an approval's decision, even when its sheet can show more. */
+export function askReasonLines(kind: AskKind, ended: boolean, inRow: boolean, hasDetails: boolean) {
+  if (kind === "approval" && !ended) return undefined;
+  if (!inRow) return 1;
+  return hasDetails ? 3 : undefined;
+}
+
+/** A shared card can offer the decision without saying the agent asked me personally. */
+export function approvalAsksMe(approval: Pick<Approval, "canDecide">, neutral = false) {
+  return approval.canDecide && !neutral;
+}
+
 /** Other approvers belong on their own line. A decision or my own actions already say whose turn it is. */
 export function askWaitingLine(waitsFor: string | null, ended: boolean) {
   return !ended && waitsFor && waitsFor !== "you" ? capitalize(waitsFor) : null;
@@ -1476,7 +1489,7 @@ const BULLET_RE = /^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/;
 const QUOTE_RE = /^>\s?(.*)$/;
 
 /**
- * Quotes first (`splitQuoted`: in italics between typographic marks), then internal ids, `#channel` references and
+ * Quotes keep the surrounding emphasis. Read internal ids, `#channel` references and
  * @mentions in the words between them.
  */
 function mentions(text: string, out: Inline[], kind: "text" | "bold" | "italic") {
@@ -1485,13 +1498,9 @@ function mentions(text: string, out: Inline[], kind: "text" | "bold" | "italic")
     return;
   }
   for (const part of splitQuoted(text)) {
-    if (!part.quoted) {
-      refs(part.text, out, kind);
-      continue;
-    }
-    out.push({ kind: "italic", text: OPEN_QUOTE });
-    refs(part.text, out, "italic");
-    out.push({ kind: "italic", text: CLOSE_QUOTE });
+    if (part.quoted) out.push({ kind, text: OPEN_QUOTE });
+    refs(part.text, out, kind);
+    if (part.quoted) out.push({ kind, text: CLOSE_QUOTE });
   }
 }
 
