@@ -142,6 +142,10 @@ import type {
   CalendarEventInput,
   CalendarEventPatch,
   CalendarRange,
+  CaptchaCancellation,
+  CaptchaPolicy,
+  CaptchaPolicyPatch,
+  CaptchaSettings,
   Channel,
   ChannelCard,
   ChannelInput,
@@ -440,6 +444,11 @@ import type {
   WikiBulkFailed,
   WikiBulkTarget,
   WikiFolderAudience,
+  WikiGitConflictDetail,
+  WikiGitResolution,
+  WikiGitSync,
+  WikiGitSyncInput,
+  WikiGitSyncResult,
   WikiGraph,
   WikiImportInput,
   WikiImportResult,
@@ -1366,7 +1375,14 @@ export interface ApiClient {
     get(orgId: string, approvalId: string): Promise<Approval>;
     /** `always`: also approve this kind for good (409 `approval.always_unavailable` where it isn't offered). */
     /** `via`: the right hand's approvals card it was decided from (the audit's "via", ADR 0137 §4). */
-    approve(orgId: string, approvalId: string, reason?: string, always?: boolean, via?: string): Promise<Approval>;
+    /** `always`: "Aprovar sempre"; `"everyone"`, on a plan ask (`answer_with_plan`): its plan answers everyone. */
+    approve(
+      orgId: string,
+      approvalId: string,
+      reason?: string,
+      always?: boolean | "everyone",
+      via?: string,
+    ): Promise<Approval>;
     refuse(orgId: string, approvalId: string, reason?: string, via?: string): Promise<Approval>;
     /** Withdraws an action approved ahead before its time: its routine's run won't do it. */
     cancel(orgId: string, approvalId: string): Promise<Approval>;
@@ -2272,6 +2288,13 @@ export interface ApiClient {
     import(orgId: string, input: WikiImportInput): Promise<WikiImportResult>;
     /** The Markdown notes behind a GitHub link and the files they may embed, as a zip (nothing is saved). */
     githubNotes(orgId: string, url: string): Promise<Blob>;
+    gitSync(orgId: string): Promise<WikiGitSync | null>;
+    configureGitSync(orgId: string, input: WikiGitSyncInput): Promise<WikiGitSync>;
+    runGitSync(orgId: string): Promise<WikiGitSyncResult>;
+    setGitSyncEnabled(orgId: string, enabled: boolean): Promise<WikiGitSync | null>;
+    removeGitSync(orgId: string): Promise<void>;
+    gitConflict(orgId: string, conflictId: string): Promise<WikiGitConflictDetail>;
+    resolveGitConflict(orgId: string, conflictId: string, resolution: WikiGitResolution): Promise<WikiGitSync | null>;
     /** Appends a block (e.g. a chat message) with a link back to where it came from. */
     append(
       orgId: string,
@@ -2436,6 +2459,11 @@ export interface ApiClient {
     restore(orgId: string, id: string): Promise<ArtifactDetail | undefined>;
     /** Out of the trash for good, now. */
     purge(orgId: string, id: string): Promise<void>;
+  };
+  captcha: {
+    get(orgId: string): Promise<CaptchaSettings>;
+    save(orgId: string, input: CaptchaPolicyPatch): Promise<CaptchaPolicy>;
+    cancel(orgId: string, attemptId: string): Promise<CaptchaCancellation>;
   };
   storage: {
     get(orgId: string): Promise<StorageConfig>;

@@ -50,6 +50,7 @@ import { groupedMessages } from "../../web/stories/chat/grouped";
 import { lineOf, lodiOffers, OPEN_PAGE_WHY, openPageOffer } from "../../web/stories/chat/open-page";
 import { OVERNIGHT, VISITED_YESTERDAY } from "../../web/stories/chat/overnight";
 import { stoppedReplies } from "../../web/stories/chat/stopped";
+import { nameApprovalThread, threadApproval, threadApprovalsInChannel } from "../../web/stories/chat/thread-approval";
 import { lodiViews, VIEW_TASK_TITLE, viewTask } from "../../web/stories/chat/view-chips";
 import { SCRIPT_RUNS, SCRIPTED, scripted } from "../../web/stories/work/routine-script";
 import { codeSession, codeTerminals } from "../../web/test/code-session-fixture";
@@ -1906,7 +1907,18 @@ const dayGreetingWorld: World = {
   },
 };
 
+const approvalThread: World = {
+  signedIn: true,
+  state: threadApproval,
+  made: async (api) => {
+    await nameApprovalThread(api);
+    return {};
+  },
+};
+
 export const WORLDS: Record<string, World> = {
+  "thread-approval": approvalThread,
+  "thread-approvals-in-channel": { ...approvalThread, state: threadApprovalsInChannel },
   "bubble-requests": bubbleRequests,
   "bubble-work": bubbleWork,
   "bubble-files": bubbleFiles,
@@ -2076,6 +2088,60 @@ export const WORLDS: Record<string, World> = {
     prepare: teamApi,
   },
   work: workWorld,
+  "wiki-git-setup": {
+    ...workWorld,
+    locale: "pt-BR",
+    state: (state) => {
+      const s = work(state);
+      s.githubRepos = {
+        connected: true,
+        truncated: false,
+        accounts: [
+          {
+            host: "github",
+            hostLabel: "GitHub",
+            login: "acme",
+            prefix: "acme",
+            type: "Organization",
+            repositories: ["handbook", "engineering", "design-system", "product-notes"].map((name) => ({
+              name,
+              owner: "acme",
+              fullName: `acme/${name}`,
+              private: true,
+              updatedAt: ago(25),
+            })),
+          },
+        ],
+        elsewhere: [],
+      };
+      return s;
+    },
+  },
+  "wiki-git": {
+    ...workWorld,
+    locale: "pt-BR",
+    state: (state) => {
+      const s = work(state);
+      s.gitSync = {
+        id: "f1320e55-d166-4d1e-ae01-7e0ea0bf0862",
+        connectionId: "conn-gh",
+        host: "github",
+        repoPath: "acme/handbook",
+        branch: "main",
+        directory: "docs/wiki",
+        enabled: true,
+        intervalMinutes: 5,
+        lastSyncedAt: ago(2),
+        lastCommit: "c20df235a01f34645",
+        lastError: null,
+        running: false,
+        pendingCount: 0,
+        pending: [],
+        conflicts: [],
+      };
+      return s;
+    },
+  },
   /**
    * #eng with three requests waiting for Walter (Ada's merge, Atlas's deploy, Ada's email): the dock above the composer
    * stacks them, each message keeping a stub that brings its request forward.
