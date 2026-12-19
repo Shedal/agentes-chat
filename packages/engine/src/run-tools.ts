@@ -261,6 +261,8 @@ export type ArtifactLink = {
   id: string;
   version: number;
   title: string;
+  /** Only on the pending reply: an attached choice card already asks the person (ADR 0124). */
+  waitsForChoice?: true;
   /** A picture's size (`pictureSize`): its card's box before it loads. */
   width?: number;
   height?: number;
@@ -1147,6 +1149,7 @@ export async function postPauseCards(tx: Executor, run: RunRow, requests: PauseR
       threadRootId: approval.threadRootId,
       runId: run.id,
       exceptId: approval.id,
+      tool: approval.tool,
     });
     if (joined && (await linkRunActions(tx, run.orgId, run.id, joined)) > 0) out.withReceipts.push(joined);
     const messageId = joined ?? (await card(to, `Approval request: ${approval.title}`, meta)).id;

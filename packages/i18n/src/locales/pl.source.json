@@ -14030,6 +14030,18 @@
   "ask.bar.see": {
     "value": "See"
   },
+  "approval.planAsk.once": {
+    "value": "Answer {{person}} once"
+  },
+  "approval.planAsk.always": {
+    "value": "Always for {{person}}"
+  },
+  "approval.planAsk.everyone": {
+    "value": "Everyone"
+  },
+  "approval.planAsk.no": {
+    "value": "No"
+  },
   "approval.expiredChip": {
     "value": "Expired · {{when}}"
   },
@@ -14086,6 +14098,12 @@
   },
   "approval.askPlainOther": {
     "value": "I need an OK to go on:"
+  },
+  "approval.permissionLasts": {
+    "value": "The agent keeps this access until someone revokes it."
+  },
+  "approval.connectorPermission": {
+    "value": "The agent gets access to every tool on this connector until someone revokes access. Approval rules still apply."
   },
   "approval.seeDetails": {
     "value": "See details"
@@ -14566,6 +14584,12 @@
   },
   "approval.titles.vault_make_password": {
     "value": "Make a password"
+  },
+  "approval.titles.answer_with_plan": {
+    "value": "Answer {{person}} with {{owner}}'s plan"
+  },
+  "approval.titles.answer_with_plan_routine": {
+    "value": "Run the routine “{{routine}}” for {{person}} with {{owner}}'s plan"
   },
   "approval.titles.pg_query": {
     "value": "Query {{target}}"
