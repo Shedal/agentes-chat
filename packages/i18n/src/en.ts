@@ -2543,12 +2543,20 @@ export const en = {
     newPasswordSaved: "New password saved.",
     newPasswordReauth: "Sign in again to create a new password.",
     yourWorkspaces: "Your workspaces",
-    youAreHere: "You are here",
     /** Beside a workspace's name, only when another of the person's has the same name. */
     createdOn: "Created on {{date}}",
+    /** The phone's Add workspace: a new one on the server of one's own it is on, its address under it. */
     newWorkspace: "New workspace",
-    /** The desktop app's window to add one (ADR 0154): in place of New workspace on agentes.chat, after it elsewhere. */
+    /** The workspace menus' last line (ADR 0154, addendum of 2026-12-17): the ways to a workspace open beside it. */
     addWorkspace: "Add workspace",
+    /** A way under Add workspace: a new one on the server open now (in the desktop app that server's name is under it). */
+    createWorkspace: "Create a workspace",
+    /** A way under Add workspace in the desktop app: its own window, which signs in to agentes.chat or another server. */
+    otherServer: "Sign in to another server",
+    /** Under "Sign in to another server" on a server of one's own: what that window signs in to. */
+    otherServerAny: "agentes.chat or your team's",
+    /** Under "Sign in to another server" on agentes.chat. */
+    otherServerTeam: "Your team's, by its address",
     /**
      * Another account on this server, signed in beside the one open (ADR 0183): another person's sign-in to the same
      * place, never another workspace.
@@ -2560,7 +2568,7 @@ export const en = {
     serverHere: "The agentes.chat on this {{device}}",
     serverStopped: "stopped",
     serverOffline: "offline since {{time}}",
-    serverSignedOut: "not signed in",
+    /** At the end of a server's line when the app isn't signed in there: the line signs in. */
     serverSignIn: "Sign in",
     wiki: "Wiki",
     settings: "Settings",
@@ -5202,6 +5210,11 @@ export const en = {
       created: "Turned what I learned into the skill <b>{{name}}</b>",
       /** Made when a person asked (`create_skill`), not from its how-tos. */
       created_asked: "Created the skill <b>{{name}}</b>",
+      created_personal: "Created the personal skill <b>{{name}}</b>",
+      created_team: "Created the team skill <b>{{name}}</b>",
+      scope_changed: "Changed who can use <b>{{name}}</b>",
+      scope_changed_personal: "Made <b>{{name}}</b> personal",
+      scope_changed_team: "Shared <b>{{name}}</b> with the team",
       updated: "Fixed the skill <b>{{name}}</b>",
     },
     /** A teammate's settings changed from the right hand's card, by the person who clicked Aplicar (ADR 0137). */
@@ -5414,6 +5427,11 @@ export const en = {
       skill: {
         created: "Turned what I learned into the skills {{refs}}",
         created_asked: "Created the skills {{refs}}",
+        created_personal: "Created the personal skills {{refs}}",
+        created_team: "Created the team skills {{refs}}",
+        scope_changed: "Changed who can use {{refs}}",
+        scope_changed_personal: "Made {{refs}} personal",
+        scope_changed_team: "Shared {{refs}} with the team",
         updated: "Fixed the skills {{refs}}",
       },
       pr: {
@@ -6876,6 +6894,22 @@ export const en = {
     summaryUnread_one: "{{count}} unread",
     summaryUnread_other: "{{count}} unread",
     summaryNothing: "Nothing new here.",
+    brief: {
+      title: "Today’s summary",
+      attention: "Needs your attention",
+      follow: "For your information",
+      changed: "What changed",
+      reply: "Reply",
+      access: "Access",
+      check: "Review",
+      workspace: "Workspace access",
+      pending_one: "{{count}} pending item",
+      pending_other: "{{count}} pending items",
+      updates_one: "{{count}} update",
+      updates_other: "{{count}} updates",
+      review_one: "Review {{count}} pending item",
+      review_other: "Review {{count}} pending items",
+    },
     readAll: "Mark all as read",
     /** Everything in the filter to Done, except what waits on the person. */
     doneAll: "Clear all",
@@ -12641,7 +12675,9 @@ export const en = {
       others: "Others' personal skills",
       of: "{{name}}'s personal",
       forWhom: "Who it's for",
-      teamLocked: "Only people who manage agents add team skills.",
+      askScope: "Who should be able to see and use the skill {{name}}?",
+      teamLocked:
+        "Only people who manage agents can install skills for the team here. Anyone can ask an agent to create a team skill in chat.",
     },
     agentChange: "{{agent}} changed it {{when}}",
     undoAgentChange: "Undo change",
@@ -14475,6 +14511,63 @@ export const en = {
   wiki: {
     title: "Wiki",
     subtitle: "What the company knows, in linked pages.",
+    gitSync: {
+      open: "Git sync",
+      title: "Sync wiki with Git",
+      description:
+        "Markdown files in this folder will enter the wiki. All unrestricted, unlocked pages will be published to the repository.",
+      noConnection: "Connect a team Git account in Connectors before setting up sync.",
+      connection: "Git account",
+      chooseConnection: "Choose a team account",
+      repository: "Repository",
+      repositoryExample: "Enter the repository path from its host, for example acme/handbook.",
+      enterManually: "Enter path manually",
+      chooseFromList: "Choose from list",
+      branch: "Branch",
+      directory: "Folder",
+      directoryExample: "Use . for the root of the repository.",
+      interval: "Automatic sync",
+      minutes: "Every {{count}} min",
+      active: "Up to date",
+      paused: "Automatic sync paused",
+      lastSync: "Last synced {{date}}",
+      syncFailed: "The latest sync failed. Fix the connection or repository settings, then try again.",
+      saved: "Git sync settings saved.",
+      finished: "Sync finished. Pulled {{pulled}}, pushed {{pushed}}, conflicts {{conflicts}}.",
+      conflicts: "Needs review",
+      conflictDescription: "Compare both versions. Other files keep syncing.",
+      wikiVersion: "Wiki version",
+      gitVersion: "Repository version",
+      gitDeletedPreview: "This file was deleted from the repository.",
+      keepWiki: "Keep wiki version",
+      keepGit: "Keep repository version",
+      acceptDeletion: "Move page to trash",
+      pause: "Pause automatic sync",
+      resume: "Resume automatic sync",
+      syncNow: "Sync now",
+      disconnect: "Disconnect repository",
+      manual: "Manual only",
+      running: "Syncing",
+      connect: "Connect and sync",
+      pending: "Ready to send ({{count}})",
+      noChanges: "No local changes",
+      disconnectHint:
+        "The wiki pages and repository files will stay where they are. Pending conflict reviews will be cleared.",
+      resolution: "Resolution",
+      merge: "Combine and edit",
+      base: "Last common version",
+      resolve: "Resolve conflict",
+      branchError: "Check the branch name and whether it exists.",
+      folderError: "Check the folder and file names. Hidden paths are excluded.",
+      sizeError: "Sync supports up to 2,000 files, 200 KB each and 20 MB in total.",
+      changed: "The page or file changed. Review the latest version and try again.",
+      pushError: "Git refused the push. Check write access and branch protection, then sync again.",
+      invalidRepository: "Enter a repository path on this Git host.",
+      invalidMarkdown: "Use UTF-8 Markdown files without binary content.",
+      frequency: "Change frequency",
+      chooseVersion: "Choose a version",
+      finalVersion: "Final Markdown",
+    },
     how: "How the wiki works",
     nav: "Wiki navigation",
     tree: "Pages",
@@ -23604,7 +23697,11 @@ export const en = {
     },
     create_skill: {
       label: "Create skill",
-      description: "Turns what it did into a skill of its own when a person asks. Shows in Skills, with Undo.",
+      description: "Creates a skill for the person who asked or for the whole team.",
+    },
+    change_skill_scope: {
+      label: "Change skill visibility",
+      description: "Moves a skill between personal and team at its author's request.",
     },
     schedule_reminder: {
       label: "Create reminder",
