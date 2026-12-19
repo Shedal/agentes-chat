@@ -14,7 +14,7 @@ import {
   OPENCODE_ACP_PROTOCOL,
   SPEED_PROTOCOL,
 } from "@agenteschat/adapters";
-import { NATIVE_DELEGATION_PROTOCOL } from "@agenteschat/adapters/machine-protocol";
+import { MACHINE_PROTOCOL_VERSION, NATIVE_DELEGATION_PROTOCOL } from "@agenteschat/adapters/machine-protocol";
 import { eq, schema } from "@agenteschat/db";
 import { MODEL_CATALOG } from "@agenteschat/providers";
 import { CODING_PLANS, claudeCodeModel, learnPlanModels, planOf } from "@agenteschat/providers/plans";
@@ -630,6 +630,8 @@ test("stores, audits and resets a native delegation preference", async () => {
 
 test("sends native delegation only to compatible runners and brains", () => {
   const protocol = NATIVE_DELEGATION_PROTOCOL;
+  expect(protocol).toBe(115);
+  expect(MACHINE_PROTOCOL_VERSION).toBeGreaterThanOrEqual(protocol);
   const on = { nativeDelegation: true };
   const off = { nativeDelegation: false };
   expect(delegationFields(protocol, {}, "codex")).toEqual(off);
