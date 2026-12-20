@@ -9,6 +9,7 @@ import {
   cancelCaptchaAttempt,
   createCaptchaAttempt,
   createCaptchaFallback,
+  getCaptchaAttempt,
   nextCaptchaPollDelay,
   pollCaptchaAttempt,
 } from "../src/browser/captcha";
@@ -120,6 +121,7 @@ function deps(primary: CaptchaSolver, overrides: Partial<CaptchaRecoveryDeps> = 
     db,
     solvers: { primary },
     providerOrder: () => ["primary"],
+    decide: async () => ({ outcome: "submit_once", control: 0, formFingerprint: "f".repeat(64) }),
     apply: async () => ({ status: "applied" }),
     verify: async () => ({ status: "accepted" }),
     ...overrides,
@@ -246,6 +248,11 @@ describe("CAPTCHA lifecycle", () => {
     const attempt = await createCaptchaAttempt(deps(fake.implementation), request(org, agent));
     const result = await advanceCaptchaAttempt(
       deps(fake.implementation, {
+        // An instant solve stays `submitted` while the decision runs: `applying` means the decision passed.
+        decide: async (row) => {
+          events.push(`decide:${(await getCaptchaAttempt(db, org.id, row.id)).state}`);
+          return { outcome: "submit_once", control: 0, formFingerprint: "f".repeat(64) };
+        },
         apply: async () => {
           events.push("apply");
           return { status: "applied" };
@@ -259,7 +266,7 @@ describe("CAPTCHA lifecycle", () => {
       attempt.id,
     );
     expect(result.state).toBe("accepted");
-    expect(events).toEqual(["apply", "verify"]);
+    expect(events).toEqual(["decide:submitted", "apply", "verify"]);
     expect(fake.calls).toEqual(["submit"]);
     expect(result.actualNanoUsd).toBe(700_000);
     expect(JSON.stringify(result)).not.toContain("P1_ephemeral-test-token");
@@ -316,6 +323,52 @@ describe("CAPTCHA lifecycle", () => {
     expect(result.state).toBe("rejected");
     expect(result.actualNanoUsd).toBe(700_000);
     expect(await ledger(org.id)).toEqual({ spent: 700_000, reserved: 0 });
+  });
+
+  test("a browser refusal is not a target rejection and skips verification", async () => {
+    const { org, agent } = await tenant();
+    const fake = solver("primary");
+    const attempt = await createCaptchaAttempt(deps(fake.implementation), request(org, agent));
+    let verified = false;
+    const refused = await advanceCaptchaAttempt(
+      deps(fake.implementation, {
+        apply: async () => ({ status: "refused", error: "user_agent" }),
+        verify: async () => {
+          verified = true;
+          return { status: "rejected" };
+        },
+      }),
+      org.id,
+      attempt.id,
+    );
+    expect(refused.state).toBe("manual_required");
+    expect(refused.errorClass).toBe("user_agent");
+    expect(refused.appliedAt).toBeNull();
+    expect(verified).toBe(false);
+    expect(fake.calls).toEqual(["submit"]);
+    expect(await ledger(org.id)).toEqual({ spent: 700_000, reserved: 0 });
+  });
+
+  test("verification receives what the one submission led to", async () => {
+    const { org, agent } = await tenant();
+    const fake = solver("primary");
+    const second = await createCaptchaAttempt(deps(fake.implementation), request(org, agent));
+    const seen: unknown[] = [];
+    const unclear = await advanceCaptchaAttempt(
+      deps(fake.implementation, {
+        apply: async () => ({ status: "applied", submission: "unchanged" }),
+        verify: async (_row, applied) => {
+          seen.push(applied);
+          return { status: "manual_required", error: "verification_unclear" };
+        },
+      }),
+      org.id,
+      second.id,
+    );
+    expect(seen).toEqual([{ status: "applied", submission: "unchanged" }]);
+    expect(unclear.state).toBe("manual_required");
+    expect(unclear.appliedAt).not.toBeNull();
+    expect(fake.calls).toEqual(["submit"]);
   });
 
   test("v3 requires actual target score at or above its action policy", async () => {

@@ -34,7 +34,6 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { contextMenuHandler, type MenuEntry, tidy } from "@/lib/context-menu";
 import { lookOf } from "@/lib/look";
 import { useToast } from "@/lib/toast";
-import { recorderHandle } from "@/recorder/handle";
 import { useCallState, useCalls } from "./CallProvider";
 import { useOfficeView } from "./office";
 
@@ -236,6 +235,10 @@ export function CallTile({
   const name = useCallName()(member.kind, member.id);
   const face = useCallState((s) => s.faces[member.identity]);
   const status = useCallState((s) => s.status);
+  // What only I can know of my own tile: my camera sends nothing, or my connection is poor.
+  const myTrouble = useCallState((s) =>
+    !me ? null : s.cameraStuck && s.cameraOn ? "cameraStuck" : s.poorLink ? "poorLink" : null,
+  );
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const gaze = useGaze(box, face?.gaze, `u:${account.user.id}`);
   const video = useRef<HTMLVideoElement>(null);
@@ -248,8 +251,7 @@ export function CallTile({
   }, [calls, member.identity, showVideo, source]);
   // An agent's screen shows while it opens and once live; one this person may not watch leaves the face.
   const [screenView, setScreenView] = useState<DesktopViewState>("connecting");
-  // The recording view has no session to open an agent's computer with: it films the agent's face, with its chip.
-  const agentScreen = member.kind === "agent" && member.screenOn && !joining && !recorderHandle();
+  const agentScreen = member.kind === "agent" && member.screenOn && !joining;
   const showScreen = agentScreen && (screenView === "connecting" || screenView === "live");
   const reactionKey = `call:${member.identity}`;
   const nod = face?.nodKey ?? 0;
@@ -278,13 +280,15 @@ export function CallTile({
     ? member.kind === "person"
       ? t("call.ringing")
       : t("call.joiningSoon", { name })
-    : state === "thinking"
-      ? t("call.chip.thinking")
-      : state === "working"
-        ? t("call.chip.working")
-        : member.screenOn
-          ? t("call.sharing", { name: me ? t("call.you") : name })
-          : undefined;
+    : myTrouble
+      ? t(`call.tile.${myTrouble}`)
+      : state === "thinking"
+        ? t("call.chip.thinking")
+        : state === "working"
+          ? t("call.chip.working")
+          : member.screenOn
+            ? t("call.sharing", { name: me ? t("call.you") : name })
+            : undefined;
   const muted =
     member.voice === "capped"
       ? t("call.capped", { name, date: voiceBackOn })
@@ -341,9 +345,11 @@ export function CallTile({
         dropped={
           status === "reconnecting"
             ? { words: t("call.reconnecting"), trying: true }
-            : status === "lost"
-              ? { words: t("call.drop.lost"), trying: false }
-              : undefined
+            : status === "connecting"
+              ? { words: t("call.connecting"), trying: true }
+              : status === "lost"
+                ? { words: t("call.drop.lost"), trying: false }
+                : undefined
         }
         silenced={silenced ? t("call.tile.mutedForYou") : undefined}
         hand={hand}

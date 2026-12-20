@@ -52371,6 +52371,9 @@
   "chat.work.step.offeringFeedback": {
     "value": "Offered to report a problem"
   },
+  "chat.work.step.offeringContact": {
+    "value": "Offered Contact us"
+  },
   "chat.work.step.deletingRoutine": {
     "value": "Deleted a routine"
   },
@@ -52748,6 +52751,9 @@
   },
   "chat.activity.offeringFeedback": {
     "value": "preparing a report"
+  },
+  "chat.activity.offeringContact": {
+    "value": "offering Contact us"
   },
   "chat.activity.deletingRoutine": {
     "value": "deleting a routine"
@@ -55631,7 +55637,7 @@
     "value": "Upgrade the plan to bring more people in."
   },
   "limits.members.fullTeam": {
-    "value": "This workspace's plan was set up by the agentes.chat team. To bring more people in, chat with us."
+    "value": "This workspace's plan was set up by the agentes.chat team. To bring more people in, contact us."
   },
   "limits.members.upgrade": {
     "value": "Upgrade plan"
@@ -59676,7 +59682,7 @@
     "value": "{{name}} has no AI to think with yet. Connect one so its first delivery can start."
   },
   "arrival.welcome.ready.feedback": {
-    "value": "Tell us what's missing in {{where}}, in the menu that opens from your name."
+    "value": "Tell us what's missing in {{where}}, in the Help menu (?) at the bottom left."
   },
   "arrival.welcome.ready.delivery.done": {
     "value": "{{name}}'s first delivery is ready"
@@ -59785,10 +59791,25 @@
     "value": "Not now"
   },
   "supportChat.open": {
-    "value": "Chat with us"
+    "value": "Contact us"
   },
   "supportChat.failed": {
     "value": "The chat didn't open"
+  },
+  "supportChat.offer": {
+    "value": "A person on the support team can help with this"
+  },
+  "help.title": {
+    "value": "Help"
+  },
+  "help.center": {
+    "value": "Help center"
+  },
+  "help.whatsNew": {
+    "value": "What's new"
+  },
+  "help.keywords": {
+    "value": "help support contact question docs guide"
   },
   "feedback.open": {
     "value": "Send feedback"
@@ -64680,6 +64701,9 @@
   "call.voice.micOptions": {
     "value": "Microphone options"
   },
+  "call.voice.micSettings": {
+    "value": "Microphone settings"
+  },
   "call.voice.soundOptions": {
     "value": "Sound options"
   },
@@ -64703,6 +64727,33 @@
   },
   "call.voice.deviceFailed": {
     "value": "That device didn't start. The call stays on the one before."
+  },
+  "call.voice.deviceFellBack": {
+    "value": "That microphone didn't start. The call uses the system's microphone."
+  },
+  "call.voice.noiseFailed": {
+    "value": "Strong noise suppression can't run here. The call uses standard."
+  },
+  "call.voice.level": {
+    "value": "Microphone level"
+  },
+  "call.voice.mutedSpeech": {
+    "value": "You're talking with your microphone off."
+  },
+  "call.voice.unmute": {
+    "value": "Unmute"
+  },
+  "call.voice.noise.title": {
+    "value": "Noise suppression"
+  },
+  "call.voice.noise.standard": {
+    "value": "Standard"
+  },
+  "call.voice.noise.strong": {
+    "value": "Strong"
+  },
+  "call.voice.noise.off": {
+    "value": "Off"
   },
   "call.voice.camera": {
     "value": "Camera"
@@ -64805,6 +64856,12 @@
   },
   "call.tile.mutedForYou": {
     "value": "Muted for you"
+  },
+  "call.tile.poorLink": {
+    "value": "Weak connection"
+  },
+  "call.tile.cameraStuck": {
+    "value": "Others can't see your camera"
   },
   "call.tile.remove": {
     "value": "Remove from the call"
