@@ -31,6 +31,7 @@ import {
   CodexBrain,
   type ContextDeps,
   CursorBrain,
+  callScreenInUse,
   callStageChanged,
   captchaJobHandlers,
   captchaReporter,
@@ -55,6 +56,7 @@ import {
   createChatToolSource,
   createClaudeCodeBrain,
   createCoAuthorToolSource,
+  createCodingToolSource,
   createCommentToolSource,
   createConnectorToolSource,
   createContextToolSource,
@@ -530,7 +532,16 @@ export function buildEngine(o: EngineOptions) {
     artifacts,
     hub: machineHub,
   };
+  const callVoice = adapters.voice;
   const tools = createToolGateway({
+    // An agent's tile in a call shows its computer while its work there uses its browser or desktop.
+    ...(callVoice
+      ? {
+          afterTool: (tool, ctx) => {
+            if (/^(browser|desktop)_/.test(tool.name)) void callScreenInUse(callVoice, ctx, tool.name).catch(() => {});
+          },
+        }
+      : {}),
     sources: [
       // A question for what the agent could find, or a secret asked in the chat, is held first (ADR 0109).
       createAskUserToolSource({ judge: context.judge, tools: () => tools }),
@@ -653,6 +664,13 @@ export function buildEngine(o: EngineOptions) {
       createContextToolSource(context),
       createNotebookToolSource(),
       createProductHelpToolSource(isAgentesCloud(config.PUBLIC_URL) ? "cloud" : "selfhost"),
+      createCodingToolSource({
+        db,
+        pubsub: adapters.pubsub,
+        connectors: connectorDeps,
+        hub: machineHub,
+        github: githubAppAccess,
+      }),
       createConnectorToolSource({
         ...connectorDeps,
         artifacts,

@@ -30,6 +30,7 @@ import {
   CALL_RECAP_JOB,
   CALL_RING_TIMEOUT_JOB,
   CALL_SAY_JOB,
+  CALL_SCREEN_OFF_JOB,
   CALL_SWEEP_JOB,
   endChannelCalls,
   ringTimedOut,
@@ -42,9 +43,11 @@ import {
   recordingLimitReached,
   recordingStartTimedOut,
 } from "./calls/recordings";
+import { callScreenIdle } from "./calls/tools";
 import { CHANNEL_DELETE_JOB, purgeChannel } from "./channel-deletion";
 import { announceJoins, CHANNEL_JOINED_JOB } from "./channel-joins";
 import { tellChannelLead } from "./channel-lead";
+import { CODING_POLL, pollCodingTask } from "./coding/tasks";
 import { COMPUTER_DOWN_JOB, noticeComputerDown } from "./computer-down";
 import { crowdedAgents, publishQueueChanged } from "./computer-queue";
 import { forgetComposioAccount } from "./connectors/composio";
@@ -772,6 +775,8 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
         // A run's line that it moved on (`moveRun`) is no news for anyone either.
         if (
           message.meta.notice ||
+          message.meta.codingTask ||
+          message.meta.codingUpdate ||
           message.meta.noAi ||
           message.meta.actionCard ||
           message.meta.autonomyNote ||
@@ -1114,7 +1119,7 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     },
     [CALL_SAY_JOB]: async (job) => {
       if (!deps.calls) return;
-      const { callId, agentId, runId, status, personId } = job.payload;
+      const { callId, agentId, runId, status, personId, text } = job.payload;
       await sayRunAnswer(deps.calls, {
         callId: String(callId),
         agentId: String(agentId),
@@ -1123,6 +1128,17 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
           ? { status }
           : {}),
         ...(typeof personId === "string" ? { personId } : {}),
+        ...(typeof text === "string" ? { text } : {}),
+      });
+    },
+    [CALL_SCREEN_OFF_JOB]: async (job) => {
+      if (!deps.calls || !job.orgId) return;
+      const { callId, agentId, runId } = job.payload;
+      await callScreenIdle(deps.calls, {
+        orgId: job.orgId,
+        callId: String(callId),
+        agentId: String(agentId),
+        runId: String(runId),
       });
     },
     [CALL_RING_TIMEOUT_JOB]: async (job) => {
@@ -1367,6 +1383,15 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     // A computer in standby wanted awake a grace ago: still asleep, people see it down (ADR 0161).
     [WAKE_OVERDUE_JOB]: async (job) => {
       await wakeOverdue({ db: deps.db, pubsub: deps.pubsub }, String(job.payload.machineId));
+    },
+    [CODING_POLL]: async (job) => {
+      if (!deps.connectors) throw new Error("Missing coding connector services");
+      await pollCodingTask(
+        { db: deps.db, pubsub: deps.pubsub, connectors: deps.connectors, hub: missions.hub, github: deps.githubApp },
+        orgOf(job),
+        String(job.payload.id),
+        Number(job.payload.revision),
+      );
     },
     // A task start cut by a drop (or taken from the queue before a restart), once it can't still be underway: the
     // agent's journal on its computer settles it.
