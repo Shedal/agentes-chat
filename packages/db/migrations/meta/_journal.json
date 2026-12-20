@@ -3218,8 +3218,15 @@
     {
       "idx": 479,
       "version": "7",
-      "when": 1797654815117,
-      "tag": "0479_native_delegation",
+      "when": 1797738788532,
+      "tag": "0479_outbox_open_created",
+      "breakpoints": true
+    },
+    {
+      "idx": 480,
+      "version": "7",
+      "when": 1797749791764,
+      "tag": "0480_native_delegation",
       "breakpoints": true
     }
   ]
