@@ -2581,7 +2581,12 @@
       "hint": "在{{surface}}上提到我们账号的帖子，{{assistant}}会在这里收到。回复会留在 agentes.chat。",
       "none": "{{assistant}}可以接收你在{{surface}}帖子中的请求",
       "pending": "有一个账号在等你确认",
-      "unlinkText": "{{assistant}}将不再接收你在{{surface}}上的帖子。你随时可以重新关联。"
+      "unlinkText": "{{assistant}}将不再接收你在{{surface}}上的帖子。你随时可以重新关联。",
+      "result": {
+        "denied": "你没有在{{surface}}上允许，因此没有关联任何内容。准备好后再打开。",
+        "expired": "这次登录在完成前已过期。重新打开{{surface}}即可从头开始。",
+        "failed": "{{surface}}没有完成登录。重新打开再试一次。"
+      }
     },
     "workspace": {
       "title": "回复所在的工作区",
@@ -5708,6 +5713,7 @@
     },
     "titles": {
       "run_code": "运行一条命令",
+      "clone_coding_project": "克隆并添加项目",
       "upload_file": "将 {{path}} 发送到 Drive",
       "run_skill_script": "使用技能 {{skill}}",
       "post_message": "在 #{{channel}} 中发布",
@@ -9957,6 +9963,8 @@
       "waiting_budget_late": "错过了时间：预算更新得太晚",
       "stopped": "被人停止",
       "stoppedBy": "被 {{name}} 停止",
+      "declined": "本次未运行：套餐所有者拒绝了",
+      "declinedBy": "本次未运行：{{name}} 拒绝了",
       "stalled": "已释放：20 分钟内没有任何进展",
       "no_report": "已结束，但没有告知结果",
       "handoff_blocked": "无法告知：例行工作已暂停，或创建者已无法在那里发消息",
@@ -16232,6 +16240,7 @@
       "search_files": "搜索文件",
       "run_code": "运行代码",
       "coding_projects": "列出开发项目",
+      "import_coding_project": "添加项目",
       "start_coding_task": "启动编程任务",
       "coding_task_status": "查看编程任务状态",
       "send_coding_message": "发送编程任务指令",
@@ -17282,6 +17291,7 @@
     "call": {
       "ended": "此通话已结束。开始新的通话即可再次交谈。",
       "unavailable": "此工作区目前未开启通话。请重新加载以查看当前状态。",
+      "updateApp": "请更新这部手机上的 agentes.chat 应用，以加入通话。",
       "agentNotHere": "只有此对话自己的智能体能加入它的通话。请在其他智能体各自的对话中呼叫它们。",
       "agentNotMember": "{{agentName}} 不在此频道中，只有其所有者或管理员可以添加它。请先让其中一位添加它。",
       "removeForbidden": "只有所有者和管理员可以把人移出通话。",
@@ -19555,6 +19565,7 @@
       "account": "你的账号",
       "appearance": "外观",
       "notifications": "通知",
+      "links": "已关联的账号",
       "download": "agentes.chat 应用",
       "general": "常规",
       "right_hand": "得力助手",
@@ -19596,6 +19607,7 @@
       "account": "你的个人资料、邮箱、时区和语言。",
       "appearance": "应用和对话在你这里的样子。",
       "notifications": "在这里以通知形式推送给你的内容。收件箱会保留所有内容。",
+      "links": "你在其他应用中能联系到你的助手的账号。",
       "download": "电脑和手机上同一个工作区，用同一个账号。",
       "general": "名称、时区，以及每个智能体都知道的工作区信息。",
       "right_hand": "每个人自己的助手。",
@@ -20839,6 +20851,7 @@
         "checkingTask": "检查了一项任务",
         "cancelingTask": "取消了一项任务",
         "listingProjects": "查看了项目列表",
+        "addingProject": "添加了项目",
         "sendingInstructions": "发送了指令",
         "keepingRunning": "让一个程序保持运行",
         "uploadingArtifact": "把文件发送到了 Drive",
@@ -20971,6 +20984,7 @@
       "checkingTask": "检查任务",
       "cancelingTask": "取消任务",
       "listingProjects": "查看项目列表",
+      "addingProject": "正在添加项目",
       "sendingInstructions": "发送指令",
       "keepingRunning": "正在让一个程序保持运行",
       "uploadingArtifact": "把文件发送到 Drive",
@@ -21106,6 +21120,8 @@
       "call_recap": "通话回顾：{{name}}",
       "call_recording": "通话录制：{{name}}",
       "call_voice_capped": "本月的语音时间已用完。此通话中的智能体会继续倾听、记录，并在这里的聊天中回复。语音将于 {{date}} 恢复。",
+      "routine_declined": "好的，这次我不运行。下次运行时间：{{when}}。",
+      "routine_declinedNoNext": "好的，这次我不运行。",
       "lodi_slowed": "我注意到每日摘要对你没什么帮助，所以我会少发一些。有需要你处理的事时，我仍会当天告诉你。",
       "weekly_check_stopped": "我停用了你的每周检查例行任务。我每周五发给你的每周卡片已经涵盖了它，数字直接取自记录。想恢复这个例行任务时请告诉我。",
       "weekly_check_stoppedDaily": "我停用了你的每周检查例行任务。你的每日摘要已经会在有事需要你时提醒你。想恢复这个例行任务时请告诉我。",
@@ -22112,7 +22128,8 @@
       "scroll": "正在滚动",
       "drag": "正在拖动",
       "wait": "正在等待",
-      "open": "正在打开网站"
+      "open": "正在打开网站",
+      "solve": "验证中"
     },
     "watch": {
       "title": "在浏览器中",
@@ -22120,6 +22137,7 @@
       "takeover": "接管",
       "captcha": {
         "solving": "正在完成验证…",
+        "sent": "表单已发送。正在检查网站的回应…",
         "passed": "验证已通过，表单已发送。",
         "needsPerson": "需要有人完成验证。",
         "cancelled": "验证已取消。",

@@ -1,5 +1,5 @@
 {
-  "id": "9741191d-bca2-4853-b165-434acad05844",
+  "id": "ab6d64e9-7018-466a-a4f6-f16bd31df063",
   "prevId": "8adf0238-a328-45f7-8220-e9c1a8fc0eb1",
   "version": "7",
   "dialect": "postgresql",
@@ -392,12 +392,6 @@
         "context_tokens": {
           "name": "context_tokens",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "native_delegation": {
-          "name": "native_delegation",
-          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },
@@ -29938,6 +29932,12 @@
         },
         "profile_name": {
           "name": "profile_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "avatar_url": {
+          "name": "avatar_url",
           "type": "text",
           "primaryKey": false,
           "notNull": false

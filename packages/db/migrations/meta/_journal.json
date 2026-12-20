@@ -3237,10 +3237,17 @@
       "breakpoints": true
     },
     {
-      "idx": 482,
+      "idx": 484,
       "version": "7",
-      "when": 1797786584712,
-      "tag": "0482_native_delegation",
+      "when": 1797790987155,
+      "tag": "0484_surface_link_avatar",
+      "breakpoints": true
+    },
+    {
+      "idx": 485,
+      "version": "7",
+      "when": 1797808637231,
+      "tag": "0485_native_delegation",
       "breakpoints": true
     }
   ]

@@ -2838,6 +2838,11 @@ export const ptBR = {
       none: "{{assistant}} pode receber pedidos dos seus posts no {{surface}}",
       pending: "Uma conta espera sua confirmação",
       unlinkText: "{{assistant}} deixa de receber seus posts no {{surface}}. Você pode vincular de novo quando quiser.",
+      result: {
+        denied: "Você não permitiu no {{surface}}, então nada foi vinculado. Abra de novo quando quiser.",
+        expired: "Esse login expirou antes de terminar. Abra o {{surface}} de novo para recomeçar.",
+        failed: "O {{surface}} não terminou o login. Abra de novo para tentar outra vez.",
+      },
     },
     workspace: {
       title: "Responde em",
@@ -6457,6 +6462,7 @@ export const ptBR = {
     },
     titles: {
       run_code: "Executar um comando",
+      clone_coding_project: "Clonar e adicionar projeto",
       upload_file: "Enviar {{path}} para o Drive",
       run_skill_script: "Usar a skill {{skill}}",
       post_message: "Postar em #{{channel}}",
@@ -11055,6 +11061,8 @@ export const ptBR = {
       waiting_budget_late: "Perdeu o horário: o orçamento renovou tarde demais",
       stopped: "Parada por alguém",
       stoppedBy: "Parada por {{name}}",
+      declined: "Não rodou desta vez: o dono do plano disse não",
+      declinedBy: "Não rodou desta vez: {{name}} disse não",
       stalled: "Liberada: nada andou nela por 20 minutos",
       no_report: "Terminou sem contar o resultado",
       handoff_blocked: "Não pôde contar: a rotina foi pausada ou quem criou não pode mais falar ali",
@@ -17558,6 +17566,7 @@ export const ptBR = {
       search_files: "Buscar nos arquivos",
       run_code: "Rodar código",
       coding_projects: "Listar projetos de programação",
+      import_coding_project: "Adicionar projeto",
       start_coding_task: "Iniciar tarefa de programação",
       coding_task_status: "Ver andamento da tarefa de programação",
       send_coding_message: "Enviar instruções para uma tarefa de programação",
@@ -18605,6 +18614,7 @@ export const ptBR = {
     call: {
       ended: "Esta chamada terminou. Comece outra para conversar de novo.",
       unavailable: "As chamadas não estão ligadas neste workspace agora. Recarregue para ver como ele está agora.",
+      updateApp: "Atualize o app agentes.chat neste celular para entrar em chamadas.",
       agentNotHere: "Só o agente desta conversa entra na chamada dela. Chame outros agentes nas conversas deles.",
       agentNotMember:
         "{{agentName}} não está neste canal, e só quem é dono dele ou um admin pode adicioná-lo. Peça para um deles adicionar antes.",
@@ -21057,6 +21067,7 @@ export const ptBR = {
       account: "Sua conta",
       appearance: "Aparência",
       notifications: "Notificações",
+      links: "Contas vinculadas",
       download: "Apps do agentes.chat",
       general: "Geral",
       right_hand: "Braço direito",
@@ -21097,6 +21108,7 @@ export const ptBR = {
       account: "Seu perfil, e-mail, fuso horário e idioma.",
       appearance: "Como o app e as conversas ficam para você.",
       notifications: "O que chega como aviso neste workspace. A caixa guarda tudo.",
+      links: "Suas contas em outros apps que falam com o seu assistente.",
       download: "O mesmo workspace no computador e no celular, com a sua conta.",
       general: "Nome, fuso e o que todo agente sabe do workspace.",
       right_hand: "O assistente de cada pessoa.",
@@ -22508,6 +22520,7 @@ export const ptBR = {
         checkingTask: "Conferiu uma tarefa",
         cancelingTask: "Cancelou uma tarefa",
         listingProjects: "Listou os projetos",
+        addingProject: "Adicionou um projeto",
         sendingInstructions: "Enviou instruções",
         keepingRunning: "Manteve um programa rodando",
         uploadingArtifact: "Mandou um arquivo para o Drive",
@@ -22640,6 +22653,7 @@ export const ptBR = {
       checkingTask: "conferindo uma tarefa",
       cancelingTask: "cancelando uma tarefa",
       listingProjects: "listando os projetos",
+      addingProject: "adicionando um projeto",
       sendingInstructions: "enviando instruções",
       keepingRunning: "mantendo um programa rodando",
       uploadingArtifact: "mandando um arquivo para o Drive",
@@ -22787,6 +22801,8 @@ export const ptBR = {
       call_recording: "Gravação da chamada: {{name}}",
       call_voice_capped:
         "O tempo de voz deste mês acabou. Os agentes nesta chamada continuam ouvindo, anotando e respondendo aqui no chat. A voz volta em {{date}}.",
+      routine_declined: "Ok, desta vez não vou rodar. Ela roda de novo {{when}}.",
+      routine_declinedNoNext: "Ok, desta vez não vou rodar.",
       lodi_slowed:
         "Notei que os resumos diários não estão ajudando, então vou escrever menos. Quando algo precisar de você, aviso no mesmo dia.",
       weekly_check_stopped:
@@ -23883,6 +23899,7 @@ export const ptBR = {
       drag: "Arrastando",
       wait: "Esperando",
       open: "Abrindo site",
+      solve: "Verificando",
     },
     watch: {
       title: "No navegador",
@@ -23891,6 +23908,7 @@ export const ptBR = {
       /** Automatic verification on the browser card: open, then how it ended. */
       captcha: {
         solving: "Resolvendo a verificação…",
+        sent: "Formulário enviado. Conferindo a resposta do site…",
         passed: "Verificação aprovada e o formulário foi enviado.",
         needsPerson: "Uma pessoa precisa concluir a verificação.",
         cancelled: "Verificação cancelada.",
