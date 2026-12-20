@@ -44,7 +44,7 @@ import { missionOfRun } from "../mission-context";
 import { notifyComputerNoChrome } from "../notification-producers";
 import type { NotificationDeps } from "../notifications";
 import { isRightHand } from "../right-hand";
-import { machineScope, screenKey } from "../right-hand-seats";
+import { agentLang, machineScope, screenKey } from "../right-hand-seats";
 import { getSandboxSettings, SANDBOX_SCOPE, SandboxUnavailableError, withConnectedMachine } from "../sandbox";
 import {
   actsBeforeOpening,
@@ -188,12 +188,20 @@ export async function rememberBrowserMachine(db: Database, orgId: string, agentI
     );
 }
 
-/** The agent as its browser requests name it. */
-const scopeOf = (agentId: string, agent: Awaited<ReturnType<typeof getAgentCached>>): AgentScope => ({
-  id: agentId,
-  handle: agent?.handle ?? "agent",
-  ...(agent?.name ? { name: agent.name } : {}),
-});
+/** The agent as its browser requests name it, with the language its Chrome starts in. */
+const scopeOf = async (
+  db: Database,
+  agentId: string,
+  agent: Awaited<ReturnType<typeof getAgentCached>>,
+): Promise<AgentScope> => {
+  const lang = await agentLang(db, agent);
+  return {
+    id: agentId,
+    handle: agent?.handle ?? "agent",
+    ...(agent?.name ? { name: agent.name } : {}),
+    ...(lang ? { lang } : {}),
+  };
+};
 
 /**
  * Starts the agent's Chrome before its next browser command, on the computer that command goes to (protocol 27,
@@ -225,7 +233,7 @@ export async function warmAgentBrowser(
   const desktop = await browserOnDesktop(db, orgId, agentId, status.machineId);
   const reply = await hub.call<"browser.warm">(status.machineId, {
     op: "browser.warm",
-    agent: scopeOf(agentId, agent),
+    agent: await scopeOf(db, agentId, agent),
     ...(desktop ? { desktop: true } : {}),
   });
   return reply.started === true;
@@ -1594,7 +1602,7 @@ export function createBrowserToolSource(
   const definitions: ToolDefinition[] = [
     {
       name: "browser_solve",
-      description: `${BROWSER_TOOL_INFO.browser_solve.description} Use this when a supported verification challenge blocks the current page. It takes no parameters: the browser supplies the live challenge. If automatic recovery is unavailable or uncertain, ask a person with browser_ask_person instead.`,
+      description: `${BROWSER_TOOL_INFO.browser_solve.description} Use this when a supported verification challenge blocks the current page. It takes no parameters: the browser supplies the live challenge. When the instruction behind this task (the person's request, or a routine's brief) asks to send or submit the form, the solving step itself sends the form once, through the submit button that fits, and checks the site's answer: that send is this tool's, made for you, so never press submit again yourself. Otherwise the form is not sent. The result says which happened. If automatic recovery is unavailable or uncertain, ask a person with browser_ask_person instead.`,
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       // `browser:use` alone (ADR 0040): the workspace's switch and policy gate the provider when it runs.
       scope: BROWSER_SCOPE,
@@ -1645,7 +1653,7 @@ export function createBrowserToolSource(
         });
         await enqueueCaptchaAttempt(ctx.db, attempt);
         return {
-          content: `Automatic verification started on ${attempt.origin}. It will continue after the target's response is checked.`,
+          content: `Automatic verification started on ${attempt.origin}. If the request behind this task asks to send the form, the solving step sends it once itself: don't press its submit button. It will continue after the target's response is checked.`,
           data: { pause: { kind: "captcha", id: attempt.id }, captchaAttemptId: attempt.id },
         };
       },
@@ -2315,7 +2323,7 @@ export function createBrowserToolSource(
     await hub
       .call<"browser.warm">(machineId, {
         op: "browser.warm",
-        agent: scopeOf(ctx.agentId, agent),
+        agent: await scopeOf(ctx.db, ctx.agentId, agent),
         profile: { id: profileId },
       })
       .catch(() => {});
