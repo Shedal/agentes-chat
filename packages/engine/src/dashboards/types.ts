@@ -13,6 +13,7 @@ import type {
 import type { AiStatusDeps } from "../ai-status";
 import type { ModelScope } from "../brains/select";
 import type { ContextDeps } from "../context/summaries";
+import type { WidgetRecipeRequest } from "./recipe-field";
 
 /**
  * Dashboards and widgets (ADR 0135): the shapes the engine returns to the HTTP layer (JSON-ready: times as ISO
@@ -217,6 +218,9 @@ export interface DashboardListView {
   dashboards: DashboardSummaryView[];
   /** The board Início shows instead of the viewer's own home (one of `dashboards`); null = their own. */
   homeDashboardId: string | null;
+  /** The workspace board an administrator chose for everyone without a personal choice. */
+  defaultDashboardId: string | null;
+  followsDefault: boolean;
 }
 
 export interface WidgetView {
@@ -252,8 +256,20 @@ export interface WidgetView {
    * null between calls and otherwise.
    */
   step: WidgetStepView | null;
+  /**
+   * Its routine's latest slot when it hasn't redone the widget since: still in line (`queued`), or passed without a
+   * run and why (`skipped`, `superseded`, `missed`, with the routine ledger's code). Null otherwise: a failure is
+   * `failure`, a run at work `wait`.
+   */
+  lastRun: WidgetLastRunView | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface WidgetLastRunView {
+  status: "queued" | "skipped" | "superseded" | "missed";
+  code: string | null;
+  at: string;
 }
 
 /**
@@ -431,12 +447,19 @@ export interface UpdateWidgetInput {
   size?: WidgetSize;
   /** Move it to another board the person edits. */
   dashboardId?: string;
+  /**
+   * Hand it to another agent, one the person can talk to (`requireReachableAgent`): its routine follows, and its
+   * builds think with the person's AI from then on. How a widget whose agent was archived gets one again.
+   */
+  agentId?: string;
 }
 
 export type DashboardProposalDecision = "publish" | "keep";
 
 /** What `update_widget` hands in (ADR 0135 §5). */
 export interface WidgetUpdateInput {
+  /** A field of a read made in this very run. */
+  recipe?: WidgetRecipeRequest;
   /** The new data; absent with `failed`. */
   spec?: WidgetSpec;
   /** One line for its history. */

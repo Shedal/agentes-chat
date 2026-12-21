@@ -13,11 +13,11 @@ test("the '+' at the capsule's start and the quiet buttons inside it on the neut
   expect(field).toContain(
     "{ paddingLeft: onPlus ? INSET : 16, paddingRight: button || mediaButton || mic ? INSET : 14 },",
   );
-  expect(field).toContain("fieldSurface(colors),");
   expect(composer).not.toContain("styles.row");
   expect(composer).not.toContain("plus: {");
-  // The "+" and the stickers: the send button's size on the neutral fill, their glyphs quiet.
-  expect(composer.match(/style=\{\[styles\.media, \{ backgroundColor: colors\.chip \}\]\}/g)).toHaveLength(2);
+  // The "+" and the stickers: the send button's size on the neutral fill (the glyph alone on iOS's glass, `quietFill`),
+  // their glyphs quiet.
+  expect(composer.match(/style=\{\[styles\.media, quietFill\(colors, glass\)\]\}/g)).toHaveLength(2);
   expect(composer).toContain("media: { width: SEND, height: SEND, borderRadius: SEND / 2 },");
   // One line: the words and the buttons on one center line, the capsule as round as it is tall.
   expect(composer).toContain("minHeight: FIELD,");
@@ -41,7 +41,7 @@ test("the capsule is 50 tall on iOS around 34-point buttons, 52 on Android aroun
   expect(voice).toContain("paddingLeft: FIELD_COLUMNS.inset + FIELD_COLUMNS.button + FIELD_COLUMNS.gap,");
 });
 
-test("on Android the capsule is Material's outlined text field and its buttons Material's icon buttons", () => {
+test("on Android the capsule uses Material's icon buttons", () => {
   const composer = src("ui/Composer.tsx");
   // 24dp glyphs in the 40dp buttons: send, the stickers, the "+" and the formatting bar's.
   expect(composer).toContain("const ANDROID_GLYPH = 24;");
@@ -78,9 +78,9 @@ test("on Android each control's own box holds its slop: a touch outside a view's
   const parts = src("features/chat/screen/parts.tsx");
   expect(parts).toContain("style={ANDROID ? styles.jumpBox : undefined}");
   expect(parts).toContain("margin: -JUMP_SLOP,");
-  // A waiting thumbnail's ×: a finger's square inside the thumbnail, from its corner.
+  // A waiting file's ×: in Material's 48 target, whose air its column takes back, so its circle sits 8 from the edge.
   expect(src("features/chat/AttachmentStrip.tsx")).toContain(
-    "{ top: X_EDGE, right: X_EDGE, bottom: TOUCH - X - X_EDGE, left: TOUCH - X - X_EDGE }",
+    'const X_AIR = Platform.OS === "android" ? (TOUCH - TOOL_H) / 2 : 0;',
   );
 });
 

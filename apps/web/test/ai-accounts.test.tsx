@@ -111,7 +111,7 @@ async function actions(detail: HTMLElement) {
 }
 
 describe("IA e uso: the viewer's own accounts", () => {
-  test("a Gemini account's detail says Google doesn't share its usage and where to see it", async () => {
+  test("a Gemini account's detail not read yet says its limits weren't read, never that Google doesn't share them", async () => {
     const gemini: AiAccounts["accounts"][number] = {
       ...base,
       kind: "antigravity",
@@ -122,8 +122,8 @@ describe("IA e uso: the viewer's own accounts", () => {
     };
     await page([gemini]);
     const detail = await opened(rows()[0]);
-    expect(detail.textContent).toContain("O Google não mostra o uso por aqui. Veja no app do Antigravity.");
-    expect(detail.textContent).not.toContain("Os limites ainda não foram lidos.");
+    expect(detail.textContent).toContain("Os limites ainda não foram lidos.");
+    expect(detail.textContent).not.toContain("não mostra o uso");
   });
 
   test("the old address opens IA e uso; Add account is on the page's header (or in its empty state), and opens one more account", async () => {
@@ -194,7 +194,7 @@ describe("IA e uso: the viewer's own accounts", () => {
     await page([{ ...WORK, status: "signed_out" as const, statusKnown: false }]);
     const row = await opened(rows()[0]);
     expect(row.textContent).toContain("O computador não conseguiu confirmar o login desta vez.");
-    expect(row.textContent).not.toContain("Saiu da conta.");
+    expect(row.textContent).not.toContain("Desconectado.");
     expect(await action(row, "Entrar de novo")).toBeTruthy();
   });
 
@@ -205,7 +205,7 @@ describe("IA e uso: the viewer's own accounts", () => {
     const body = detail.querySelector(".ac-dialog__body") as HTMLElement;
     const note = body.querySelector(".aa-notes")?.firstElementChild as HTMLElement;
     expect(note.classList.contains("ac-setnote-line")).toBe(true);
-    expect(note.textContent).toContain("Saiu da conta.");
+    expect(note.textContent).toContain("Desconectado.");
     expect(within(note).getByRole("button", { name: "Entrar de novo" }).classList.contains("ac-btn--primary")).toBe(
       true,
     );

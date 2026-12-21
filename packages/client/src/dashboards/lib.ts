@@ -3,19 +3,23 @@ import type { TFunction } from "i18next";
 import type { AiStatus } from "../api/types";
 import { activityVerb, toolActivity } from "../lib/activity";
 import { capitalize } from "../lib/format";
+import { can } from "../lib/permissions";
 import { modelLimitWords, usageWhen } from "../lib/plan-usage";
+import { runOutcome } from "../lib/routine-view";
 import { waitFix } from "../lib/usage-pause";
 import type {
   DashboardAudience,
   DashboardEditPolicy,
   DashboardKind,
   DashboardLayoutInput,
+  DashboardList,
   DashboardSummary,
   HomeTile,
   Widget,
   WidgetCostEstimate,
   WidgetFailure,
   WidgetHeight,
+  WidgetLastRun,
   WidgetSchedule,
   WidgetSize,
   WidgetStatus,
@@ -37,6 +41,35 @@ export const frozenBoard = <B extends Pick<DashboardSummary, "canEdit" | "canMan
   board: B,
   org: { deletion?: unknown } | null | undefined,
 ): B => (org?.deletion ? { ...board, canEdit: false, canManage: false } : board);
+
+/** The board's owner can share or pin it. Only administrators can change everyone's starting board. */
+export function canSetDefaultDashboard(
+  org: { permissions?: readonly string[]; deletion?: unknown },
+  board: Pick<DashboardSummary, "kind" | "audience">,
+) {
+  return board.kind === "board" && board.audience === "workspace" && !org.deletion && can(org, "administrator");
+}
+
+/** The two Home pickers share the current choice and the same options. Following a default keeps following it
+ * when an admin changes it. Choosing that board by name instead keeps it as a personal choice. */
+export function homeDashboardPicker(t: TFunction, list: DashboardList) {
+  const team = list.dashboards.find((b) => b.id === list.defaultDashboardId && b.audience === "workspace");
+  const current = list.dashboards.find((b) => b.id === list.homeDashboardId);
+  const home = t("dashboards.home");
+  return {
+    title: current?.title ?? home,
+    value: team && list.followsDefault ? "default" : (current?.id ?? "home"),
+    options: [
+      ...(team ? [{ value: "default", label: t("dashboards.workspaceDefault"), description: team.title }] : []),
+      { value: "home", label: home, description: t("dashboards.groups.mine") },
+      ...list.dashboards.map((board) => ({
+        value: board.id,
+        label: board.title,
+        description: t(board.audience === "private" ? "dashboards.groups.mine" : `dashboards.groups.${board.audience}`),
+      })),
+    ],
+  };
+}
 
 const byOrder = (a: DashboardSummary, b: DashboardSummary) =>
   Number(b.pinned) - Number(a.pinned) || a.position - b.position || a.title.localeCompare(b.title);
@@ -367,6 +400,17 @@ export function widgetWaiting(w: Pick<Widget, "status" | "wait">, now = Date.now
   if (!wait || (w.status !== "building" && w.status !== "updating")) return null;
   if (wait.code === "busy") return wait.since && now - Date.parse(wait.since) >= WIDGET_LINE_NOTE_MS ? wait : null;
   return wait.resetsAt && Date.parse(wait.resetsAt) <= now ? null : wait;
+}
+
+/**
+ * What became of a widget's latest slot when nothing on the card shows it (`Widget.lastRun`), in the routines' own words:
+ * "Queued", "Skipped: the previous one was still running", "Gave way to the next run".
+ */
+export function widgetLastRunText(t: TFunction, last: WidgetLastRun): string {
+  const words = runOutcome({ status: last.status, code: last.code, approvalId: null });
+  const say = t as unknown as (key: string, values?: Record<string, string | number>) => string;
+  const said = say(words.key, words.values);
+  return said === words.key && words.fallback ? say(words.fallback) : said;
 }
 
 /** The status a widget's card draws: one whose refresh waits (`widgetWaiting`) stands still, its data as it was. */

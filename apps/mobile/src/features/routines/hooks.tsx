@@ -257,6 +257,18 @@ export function useRoutineControls(r: Routine) {
           onError: failed,
         },
       ),
+    /** "Voltar ao agente", or "Parar o teste" while it is tested (ADR 0317): its agent does every run again. */
+    undoScript: (testing: boolean) =>
+      action.mutate(
+        { type: "undoScript", id: r.id },
+        {
+          onSuccess: () => say(t(testing ? "routines.script.testStopped" : "routines.script.undone")),
+          onError: failed,
+        },
+      ),
+    /** "Pode virar hábito" (ADR 0317), off by default: on, its agent may be asked for one; off, its habit stops at once. */
+    allowHabits: (allowed: boolean) =>
+      action.mutate({ type: "update", id: r.id, patch: { scriptsAllowed: allowed } }, { onError: failed }),
     continueUsage: () =>
       action.mutate(
         { type: "continueUsage", id: r.id },
@@ -296,7 +308,12 @@ export function useRoutineControls(r: Routine) {
  * (`PushedHeader actions`); Android lists the same choices in the app's sheet (`chooseAction`). Null with nothing to
  * offer. `onDeleted`: after Apagar worked (the screen goes back).
  */
-export function useRoutineMenu(r: Routine, onDeleted?: () => void): HeaderAction | null {
+export function useRoutineMenu(
+  r: Routine,
+  onDeleted?: () => void,
+  /** The screen's own items on top (Pause or Resume). */
+  first: HeaderMenuItem[] = [],
+): HeaderAction | null {
   const { t } = useTranslation();
   const toast = useToast();
   const failed = useFailed();
@@ -347,7 +364,7 @@ export function useRoutineMenu(r: Routine, onDeleted?: () => void): HeaderAction
     const ok = await copyText(hookUrl ?? "", { confirm: () => toast({ title: t("routines.webhookCopied") }) });
     if (!ok) toast({ title: t("mobile.app.failed"), icon: "x" });
   };
-  const items: HeaderMenuItem[] = [];
+  const items: HeaderMenuItem[] = [...first];
   // A widget's routine is changed from its widget (ADR 0135): "Open widget" stands for Edit, and it isn't duplicated.
   const widget = r.target.type === "widget" ? r.target : null;
   if (widget)

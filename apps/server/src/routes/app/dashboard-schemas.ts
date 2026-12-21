@@ -218,6 +218,8 @@ export const DashboardList = z
       .string()
       .nullable()
       .openapi({ description: "The board Início shows instead of the caller's own home; null = their own." }),
+    defaultDashboardId: z.uuid().nullable(),
+    followsDefault: z.boolean().openapi({ description: "Home follows the workspace's choice, if any." }),
   })
   .openapi("DashboardList");
 
@@ -229,6 +231,20 @@ export const HomeChoice = z
       .openapi({ description: "A board the caller sees, shown on their Início; null = their own home board." }),
   })
   .openapi("HomeChoice");
+
+export const HomeChoiceBody = z.object({
+  homeDashboardId: z.union([z.uuid(), z.null(), z.literal("default")]).openapi({
+    description: "A visible board, null for My Home, or 'default' to follow the workspace.",
+  }),
+});
+
+export const DashboardDefault = z
+  .object({
+    defaultDashboardId: z.uuid().nullable().openapi({
+      description: "A board already shared with the whole workspace, or null to remove the default.",
+    }),
+  })
+  .openapi("DashboardDefault");
 
 export const Widget = z
   .object({
@@ -295,6 +311,17 @@ export const Widget = z
       description: "What its latest update cost (“This test cost $0.01”); null on a plan or before it is known.",
     }),
     step: WidgetStep,
+    lastRun: z
+      .object({
+        status: z.enum(["queued", "skipped", "superseded", "missed"]),
+        code: z.string().nullable(),
+        at: z.string(),
+      })
+      .nullable()
+      .openapi({
+        description:
+          "Its routine's latest slot when it hasn't redone the widget since: still in line, or passed without a run, with the routine ledger's code (why).",
+      }),
     createdAt: z.string(),
     updatedAt: z.string(),
   })
@@ -430,6 +457,10 @@ export const UpdateWidgetBody = z
     alert: AlertInput.optional(),
     size: WidgetSize.optional(),
     dashboardId: z.uuid().optional().openapi({ description: "Move it to another board the caller edits." }),
+    agentId: z
+      .uuid()
+      .optional()
+      .openapi({ description: "Hand it to another agent the caller can talk to: its updates are that agent's." }),
   })
   .openapi("UpdateWidget");
 

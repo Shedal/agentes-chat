@@ -38,6 +38,7 @@ import { isComputerBrain, isSandboxedBrain } from "./brains/types";
 import { caches } from "./cache";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishOrgEvent } from "./events";
+import { untilClock } from "./format";
 import { can, requireActiveMembership, requirePermission } from "./organizations";
 import { maySql } from "./permissions";
 import { isRightHand, RIGHT_HAND } from "./right-hand";
@@ -157,14 +158,7 @@ export function pausedMessage(name: string, until: string | null, timezone?: str
   const zone = timezone || "UTC";
   let when: string;
   try {
-    const sameDay = at.getTime() - now.getTime() < 20 * 3600_000;
-    when = new Intl.DateTimeFormat("en-GB", {
-      timeZone: zone,
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-      ...(sameDay ? {} : { day: "numeric", month: "short" }),
-    }).format(at);
+    when = untilClock(at, now, zone);
   } catch {
     when = until.slice(11, 16);
   }
@@ -273,7 +267,9 @@ type ReconnectRow = Pick<MachineRow, "online" | "lastSeenAt" | "deletedAt" | "ki
  * A computer just gone that comes back by itself (a network blip, its runner dialing again, our own restart): the
  * apps say it is reconnecting, never offline, for the outage grace (`TASK_OFFLINE_GRACE_MS`, when an outage starts
  * and its runs stop waiting quietly). One cut off by our own stop counts it from this server's start: no runner could
- * dial back while it was down. Not one that quit (`stopped`), went to another workspace, or sleeps in standby.
+ * dial back while it was down. Not one that quit (`stopped`), went to another workspace, or sleeps in standby. A
+ * workspace's own computer never quits: its runner stops only for the platform's own restarts (an update), so its
+ * `stopped` is a reconnect too.
  */
 export function shownReconnecting(row: ReconnectRow, now = new Date()): ShownMaintenance | null {
   if (row.deletedAt || row.movedToMachineId || !row.lastSeenAt || machineOnline(row, now)) return null;
@@ -282,7 +278,7 @@ export function shownReconnecting(row: ReconnectRow, now = new Date()): ShownMai
   const seen = row.lastSeenAt.getTime();
   const last = row.disconnects?.[0];
   const closed = last && Date.parse(last.at) >= seen ? last : undefined;
-  if (closed?.code === RUNNER_STOPPED_CLOSE) return null;
+  if (closed?.code === RUNNER_STOPPED_CLOSE && row.kind !== "managed") return null;
   const ourStop =
     closed?.code === SERVER_STOP_CLOSE.code &&
     serverStartedAt !== null &&
@@ -1071,6 +1067,14 @@ async function machineViews(db: Database, actorId: string, orgId: string, only?:
             chromeMissing: m.executors.browser.chromeMissing === true,
             /** `chrome` is the runner's own Chrome for Testing, since the computer has no browser of its own. */
             chromeForTesting: m.executors.browser.chromeForTesting === true,
+          }
+        : null,
+      /** Whether the agents' desktops can run there (protocol 18, ADR 0058); null when its runner doesn't say. */
+      desktop: m.executors?.desktop
+        ? {
+            available: m.executors.desktop.available,
+            reason: m.executors.desktop.reason ?? null,
+            code: m.executors.desktop.code ?? null,
           }
         : null,
       /** Whether agents can use their desktops there (protocol 21, ADR 0062); null when its runner doesn't say. */

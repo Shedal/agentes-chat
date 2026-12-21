@@ -14,7 +14,7 @@ import {
   OPENCODE_ACP_PROTOCOL,
   SPEED_PROTOCOL,
 } from "@agenteschat/adapters";
-import { eq, schema } from "@agenteschat/db";
+import { and, eq, schema } from "@agenteschat/db";
 import { MODEL_CATALOG } from "@agenteschat/providers";
 import { CODING_PLANS, claudeCodeModel, learnPlanModels, planOf } from "@agenteschat/providers/plans";
 import {
@@ -47,7 +47,7 @@ import {
   normalizeBrainModel,
   withListed,
 } from "../src/brain-settings";
-import { contextFields, recordPlanUsage, speedFields } from "../src/brains/claude-code";
+import { accountFields, contextFields, recordPlanUsage, speedFields } from "../src/brains/claude-code";
 import { brainAccountFor, brainSpeedFor, planIsOwners } from "../src/brains/select";
 import { paysExtraUsage } from "../src/usage-pause";
 import { addMember, everyoneWithout, type Fixture, setup } from "./fixtures";
@@ -97,6 +97,16 @@ describe("brain settings", () => {
       contextWindow: 1_050_000,
     });
     expect(normalizeBrainModel("codex", "gpt-6-astra")).toBe("gpt-6-astra");
+    // An image model never thinks: one the catalog doesn't know yet is refused too, on every brain.
+    for (const [kind, model] of [
+      ["codex", "gpt-image-2.5"],
+      ["codex", "gpt-image-1"],
+      ["antigravity", "imagen-4"],
+      ["opencode", "openai/gpt-image-1"],
+    ] as const)
+      expect(() => normalizeBrainModel(kind, model)).toThrow("is an image model");
+    expect(() => normalizeBrainModel("codex", "gpt-image-2.5", "gpt-image-2.5")).toThrow("is an image model");
+    expect(normalizeBrainModel("codex", "gpt-6.3-astra")).toBe("gpt-6.3-astra");
     // A plan runs its maker's models alone: another maker's is refused, not stored for runs that can't use it.
     for (const [kind, model] of [
       ["codex", "claude-opus-5-5"],
@@ -622,6 +632,32 @@ describe("context window (Configuração avançada)", () => {
     expect(await row()).toMatchObject({ contextTokens: null });
   });
 
+  test("an agent with an older context cap reports it until the owner clears it", async () => {
+    const { fx, deps, row } = await world();
+    await fx.db.update(schema.agents).set({ contextTokens: 120_000 }).where(eq(schema.agents.id, fx.agent.id));
+    expect((await getAgentBrain(deps, fx.owner.id, fx.org.id, fx.agent.id)).contextTokens).toBe(120_000);
+    await setAgentBrain(deps, fx.owner.id, fx.org.id, fx.agent.id, { contextTokens: null });
+    expect((await row())?.contextTokens).toBeNull();
+  });
+
+  test("turns on a coding plan stay within the listed levels and window, keeping the program's Auto limit", () => {
+    const turn = { account: { id: "a", label: "Go", status: "active" as const, provider: "opencode" }, model: "flash" };
+    try {
+      learnPlanModels({
+        opencode: [{ id: "flash", label: "Flash", efforts: ["low", "high", "max"], contextWindow: 400_000 }],
+      });
+      expect(accountFields(undefined, { ...turn, effort: "medium" })).toEqual({ account: "a", effort: "high" });
+      expect(accountFields(undefined, { ...turn, effort: "max" })).toEqual({ account: "a", effort: "max" });
+      expect(accountFields(undefined, turn)).toEqual({ account: "a" });
+      expect(contextFields(undefined, turn, "claude_code")).toEqual({ contextTokens: 200_000 });
+      expect(contextFields(undefined, { ...turn, contextTokens: 1_000_000 }, "claude_code")).toEqual({
+        contextTokens: 400_000,
+      });
+    } finally {
+      learnPlanModels({ opencode: CODING_PLANS.opencode.claudeCode.models });
+    }
+  });
+
   test("a computer turn carries it only to a runner that knows it (protocol 28)", () => {
     const chosen = { contextTokens: 1_000_000 };
     for (const kind of ["claude_code", "codex", "cursor"]) {
@@ -918,7 +954,7 @@ describe("a plan thinks only for its owner's agents, one account each", () => {
   });
 
   test("an agent a role answers for, or nobody: whoever holds the role and the admins give it a plan", async () => {
-    const { fx, deps, bia, caio, account, row } = await world();
+    const { fx, deps, machineId, bia, caio, account, row } = await world();
     await account(ANAS, fx.owner.id);
     const [role] = await fx.db.insert(schema.orgRoles).values({ orgId: fx.org.id, name: "Suporte" }).returning();
     if (!role) throw new Error("no role");
@@ -931,6 +967,25 @@ describe("a plan thinks only for its owner's agents, one account each", () => {
     expect((await getAgentBrain(deps, bia.id, fx.org.id, fx.agent.id)).canUsePlans).toBe(true);
     await setAgentBrain(deps, bia.id, fx.org.id, fx.agent.id, { brain: "claude_code", account: ANAS });
     expect(await row()).toMatchObject({ brain: "claude_code", brainAccountId: ANAS });
+    // Its turns think with it too (no run waits forever on `plan_not_owner`): a plan everyone uses, else one that
+    // serves someone holding the role.
+    const agent = await row();
+    expect(await planIsOwners(fx.db, agent, machineId, { id: ANAS })).toBe(true);
+    const anas = eq(schema.machineAccounts.id, ANAS);
+    await fx.db.update(schema.machineAccounts).set({ useMode: "owner" }).where(anas);
+    expect(await planIsOwners(fx.db, agent, machineId, { id: ANAS })).toBe(false);
+    const anaInRole = { orgId: fx.org.id, userId: fx.owner.id, roleId: role.id };
+    await fx.db.insert(schema.organizationMemberRoles).values(anaInRole);
+    expect(await planIsOwners(fx.db, agent, machineId, { id: ANAS })).toBe(true);
+    // The computer's own sign-in thinks for it while its pairer (Ana) holds the role.
+    expect(await planIsOwners(fx.db, agent, machineId, undefined)).toBe(true);
+    await fx.db
+      .delete(schema.organizationMemberRoles)
+      .where(
+        and(eq(schema.organizationMemberRoles.userId, fx.owner.id), eq(schema.organizationMemberRoles.roleId, role.id)),
+      );
+    expect(await planIsOwners(fx.db, agent, machineId, undefined)).toBe(false);
+    await fx.db.update(schema.machineAccounts).set({ useMode: "everyone" }).where(anas);
     // An admin who doesn't hold it chooses too, their own plans included, and so on an agent nobody answers for.
     expect((await getAgentBrain(deps, caio.id, fx.org.id, fx.agent.id)).canUsePlans).toBe(true);
     await setAgentBrain(deps, caio.id, fx.org.id, fx.agent.id, { brain: "model" });
@@ -1416,5 +1471,29 @@ describe("the key an agent on the API thinks with (the picker's Conta)", () => {
       .set({ revokedAt: new Date() })
       .where(eq(schema.providerCredentials.id, fx.credential.id));
     expect(await keyId()).toBeNull();
+  });
+
+  test("returns the stored API model on the API brain (and null on a plan) while keeping model/effectiveModel null", async () => {
+    const { fx, deps } = await world();
+    const agent = (patch: Partial<typeof schema.agents.$inferInsert>) =>
+      fx.db.update(schema.agents).set(patch).where(eq(schema.agents.id, fx.agent.id));
+    const customModel = `custom:${fx.credential.id}:deepseek-v4.1-flash`;
+    await agent({ brain: "model", model: customModel, brainEffort: "medium" });
+    const onApi = await getAgentBrain(deps, fx.owner.id, fx.org.id, fx.agent.id);
+    expect(onApi.model).toBeNull();
+    expect(onApi.effectiveModel).toBeNull();
+    expect(onApi.apiModel).toBe(customModel);
+    expect(onApi.effort).toBe("medium");
+    // PUT .../brain keeps apiModel on the returned view too.
+    const afterEffort = await setAgentBrain(deps, fx.owner.id, fx.org.id, fx.agent.id, {
+      brain: "model",
+      effort: "high",
+    });
+    expect(afterEffort.apiModel).toBe(customModel);
+    expect(afterEffort.effort).toBe("high");
+    // On a plan, apiModel is null.
+    await agent({ brain: "claude_code" });
+    const onPlan = await getAgentBrain(deps, fx.owner.id, fx.org.id, fx.agent.id);
+    expect(onPlan.apiModel).toBeNull();
   });
 });

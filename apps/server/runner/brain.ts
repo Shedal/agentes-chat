@@ -1147,13 +1147,27 @@ export interface ClaudeLaunch {
 }
 
 /**
- * Claude Code's own tools a brain keeps: reading, searching, editing and running code in its folder, and ToolSearch,
- * which loads our MCP tools that aren't always listed (`ALWAYS_LOADED` in mcp.ts; without it in `--tools` Claude Code
- * lists them all, measured on 2.1.316). Ours come through MCP, the web included: our `web_search` and `web_fetch` mark
- * what they read as outside content (ADR 0117), so Claude Code's WebFetch and WebSearch are left out
- * (`WEB_BUILTIN_TOOLS`). Names Claude Code doesn't know are ignored by it.
+ * Claude Code's own web search (ADR 0109, amended 2026-12-15): the provider's search, run on its side, is the agent's
+ * first way to search; ours stays for when it fails. Allowed without our prompt tool (`--allowedTools`): it only
+ * reads, and its calls count as outside content (`HARNESS_OUTSIDE` in outside.ts, ADR 0117). Its WebFetch stays off
+ * (`WEB_BUILTIN_TOOLS`): our `web_fetch` opens only public addresses.
  */
-export const BRAIN_BUILTIN_TOOLS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep", "ToolSearch"] as const;
+export const NATIVE_SEARCH_TOOLS = ["WebSearch"] as const;
+/**
+ * Claude Code's own tools a brain keeps: reading, searching, editing and running code in its folder, its web search,
+ * and ToolSearch, which loads our MCP tools that aren't always listed (`ALWAYS_LOADED` in mcp.ts; without it in
+ * `--tools` Claude Code lists them all, measured on 2.1.316). Names Claude Code doesn't know are ignored by it.
+ */
+export const BRAIN_BUILTIN_TOOLS = [
+  "Bash",
+  "Read",
+  "Edit",
+  "Write",
+  "Glob",
+  "Grep",
+  "ToolSearch",
+  ...NATIVE_SEARCH_TOOLS,
+] as const;
 /**
  * A code session's turn (ADR 0215) also starts Claude Code's own subagents (`Agent`, `Task` before 2.1.63), which get
  * the turn's tools and permission mode, uses skills (`Skill`: the worktree's own, loaded as a plugin) and runs
@@ -1163,14 +1177,15 @@ export const CODE_SESSION_TOOLS = ["Agent", "Task", "Skill", "Workflow"] as cons
 /** Of those, what the CLI would ask our prompt tool about: nothing in a workflow's call for our rules to check. */
 export const CODE_SESSION_ALLOWED = ["Workflow"] as const;
 /** A plan turn's own tools (ADR 0053 §3, 0109): reading, a shell our prompt tool keeps read-only, ToolSearch; no edits. */
-export const PLAN_BUILTIN_TOOLS = ["Bash", "Read", "Glob", "Grep", "ToolSearch"] as const;
-/** Claude Code's web tools, which ours replace on a brain turn. */
-export const WEB_BUILTIN_TOOLS = ["WebFetch", "WebSearch"] as const;
+export const PLAN_BUILTIN_TOOLS = ["Bash", "Read", "Glob", "Grep", "ToolSearch", ...NATIVE_SEARCH_TOOLS] as const;
+/** Claude Code's web tool that ours replaces on a brain turn. */
+export const WEB_BUILTIN_TOOLS = ["WebFetch"] as const;
 /**
  * A CLI on a sign-in several agents share: `--tools` is an allowlist, so what a later version adds stays off. Whatever
- * touches files or runs code comes from the agent's worker, as the agent's user.
+ * touches files or runs code comes from the agent's worker, as the agent's user; its web search touches neither.
+ * Mirrors `delegatedToolsBreach` (mcp.ts).
  */
-export const DELEGATED_BUILTIN_TOOLS = ["ToolSearch"] as const;
+export const DELEGATED_BUILTIN_TOOLS = ["ToolSearch", ...NATIVE_SEARCH_TOOLS] as const;
 
 /** Most of a checkout's CLAUDE.md and AGENTS.md a turn reads: room for real instructions, not for a dump. */
 export const REPO_INSTRUCTIONS_MAX = 20_000;
@@ -1265,6 +1280,7 @@ export function brainProfileLaunch(
       permissionMode: mode === "plan" || asksFirst ? "default" : "acceptEdits",
       settingSources: "",
       builtinTools: DELEGATED_BUILTIN_TOOLS,
+      allowedTools: NATIVE_SEARCH_TOOLS,
       noSlashCommands: true,
     };
   }
@@ -1275,20 +1291,21 @@ export function brainProfileLaunch(
       permissionMode: "default",
       settingSources: "",
       builtinTools: PLAN_BUILTIN_TOOLS,
+      allowedTools: NATIVE_SEARCH_TOOLS,
     };
   }
   return {
     strictMcp: !personalMcp,
     promptTool: true,
     permissionMode: asksFirst ? "default" : "acceptEdits",
-    // With the owner's own MCP servers their user settings load too, and every tool of Claude Code but the web. Only
+    // With the owner's own MCP servers their user settings load too, and every tool of Claude Code but WebFetch. Only
     // "user": the folder's `.claude/settings*.json` and `.mcp.json` stay off (ADR 0117), as the agent can write them.
     ...(personalMcp
-      ? { settingSources: "user", disallowedTools: WEB_BUILTIN_TOOLS }
+      ? { settingSources: "user", disallowedTools: WEB_BUILTIN_TOOLS, allowedTools: NATIVE_SEARCH_TOOLS }
       : {
           settingSources: "",
           builtinTools: code ? [...BRAIN_BUILTIN_TOOLS, ...CODE_SESSION_TOOLS] : BRAIN_BUILTIN_TOOLS,
-          ...(code ? { allowedTools: CODE_SESSION_ALLOWED } : {}),
+          allowedTools: code ? [...CODE_SESSION_ALLOWED, ...NATIVE_SEARCH_TOOLS] : NATIVE_SEARCH_TOOLS,
         }),
   };
 }
@@ -1421,6 +1438,8 @@ export class ClaudeProcess {
   toolsList: { at: number; ms: number } | null = null;
   /** Its shell timeout when a command sets none (`BASH_DEFAULT_TIMEOUT_MS` in its env, else the CLI's own). */
   readonly bashDefaultMs: number;
+  /** Started through cmd.exe (a `.cmd` launcher on Windows): the line it was handed, logged when it dies at once. */
+  readonly shellLine: string | null;
   /** Its API timeout (`API_TIMEOUT_MS` in its env), when set. */
   readonly apiTimeoutMs: number | undefined;
   /** Started with settings files of its own (no `--setting-sources`): their hooks and env time it too. */
@@ -1445,6 +1464,7 @@ export class ClaudeProcess {
     // the PATH (never in the agent's folder), a launcher through cmd.exe with every argument quoted (an empty
     // `--setting-sources` stays one).
     const run = cliSpawn(command.length ? command : ["claude"], args, envValue(env, "PATH"));
+    this.shellLine = run.windowsVerbatimArguments ? [run.file, ...run.args].join(" ") : null;
     // On Windows its shell is Git Bash: the person's, else the runner's own (ADR 0228 §6).
     const runEnv = withGitBash(run.env ? { ...env, ...run.env } : env);
     const timeouts = { ...runEnv, ...settingsEnv };
@@ -3062,6 +3082,7 @@ export class BrainManager {
         `[${ctx.agent.handle}] brain process for ${session.slice(0, 8)} died mid-turn (${died}); resuming one-shot`,
       );
       if (endedNotFound(live.proc.stderr, live.proc.exitCode)) return this.cliMissing();
+      this.logShellLine(live, ctx, Date.now() - live.proc.startedAt <= FAST_FAIL_MS);
       const resume = this.resumeFor(cwd, session, req, ctx, true);
       return this.oneShot(key, session, cwd, req, ctx, sig, resume, true, line);
     }
@@ -3365,6 +3386,7 @@ export class BrainManager {
     }
     if (endedNotFound(live.proc.stderr, live.proc.exitCode)) return this.cliMissing();
     const fast = Date.now() - live.proc.startedAt <= FAST_FAIL_MS;
+    this.logShellLine(live, ctx, fast);
     // Never into `--resume` on a delegated CLI: a transcript it doesn't own is what that answer may mean.
     if (mayRetryFlag && fast && WRONG_SESSION_FLAG.test(live.proc.stderr) && (resume || !ctx.delegated)) {
       return this.oneShot(key, session, cwd, req, ctx, sig, !resume, false, earlier, stalledBefore, track);
@@ -3381,6 +3403,17 @@ export class BrainManager {
       `Claude Code ended without an answer (${live.proc.ended()})${line ? `: ${line}` : ""}`,
       false,
     );
+  }
+
+  /**
+   * A Claude Code started through cmd.exe that died at once: the line cmd.exe was handed goes to the log (masked), as
+   * cmd.exe's own words ("is not recognized as … operable program or batch file") don't say which part it couldn't run.
+   */
+  private logShellLine(live: Live, ctx: BrainTurnContext, fast: boolean) {
+    const line = live.proc.shellLine;
+    if (!line || !fast) return;
+    const shown = ctx.secrets?.redact ? ctx.secrets.redact(line) : line;
+    this.log(`[${ctx.agent.handle}] Claude Code ended at once (${live.proc.ended()}); cmd.exe was handed: ${shown}`);
   }
 
   private async spawn(

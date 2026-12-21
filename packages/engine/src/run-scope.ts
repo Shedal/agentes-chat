@@ -1,4 +1,5 @@
 import { type SQL, sql } from "@agenteschat/db";
+import { isMediaFileSql, oneFileOf } from "./live/media";
 import type { AgentRun } from "./runs";
 
 /**
@@ -12,13 +13,28 @@ export const inChannelRun = (r: SQL) =>
   sql`(${r}.thread_root_id = ${r}.trigger_message_id and not ${r}.reply_in_thread)`;
 
 /**
+ * An explicit reply in a thread continues its root's turn too. In the other direction a new main-timeline
+ * message never continues a thread, even one under its own earlier request.
+ */
+export const inConversationRun = (r: SQL, threadId: string | null) =>
+  threadId ? sql`${r}.thread_root_id = ${threadId}::uuid` : inChannelRun(r);
+
+/**
  * SQL: a run asked by a message in `channelId` (in the thread `threadId`, null for the main timeline) answers in the
  * thread under that message (`agent_runs.reply_in_thread`, ADR 0214): asked in a regular channel's main timeline
  * while the channel replies in threads. Read once, when the run is created.
  */
-export const repliesInThreadSql = (channelId: string, threadId: string | null) =>
-  sql<boolean>`(${threadId}::uuid is null and exists (select 1 from channels rc where rc.id = ${channelId}::uuid
-    and rc.kind = 'channel' and rc.reply_in_threads))`;
+export const repliesInThreadSql = (
+  channelId: string,
+  threadId: string | null,
+  meta?: Record<string, unknown> | null,
+) => {
+  // A message of one picture, video, PDF or page has no thread under it, its comments being its talk: it is answered
+  // in the channel (ADR 0199, addendum of 2026-12-14).
+  const file = threadId ? null : oneFileOf(meta);
+  return sql<boolean>`(${threadId}::uuid is null and exists (select 1 from channels rc where rc.id = ${channelId}::uuid
+    and rc.kind = 'channel' and rc.reply_in_threads)${file ? sql` and not ${isMediaFileSql(file)}` : sql``})`;
+};
 
 /**
  * Where a run that goes on from `from` answers, `message` being its trigger (the place rule, ADR 0214: Continuar, a
@@ -40,9 +56,10 @@ export const placeAfter = (
  * (ADR 0214) it is that message, however the run went on from it. Under the agent's own first message (ADR 0261) it is
  * who asked for that turn, kept on the message.
  */
-export const askedBy = (r: SQL, userId: string | null) =>
+export const askedBy = (r: SQL, userId: string | null, options: { skipHandOff?: boolean } = {}) =>
   sql`exists (select 1 from messages ja where ja.org_id = ${r}.org_id and ja.id = ${r}.thread_root_id
-    and coalesce(ja.author_user_id, ja.meta->'turnThread'->>'askedBy') = ${userId})`;
+    and coalesce(ja.author_user_id, ja.meta->'turnThread'->>'askedBy') = ${userId}
+    ${options.skipHandOff ? sql`and not (ja.meta ? 'handOffThread')` : sql``})`;
 
 /** Where a message reaches an agent's runs from (`joinsRun`). */
 export type Arrival =
@@ -64,7 +81,9 @@ export const joinsRun = (r: SQL, at: Arrival): SQL => {
   if ("thread" in at) return sql`(${r}.thread_root_id = ${at.thread}::uuid)`;
   if (at.main === "handed") return inChannelRun(r);
   const { userId, several } = at.main;
-  const joins = sql`(${inChannelRun(r)} or (${r}.reply_in_thread and ${askedBy(r, userId)}))`;
+  // An automatic hand-off thread holds the work of one request. Even its asker may start another one in the
+  // main timeline while it runs. Replies inside the thread still reach it above.
+  const joins = sql`(${inChannelRun(r)} or (${r}.reply_in_thread and ${askedBy(r, userId, { skipHandOff: true })}))`;
   if (several === false) return joins;
   return sql`(${joins} and not (${several === true ? sql`true` : several} and exists (select 1 from channels jc
     where jc.id = ${r}.channel_id and jc.kind = 'channel' and jc.reply_in_threads)))`;
@@ -91,7 +110,30 @@ export const workTakesPersonMessage = (r: SQL, userId: string | null) =>
 
 /**
  * SQL: the run `r` waits on its plan's limit or its budget (a conversation's catch-up): like a run waiting for its
- * computer, it takes every new message of its conversation instead of a second run beside it.
+ * computer, it takes every new message of its conversation instead of a second run beside it, unless it goes on only
+ * later (`parkedLong`).
  */
 export const waitsOnUsage = (r: SQL) =>
   sql`(${r}.status = 'waiting_input' and coalesce(${r}.state, ${r}.transcript)->'waitingForBrain'->>'code' in ('plan_limit', 'budget'))`;
+
+/** A run parked on its plan's limit that goes on further away than this takes no new message (`parkedLong`). */
+export const PARKED_JOIN_MS = 10 * 60_000;
+
+/**
+ * SQL: the run `r` waits on its plan's limit with a turn the plan cut (`turnStaysOnItsComputer`: it never looked for
+ * another sign-in of the workspace's order, and never will), and goes on more than `PARKED_JOIN_MS` from now
+ * (`waitingForBrain.until`, else its `resetsAt`). A new message never joins it: a weekly limit would hold the ask for
+ * days while another sign-in has room. A run of its own starts instead and is routed like any new run; one that finds
+ * every sign-in at its limit parks with no cut turn, and the conversation's later asks join that one (ADR 0118's one
+ * catch-up per conversation). Waits that looked for another sign-in (or have none to look for) and budget waits, which
+ * a new run would meet just the same, still take new messages. `interruptedTurn` lives in the transcript alone: the
+ * case reads it only for such a wait.
+ */
+export const parkedLong = (r: SQL) => {
+  const wait = sql`coalesce(${r}.state, ${r}.transcript)->'waitingForBrain'`;
+  return sql`(case when ${r}.status = 'waiting_input' and ${wait}->>'code' = 'plan_limit'
+      and coalesce(${wait}->>'until', ${wait}->>'resetsAt')::timestamptz > ${new Date(Date.now() + PARKED_JOIN_MS).toISOString()}::timestamptz
+    then coalesce(${r}.transcript->'interruptedTurn'->>'cause' = 'plan_limit'
+      or jsonb_array_length(${r}.transcript->'interruptedTurn'->'executed') > 0, false)
+    else false end)`;
+};

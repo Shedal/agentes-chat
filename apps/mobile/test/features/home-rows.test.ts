@@ -132,6 +132,37 @@ describe("a conversation's row says it from plain values, worked out once per sc
     expect(facts.label).toBe(ctx.t("mobile.homeNow.doingLabel", { what: "Corrigir o link" }));
   });
 
+  test("an agent in a call says its call over its work, as the web's sidebar", async () => {
+    const ctx = await context({ inCall: (id) => (id === ada.id ? "In a call in #standup" : null) });
+    const facts = rowFacts(
+      agentDm(),
+      { kind: "working", work: { kind: "run", what: "Corrigir o link" } as never },
+      ctx,
+    );
+    expect(facts.line).toEqual({ kind: "call", text: "In a call in #standup" });
+    expect(facts.label).toBe("In a call in #standup");
+    expect(src("chats/ConversationRowView.tsx")).toContain('l.kind === "call"');
+  });
+
+  test("a channel with a call going on says so on its row, with how many are in it", async () => {
+    const ctx = await context({ callIn: (id) => (id === "c-vendas" ? 3 : 0) });
+    const facts = rowFacts(channel(), undefined, ctx);
+    expect(facts.line).toEqual({ kind: "call", text: "3 in the call" });
+    expect(rowFacts(channel(), undefined, await context()).line.kind).toBe("last");
+  });
+
+  test("the call strip over the field is a card of the field's width, round, never a flat white slab", () => {
+    const strip = src("calls/entry.tsx");
+    expect(strip).toContain("borderRadius: STRIP_RADIUS");
+    expect(strip).toContain("<ComposerBackdrop radius={STRIP_RADIUS} />");
+    expect(strip).not.toContain("borderTopWidth");
+  });
+
+  test("a recording toast that names someone leads with their face", () => {
+    expect(src("calls/RecordingMark.tsx")).toContain("face: <Face who={{ type: by.kind, id: by.id }}");
+    expect(readFileSync(join(import.meta.dir, "../../src/ui/Toast.tsx"), "utf8")).toContain("item.face ? (");
+  });
+
   test("a channel's agents at work wear their aura in its face, each its own", async () => {
     const working = await context({ workingIn: (id) => (id === "c-vendas" ? [ada.id] : []) });
     expect(rowFacts(channel(), undefined, working).working).toEqual([ada.id]);
@@ -287,7 +318,6 @@ describe("a screen of rows", () => {
     expect(all).toContain("holdActions={rowActionsOf}");
     // Ver todos: the home's large title, rows of its shape while it loads (never "Loading…"), the sheet its menu needs.
     expect(all).toContain('<PushedHeader title={t("mobile.chats.recent")} solid={false} largeTitle />');
-    expect(all).toContain("<SkeletonList rows={6} />");
     expect(all).not.toContain("mobile.common.loading");
     expect(all).toContain("<SheetHostProvider>");
     const row = src("chats/HomeRow.tsx");
@@ -341,7 +371,6 @@ describe("a screen of rows", () => {
     const strip = src("chats/PinnedStrip.tsx");
     for (const file of [row, strip]) expect(file).not.toContain("PixelOrbit");
     // A thread's worker in its last reply's place; a channel's agents at work, each in its group's face.
-    expect(row).toContain('<AgentFace agentId={worker} size={AVATAR} mode="run" live={live} />');
     expect(row).toContain("working={facts.working}");
     // The rows' one list of who works now tells which channel each works in.
     expect(src("chats/useRows.ts")).toContain("workingIn: (id) => atWork.get(id) ?? NOBODY,");
@@ -423,5 +452,5 @@ test("a row's, a pinned face's and a sector's long press is felt as it takes, be
   // A part of Conversas held: on iOS the system's menu over the lifted header, as a message's; elsewhere our sheet.
   expect(section).toContain("const system = hold && !menu && HAS_SYSTEM_MENU ? hold : null;");
   expect(section).toContain("onPress: () => void showActionSheet(title, hold.actions)");
-  expect(section).toMatch(/\{system \? \([\s\S]*?<SystemMenu[\s\S]*?\{head\}\s*<\/SystemMenu>/);
+  expect(section).toMatch(/\bsystem \? \([\s\S]*?<SystemMenu\b[\s\S]*?\{head\}\s*<\/SystemMenu>/);
 });

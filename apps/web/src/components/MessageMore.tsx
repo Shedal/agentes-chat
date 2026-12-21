@@ -2,7 +2,7 @@ import { type Message, usePinMessage } from "@agenteschat/client";
 import { messagePath } from "@agenteschat/client/lib/message-links";
 import { can } from "@agenteschat/client/lib/permissions";
 import { listedText } from "@agenteschat/client/lib/voice";
-import { Button, EmojiPickerPopover, MoreMenu } from "@agenteschat/ui";
+import { Button, EmojiPickerPopover, MessageBarTime, MoreMenu } from "@agenteschat/ui";
 import { chartBlocksOf, chartBlockToWidgetSpec } from "@agenteschat/ui/widgets/spec";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -32,10 +32,12 @@ export const messageLink = (
   m: Pick<Message, "id" | "channelId"> & { threadId?: string | null },
 ) => `${origin}${messagePath(orgId, m)}`;
 
+type MessageEntries = (() => MenuEntry[]) | null;
+
 /** "…" on any message: the same list as its right click (`useMessageMenu`'s `more`). */
-export function MessageMoreMenu({ entries }: { entries: MenuEntry[] }) {
+export function MessageMoreMenu({ entries }: { entries: MessageEntries }) {
   const { t } = useTranslation();
-  if (!entries.length) return null;
+  if (!entries) return null;
   return (
     <MoreMenu label={t("channel.more")}>
       <MenuEntries entries={entries} />
@@ -71,11 +73,12 @@ export function PersonMessageActions({
   message: Message;
   authorName: string;
   reactions: MessageReactionState;
-  more: MenuEntry[];
+  more: MessageEntries;
 }) {
   const { t } = useTranslation();
   return (
     <div className="ac-msg__actions" role="toolbar" aria-label={t("channel.actions", { name: authorName })}>
+      <MessageBarTime />
       <ReactButton reactions={reactions} />
       <ReplyButton message={message} />
       <ResolveButton message={message} />
@@ -108,9 +111,14 @@ export function useMessageMenu(
   const [picking, setPicking] = useState(false);
   const pin = usePinMessage(org.id);
   // An agent's chart can go on a board as a widget (ADR 0135): the first one the message has that reads as one.
+  // Fast guard: skip markdown fence scanning on the ~99% of messages that contain no fenced code block.
   const chart = useMemo(
     () =>
-      message.author.type === "agent" && message.author.id && !message.local && !options.readOnly
+      message.author.type === "agent" &&
+      message.author.id &&
+      !message.local &&
+      !options.readOnly &&
+      message.body.includes("```")
         ? (chartBlocksOf(message.body).find((b) => chartBlockToWidgetSpec(b) !== null) ?? null)
         : null,
     [message.author.type, message.author.id, message.local, message.body, options.readOnly],
@@ -232,8 +240,10 @@ export function useMessageMenu(
     ];
   };
   const onContextMenu = contextMenuHandler((e) => entries(selectedTextAt(e.target)));
-  const more = tidy(entries(""));
-  const touch = options.feedback ? tidy(entries("", true)) : more;
+  // Every posted message has reactions and a link. Only local drafts have no menu. Leave translation,
+  // extracting the copyable text and allocating actions to the one open menu.
+  const more = message.local ? null : () => tidy(entries(""));
+  const touch = more && options.feedback ? () => tidy(entries("", true)) : more;
   const dialog = (
     <>
       {saving !== null && (

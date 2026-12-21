@@ -191,6 +191,10 @@ export interface DashboardList {
   dashboards: DashboardSummary[];
   /** The board Início shows instead of my own home (one of `dashboards`, "Use on Home"); null = my own. */
   homeDashboardId: string | null;
+  /** A board shared with everyone. Older servers have no workspace default. */
+  defaultDashboardId?: string | null;
+  /** False for an explicit choice, including My Home. */
+  followsDefault?: boolean;
 }
 
 export interface WidgetFailure {
@@ -250,8 +254,19 @@ export interface Widget {
    * calls. Absent from an older server.
    */
   step?: WidgetStep | null;
+  /**
+   * Its routine's latest slot when it hasn't redone the widget since: in line, or passed without a run and why (the
+   * routine ledger's code, `routines.code.*`). Absent from an older server.
+   */
+  lastRun?: WidgetLastRun | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface WidgetLastRun {
+  status: "queued" | "skipped" | "superseded" | "missed";
+  code: string | null;
+  at: string;
 }
 
 export interface Dashboard extends DashboardSummary {
