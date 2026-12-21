@@ -449,6 +449,7 @@ import {
   addRunStep,
   brainFailureText,
   COMPUTER_RECOVERING,
+  COMPUTER_TOOLS,
   cliFailureOf,
   cliFailureText,
   cliRefusedStart,
@@ -456,6 +457,7 @@ import {
   DISK_FULL,
   isTerminal,
   keyRefused,
+  lostAgentesTools,
   NO_AI,
   noAiDetail,
   OUR_ERROR,
@@ -1104,6 +1106,8 @@ export interface Transcript {
    * on in a fresh session in the agent's own folder, whose first turn is told so (`sessionLostNote`).
    */
   sessionLost?: string;
+  /** Its computer's AI program started once without the tools of agentes.chat: the turn was sent again (`lostAgentesTools`). */
+  toolsRetried?: true;
   /**
    * This run continues one a person stopped ("Continuar"): the line a computer brain reads first
    * (the model brain reads it at the end of `messages`). Taken by the first turn.
@@ -2178,9 +2182,10 @@ async function executeRunInner(
     model?: string,
     said?: string,
     notYours?: Pick<AgentAi, "owner" | "plan">,
+    routineHears = why === "not_signed_in",
   ) => {
     // A routine's signed-out account is said where the routine reports too: nobody else waits on its run.
-    if (!run.background || why === "not_signed_in") {
+    if (!run.background || routineHears) {
       const cardDeps = { db, pubsub: deps.pubsub, gateway: deps.gateway, machines: deps.machines };
       await postNoAiCard({ ...cardDeps, judge: deps.context?.judge }, run, why, own, model, said, notYours)
         .catch((error) => addRunStep(db, run, "error", { reason: "no_ai_card", message: String(error) }))
@@ -5203,6 +5208,13 @@ async function executeRunInner(
       await failNoAi(noAiReasonOf(u.code), ownNotSignedIn(u.code, from, plan.account).own);
       return "failed";
     }
+    // A routine's run with no plan there that may think for it (`planIsOwners`): a person's run waits for its owner to
+    // pick one (`setAgentBrain` resumes it), but a routine's would wait unseen as "waiting for the computer" until the
+    // next firing replaced it. Its card says so where it reports, with Connect as the way out.
+    if (!onlyThisComputer && u.code === "plan_not_owner" && run.background) {
+      await failNoAi("no_key", undefined, undefined, undefined, undefined, true);
+      return "failed";
+    }
     // The plan's limit: nothing about the computer, the run waits for the plan in its own session. Every account of
     // the order limited too: until the first of them resets, and its next claim starts on its agent's own account.
     if (u.code === "plan_limit") {
@@ -7208,6 +7220,15 @@ async function executeRunInner(
             transcript.sessionLost = gone;
             await saveTranscript(db, transcript);
             later(() => addRunStep(db, run, "context", { sessionLost: gone }));
+            continue;
+          }
+          // Its CLI started without the tools of agentes.chat (their MCP server never came up there) before doing
+          // anything: once more, with a fresh tool token and a fresh process; a second time, the run says so.
+          if (error instanceof BrainFailure && executed.length === 0 && lostAgentesTools(error.message)) {
+            if (transcript.toolsRetried) return fail(COMPUTER_TOOLS);
+            transcript.toolsRetried = true;
+            await saveTranscript(db, transcript);
+            later(() => addRunStep(db, run, "context", { toolsRetried: true }));
             continue;
           }
           // A code session's worktree gone from its computer: the session says so and its retry makes it again.
