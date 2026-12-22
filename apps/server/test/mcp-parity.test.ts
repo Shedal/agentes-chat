@@ -430,6 +430,12 @@ const GAP_WEBHOOKS = "not in the MCP yet: incoming webhooks (GitHub, Sentry)";
 
 /** Write routes that stay in the app, with why. The `GAP_` ones are owed: the next tool actions to add. */
 const APP_ONLY: Record<string, string> = {
+  // A large file in parts (ADR 0328): bytes on their way from a device. An AI app sends its files with file_upload.
+  "POST /uploads": "bytes from a device, in parts",
+  "POST /uploads/:uploadId/links": "bytes from a device, in parts",
+  "PUT /uploads/:uploadId/parts/:number": "bytes from a device, in parts",
+  "POST /uploads/:uploadId/finish": "bytes from a device, in parts",
+  "DELETE /uploads/:uploadId": "bytes from a device, in parts",
   "POST /runs/:runId/work-thread": WORK_DESTINATION,
   "PUT /captcha": WORKSPACE_SWITCH,
   "POST /captcha/:attemptId/cancel": WORKSPACE_SWITCH,
@@ -662,6 +668,7 @@ const APP_ONLY: Record<string, string> = {
   "PATCH /widgets/:widgetId": GAP_DASHBOARDS,
   "POST /widgets/:widgetId/change": GAP_DASHBOARDS,
   "POST /widgets/:widgetId/confirm": GAP_DASHBOARDS,
+  "POST /widgets/:widgetId/press": GAP_DASHBOARDS,
   "POST /widgets/:widgetId/refresh": GAP_DASHBOARDS,
   // GAP_ENDPOINTS
   "PUT /credentials/:credentialId/models": GAP_ENDPOINTS,

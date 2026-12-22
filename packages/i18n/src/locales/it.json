@@ -690,6 +690,7 @@
       "doneLead": "Hai effettuato l'accesso all'app agentes.chat. Puoi chiudere questa scheda.",
       "back": "Ritorno all'app.",
       "openApp": "Apri l'app",
+      "openHere": "Apri in questo browser",
       "expired": "Questa richiesta è scaduta.",
       "expiredLead": "Torna all'app e scegli di nuovo {{provider}}.",
       "handover": "Accesso con il tuo account dall'altro dispositivo…",
@@ -2469,12 +2470,18 @@
     "unreadMentions_one": "{{count}} menzione a te",
     "unreadMentions_many": "{{count}} menzioni a te",
     "unreadMentions_other": "{{count}} menzioni a te",
+    "unreadForYou_one": "{{count}} per te",
+    "unreadForYou_many": "{{count}} per te",
+    "unreadForYou_other": "{{count}} per te",
     "unreadThreads_one": "Thread: {{count}} con risposte non lette",
     "unreadThreads_many": "Thread: {{count}} con risposte non lette",
     "unreadThreads_other": "Thread: {{count}} con risposte non lette",
     "unreadNotifications_one": "{{count}} notifica non letta",
     "unreadNotifications_many": "{{count}} notifiche non lette",
-    "unreadNotifications_other": "{{count}} notifiche non lette"
+    "unreadNotifications_other": "{{count}} notifiche non lette",
+    "unreadHint": "Non letti",
+    "unreadHintNext": "Vai alla prossima conversazione non letta",
+    "unreadHintPrevious": "Vai alla conversazione non letta precedente"
   },
   "aiChoice": {
     "autoEffort": "Sceglie quanto ragionare per ogni attività, con il modello che hai scelto."
@@ -2591,6 +2598,8 @@
     "howTo": "Come installarla",
     "phone": "Telefono",
     "phoneText": "Le notifiche in tasca, per rispondere da ovunque.",
+    "browser": "Browser web",
+    "browserText": "L’estensione per Chrome. I tuoi agenti lavorano nelle schede che condividi con loro.",
     "testFlight": "TestFlight",
     "googlePlay": "Google Play"
   },
@@ -3967,26 +3976,7 @@
     }
   },
   "routing": {
-    "title": "Chi sceglie gli agenti",
-    "reflectionOff": "La memoria non impara ancora dalle conversazioni concluse: serve una chiave di un fornitore, qui sopra.",
-    "how": "Come vengono scelti gli agenti",
-    "by": {
-      "jev": "Jev sceglie chi risponde a ogni messaggio senza menzione.",
-      "model": "{{model}} sceglie chi risponde a ogni messaggio senza menzione.",
-      "plans": "Ogni piano sceglie solo per i messaggi del suo titolare.",
-      "rules": "Gli agenti rispondono a menzioni, risposte e seguiti. L'agente responsabile di un canale risponde anche a ciò che viene detto a tutti.",
-      "off": "Gli agenti rispondono solo quando vengono menzionati.",
-      "noSmall": "{{provider}} non ha un modello piccolo per questo. Gli agenti rispondono a menzioni, risposte e seguiti. L'agente responsabile di un canale risponde anche a ciò che viene detto a tutti."
-    },
-    "checks": {
-      "label": "Controllo delle risposte",
-      "jev": "Jev controlla ogni risposta prima che un agente finisca.",
-      "model": "{{model}} controlla ogni risposta prima che un agente finisca.",
-      "plan": "Il tuo piano {{plan}} controlla ogni risposta per te prima che un agente finisca.",
-      "agentPlan": "Il piano con cui ragiona ogni agente controlla le sue risposte prima che finisca.",
-      "off": "Le risposte non vengono controllate prima che un agente finisca: aggiungi una chiave Jev o una chiave di un fornitore.",
-      "hint": "Prima che un agente finisca, una rapida seconda occhiata legge la sua risposta: ha fatto davvero quello che era stato chiesto, o si è fermato a metà, ha detto che avrebbe continuato dopo senza niente in corso, o ti ha chiesto di approvare qualcosa che non ti ha mai mostrato? Allora l’agente torna indietro e finisce prima. Ricevi risposte complete e raramente devi chiedere due volte. Ogni controllo usa un po’ del piano o della chiave che lo esegue."
-    }
+    "how": "Come vengono scelti gli agenti"
   },
   "noAi": {
     "banner": {
@@ -4047,6 +4037,7 @@
     "action": "Collega",
     "locked": "Chi collega l'IA di {{name}}: un admin, con una chiave API, oppure {{owner}}, con il proprio piano.",
     "lockedAdmins": "Solo un admin può collegare un'IA.",
+    "useOwn": "Usa {{plan}} su {{computer}}",
     "lockedRole": "Chi collega l'IA di {{name}}: un admin o chi ha il ruolo {{role}}.",
     "lockedOwner": "Solo il proprietario dell'agente collega un piano per lui.",
     "rightHand": {
@@ -9877,7 +9868,7 @@
       "addCriterion": "Aggiungi un criterio",
       "removeCriterion": "Togli il criterio",
       "drop": "Rilascia per allegare all'attività",
-      "dropText": "Foto, video, PDF, fogli di calcolo… fino a {{max}} MB ciascuno.",
+      "dropText": "Foto, video, PDF, fogli di calcolo… fino a {{max}} ciascuno.",
       "createHint": "{{keys}} crea l'attività"
     },
     "back": "Attività",
@@ -11572,7 +11563,11 @@
       "archive": "Archivia",
       "unarchive": "Ripristina",
       "move": "Togli dal canale",
-      "return": "Riporta nel canale"
+      "return": "Riporta nel canale",
+      "follow": "Segui il thread",
+      "unfollow": "Smetti di seguire il thread",
+      "followed": "Ora segui questo thread",
+      "unfollowed": "Non segui più questo thread"
     },
     "notes": {
       "archivedTitle": "Sola lettura.",
@@ -13053,6 +13048,7 @@
     "blockedWeb": "Il microfono è bloccato. Consentilo dal lucchetto accanto all'indirizzo del sito.",
     "noMic": "Nessun microfono trovato.",
     "failed": "Impossibile aprire il microfono. Riprova.",
+    "asking": "Il browser sta chiedendo il microfono. Consentilo accanto all'indirizzo del sito per iniziare a registrare.",
     "noPlayback": "Ora non si può riprodurre. Puoi comunque inviarlo o continuare a registrare.",
     "cantPlay": "Impossibile riprodurre l'audio.",
     "settings": {
@@ -13285,6 +13281,7 @@
     "settingsKeywords": "impostazioni preferenze opzioni settings",
     "keysKeywords": "modello ia chiave api piano fornitore claude codex chatgpt key",
     "vaultKeywords": "password accesso chiave segreto credenziale vault cofre login key senha",
+    "extensionKeywords": "browser estensione browser extension chrome edge brave chromium",
     "themeOption": "Tema: {{theme}}",
     "themeKeywords": "tema aspetto chiaro scuro modalità notte theme dark light",
     "accountKeywords": "tema aspetto chiaro scuro modalità notte lingua theme language",
@@ -13392,6 +13389,8 @@
     "openForDecision": "Apri {{app}} per esaminare la richiesta.",
     "launch": {
       "worktree": "{{app}} non ha potuto creare l’albero di lavoro. Il riferimento di base è assente o non valido.",
+      "chooseModel": "T3 Code non ha un modello predefinito per {{project}}. Quale modello vuoi usare per questa sessione? Puoi digitare fornitore/modello.",
+      "missingModel": "{{app}} non ha potuto avviare la sessione senza un modello predefinito. Scegline uno nelle impostazioni del progetto e riprova.",
       "parameters": "{{app}} ha rifiutato i parametri della sessione. Controlla l’integrazione prima di riprovare.",
       "unconfirmed": "{{app}} non ha confermato l’avvio della sessione. Controlla nell’app prima di riprovare."
     },
@@ -14898,16 +14897,11 @@
     }
   },
   "access": {
-    "matrixTitle": "Accesso degli agenti",
-    "matrixHint": "Di norma le azioni sensibili (merge, deploy, condivisione, pagamento) chiedono l'approvazione. Per impostarlo strumento per strumento, apri l'app in App.",
-    "matrixHow": "Fai clic su una cella per cambiare il livello.",
     "openConnectors": "Apri App",
-    "kindLabel": "Mostra",
     "kind": {
       "connectors": "App",
       "builtin": "Integrati"
     },
-    "agentCol": "Agente",
     "level": {
       "none": "Nessun accesso",
       "read": "Lettura",
@@ -14916,8 +14910,7 @@
       "files": "Solo file"
     },
     "levelOf": "Livello in {{name}}",
-    "cell": "{{agent}} in {{resource}}: {{level}}",
-    "cellAsks": "{{agent}} in {{resource}}: {{level}}, le azioni sensibili chiedono l'approvazione",
+    "levelNow": "{{agent}} in {{resource}}: {{level}}",
     "asksList": "Chiede l'approvazione: {{tools}}",
     "asksMore_one": "e {{count}} altro",
     "asksMore_many": "e altri {{count}}",
@@ -14936,6 +14929,15 @@
     "toolsMore_one": "{{tools}} e {{count}} altro",
     "toolsMore_many": "{{tools}} e altri {{count}}",
     "toolsMore_other": "{{tools}} e altri {{count}}",
+    "uses": {
+      "none": "Ancora nessuna app",
+      "all_one": "{{count}} app",
+      "all_many": "Tutte le {{count}} app",
+      "all_other": "Tutte le {{count}} app",
+      "more_one": "{{names}} e {{count}} altra",
+      "more_many": "{{names}} e altre {{count}}",
+      "more_other": "{{names}} e altre {{count}}"
+    },
     "noAgents": "Crea un agente per decidere quali app usa e cosa fa in ognuna.",
     "noAgentsTitle": "Dai a ogni agente l'accesso giusto",
     "noConnectors": "Collega le app dello spazio di lavoro una volta e imposta qui l'accesso di ogni agente.",
@@ -15287,6 +15289,10 @@
     "uploadDone": "fatto",
     "uploadFailed": "non riuscito",
     "hideUploads": "Nascondi caricamenti",
+    "cancelUpload": "Annulla il caricamento di {{name}}",
+    "uploadsFailed_one": "{{count}} file non è stato caricato",
+    "uploadsFailed_many": "{{count}} file non sono stati caricati",
+    "uploadsFailed_other": "{{count}} file non sono stati caricati",
     "dropText": "Immagini, PDF, fogli di calcolo, qualsiasi file. Per inviarlo a un canale, rilascialo sulla conversazione.",
     "trashNote": "Può ripristinarlo chi l'ha creato, chi l'ha chiesto all'agente, il responsabile dell'agente o un admin.",
     "trashEmptyText": "Ciò che viene eliminato nel Drive resta qui per 30 giorni.",
@@ -18420,7 +18426,7 @@
     "uploaded": "“{{name}}” è nel Drive.",
     "uploadVersion": "Carica nuova versione",
     "uploadingVersion": "Caricamento…",
-    "tooLarge": "“{{name}}” supera {{max}} MB, il limite per file.",
+    "tooLarge": "“{{name}}” supera {{max}}, il limite per file.",
     "dropHint": "Rilascia per caricare nel Drive",
     "previewLoading": "Caricamento dell'anteprima…",
     "previewFailed": "Impossibile mostrare l'anteprima. Scarica il file per aprirlo.",
@@ -18634,6 +18640,7 @@
       "testFirst": "Prova la connessione con queste impostazioni prima di attivarla.",
       "voiceLength": "La registrazione è troppo lunga o troppo corta.",
       "sendAgain": "Il file non è arrivato intero. Invialo di nuovo.",
+      "tooManyUploads": "Troppi file in caricamento contemporaneamente. Aspetta che alcuni finiscano e riprova.",
       "serverKey": "Questa chiave è nelle impostazioni del server.",
       "input": "Non è andata. Controlla ciò che hai compilato e riprova.",
       "conflict": "Ora non si può fare. Aggiorna e riprova.",
@@ -18888,7 +18895,7 @@
       "answerForbidden": "Solo chi l'ha chiesto, il responsabile dell'agente o un admin può farlo."
     },
     "artifact": {
-      "fileTooLarge": "Il file supera {{max}} MB, il limite per file.",
+      "fileTooLarge": "Il file supera {{max}}, il limite per file.",
       "notVersioned": "Un’immagine, un video o una registrazione non ha versioni. Invialo come un nuovo file.",
       "fileRequired": "Scegli un file da caricare.",
       "fileNameRequired": "Il file ha bisogno di un nome.",
@@ -18946,7 +18953,8 @@
     "brain": {
       "invalidModel": "Questa IA non può usare quel modello. Scegline un altro dall'elenco.",
       "invalidEffort": "Questo modello non accetta quel livello di impegno. Scegline un altro.",
-      "invalid": "Quella scelta di IA non è disponibile. Scegli di nuovo dall'elenco."
+      "invalid": "Quella scelta di IA non è disponibile. Scegli di nuovo dall'elenco.",
+      "workspaceNoAi": "L'IA dello spazio di lavoro non può ancora risponderti: non ha una chiave API né un piano che ti serva. Tieni la tua IA, oppure aggiungi prima una chiave o un piano."
     },
     "machine": {
       "forbidden": "Solo un admin, o chi ha collegato il computer, può farlo.",
@@ -19435,6 +19443,7 @@
   "devices": {
     "browser": {
       "title": "Browser web",
+      "extension": "Estensione del browser",
       "line": "Condividi le schede con gli agenti in Chrome o in un altro browser Chromium.",
       "connect": "Connetti un browser",
       "store": "Aggiungi a Chrome",
@@ -19443,12 +19452,37 @@
       "confirm": "Apri l’estensione agentes.chat",
       "toolbar": "Nel menu delle estensioni del browser, scegli agentes.chat e fai clic su Connetti.",
       "useCode": "Usa un codice",
+      "go": "Connetti",
+      "inBrowser": "Continua nel browser",
+      "inBrowserText": "Conferma nella pagina che si è aperta.",
+      "again": "Apri di nuovo",
+      "confirmHere": "Conferma nell’estensione",
+      "confirmText": "Si è aperta di lato, con l’indirizzo di questo server.",
+      "open": "Apri l’estensione",
+      "busy": "Questo browser è già connesso",
+      "busyText": "Per usarlo in un altro workspace, disconnettilo nelle impostazioni dell’estensione.",
+      "another": "Connetti un altro browser",
+      "page": {
+        "title": "Connetti questo browser",
+        "install": "Aggiungi l’estensione a questo browser",
+        "installText": "Dopo l’installazione torna a questa scheda. Continua da sola.",
+        "chrome": "Apri questa pagina in Chrome",
+        "chromeText": "L’estensione funziona anche in Edge, Brave e altri browser Chromium.",
+        "copy": "Copia link",
+        "app": "Continua nell’app",
+        "appText": "In Dispositivi, scegli quali agenti possono usare questo browser.",
+        "signIn": "Accedi qui",
+        "doneText": "Torna all’app e chiedi lì."
+      },
       "private": "L’agente agisce solo nelle schede che apre o che condividi.",
       "generate": "Genera codice",
       "setup": "Apri l’estensione agentes.chat nel profilo del browser da connettere.",
-      "paste": "Incolla il codice nell’estensione entro 5 minuti. È monouso. Non condividerlo.",
+      "paste": "Apri agentes.chat nel menu delle estensioni del browser e incolla questo testo entro 5 minuti. È l’indirizzo di questo server con un codice monouso. Non condividerlo.",
+      "https": "L’estensione ha bisogno di questo server a un indirizzo https.",
       "expired": "Il codice è scaduto. Generane un altro.",
       "choose": "Scegli i tuoi agenti",
+      "ready": "Browser connesso",
+      "talk": "Parla con {{name}}",
       "agents": "Agenti autorizzati",
       "access": "Chiedi con un messaggio diretto. L’agente apre i siti che gli servono e puoi riprendere il controllo in qualsiasi momento.",
       "none": "Nessun agente autorizzato",
@@ -19819,6 +19853,7 @@
       "noApp": "Non puoi installare l'app lì? Usa una riga nel terminale"
     },
     "thisApp": {
+      "already": "Già collegato: {{name}}.",
       "text": "L'app agentes.chat lo collega con un clic, e prima te lo chiede.",
       "open": "Apri l'app agentes.chat",
       "browserAsks": "Il browser chiede se può aprirla: scegli Apri, e Consenti sempre se lo propone.",
@@ -23836,7 +23871,7 @@
     "titleInSentence": "il computer di {{org}}",
     "titleInSentencePersonal": "il computer dei tuoi agenti",
     "users": "Un utente per agente: ognuno ha la sua cartella.",
-    "specs": "{{cpus}} CPU · {{memoryGb}} GB di memoria · {{diskGb}} GB di disco",
+    "specs": "{{cpus}} CPU · {{memoryGb}} GB di memoria · {{storage}} di archiviazione",
     "chip": {
       "preparing": "In preparazione",
       "capacity": "In coda",
@@ -24526,7 +24561,8 @@
       "days": "Giorni",
       "status": "Stato",
       "funnel": "Imbuto",
-      "share": "Parti di un tutto"
+      "share": "Parti di un tutto",
+      "custom": "Libero"
     },
     "schedules": {
       "half": "Ogni 30 minuti",
@@ -24574,7 +24610,56 @@
     "kindWords": {
       "went": "{{pct}} ha proseguito",
       "fewer": "meno",
-      "more": "più"
+      "more": "più",
+      "leftDays": "giorni",
+      "leftHours": "ore",
+      "leftMinutes": "min",
+      "leftSeconds": "s",
+      "leftDone": "Ora",
+      "stars": "{{value}} su 5",
+      "checked": "{{done}} su {{total}}"
+    },
+    "look": {
+      "label": "Aspetto",
+      "standard": "Standard",
+      "hint": "Questo sfondo appare quando apri il widget o lo aggiungi alla schermata iniziale del telefono. Scegli Colorato per vederlo anche nel pannello su questo dispositivo.",
+      "ground": "Sfondo",
+      "voice": "Carattere",
+      "texture": "Trama",
+      "layout": "Disposizione",
+      "layouts": {
+        "agent": "Agente",
+        "score": "Tabellone",
+        "simple": "Semplice"
+      },
+      "grounds": {
+        "paper": "Carta",
+        "graphite": "Grafite",
+        "night": "Notte",
+        "sea": "Mare",
+        "leaf": "Foglia",
+        "lime": "Lime",
+        "sun": "Sole",
+        "clay": "Argilla",
+        "plum": "Prugna",
+        "sand": "Sabbia"
+      },
+      "voices": {
+        "sans": "Sans",
+        "display": "Display",
+        "mono": "Mono",
+        "dots": "Punti"
+      },
+      "textures": {
+        "plain": "Liscia",
+        "dots": "Puntinata"
+      }
+    },
+    "press": {
+      "button": "{{name}} ha premuto “{{label}}”",
+      "ticked": "{{name}} ha spuntato “{{item}}”",
+      "unticked": "{{name}} ha tolto la spunta a “{{item}}”",
+      "someone": "Qualcuno"
     },
     "failure": {
       "resolve": "Risolvi",
@@ -24681,6 +24766,16 @@
       "sent": "{{name}} sta rifacendo il widget.",
       "updated": "Aggiornato",
       "rename": "Rinomina",
+      "edit": "Modifica widget",
+      "editShort": "Modifica",
+      "preview": "Anteprima",
+      "expanded": "Aperto",
+      "boardStyle": "Nel mio pannello",
+      "clean": "Sobrio",
+      "colorful": "Colorato",
+      "showColor": "Mostra a colori",
+      "showClean": "Torna allo stile sobrio",
+      "onBoard": "Nella dashboard",
       "titleLabel": "Titolo del widget"
     },
     "notice": {
@@ -24941,7 +25036,8 @@
         "days": "Un quadrato al giorno, per settimane",
         "status": "Come sta ogni servizio, con gli ultimi controlli",
         "funnel": "Passaggi che perdono persone per strada",
-        "share": "Le parti di un tutto"
+        "share": "Le parti di un tutto",
+        "custom": "Parti e pulsanti suoi, come li chiedi"
       }
     },
     "pinTop": "Fissa in alto",
@@ -24976,7 +25072,10 @@
       "notAgentMessage": "Si può fissare solo il grafico di un agente.",
       "promptRequired": "Di' cosa deve mostrare il widget.",
       "notTested": "Provalo prima: il widget viene creato quando la prova va a buon fine.",
-      "needsAi": "{{agentName}} non può ancora aggiornare questo widget. Il widget dice perché."
+      "needsAi": "{{agentName}} non può ancora aggiornare questo widget. Il widget dice perché.",
+      "invalidLook": "Questo aspetto non è tra quelli di un widget.",
+      "pressInvalid": "Questo widget è cambiato nel frattempo. Riprova.",
+      "pressNotReady": "Aspetta che il widget sia pronto, poi premi di nuovo."
     }
   },
   "teamPlan": {
@@ -27715,6 +27814,7 @@
       "chat": "Chat",
       "beside": "Accanto alla chiamata",
       "fullScreen": "Schermo intero",
+      "focus": "Vista focus",
       "inCall": "Nella chiamata",
       "hands": "Mani alzate",
       "agent": "Agente",
@@ -27726,6 +27826,7 @@
     "popOut": "Apri in una finestra",
     "backToApp": "Torna all'app",
     "captionPending": "Sto trascrivendo quello che dici",
+    "captionPendingOf": "Sto trascrivendo quello che dice {{name}}",
     "quiet": "Non parla più. {{name}} continua ad ascoltare e risponde nella chat.",
     "tile": {
       "actions": "Azioni per {{name}}",
@@ -27736,6 +27837,10 @@
       "letSpeak": "Lascia parlare di nuovo",
       "muteForMe": "Silenzia per me",
       "unmuteForMe": "Riattiva l'audio per me",
+      "pin": "Fissa per me",
+      "unpin": "Sblocca",
+      "pinName": "Fissa {{name}} per me",
+      "unpinName": "Sblocca {{name}}",
       "muteForAll": "Silenzia per tutti",
       "mutedForYou": "Silenziato per te",
       "poorLink": "Connessione debole",

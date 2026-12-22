@@ -92,6 +92,8 @@ export const STORAGE_KEYS = {
   sidebarSections: "agentes.sidebar.sections",
   /** Prefix (`.<user id>.<org id>`): which Home sections this person folded in this browser. */
   homeFolded: "agentes.home.folded",
+  /** The widgets each person views in color in this browser (ADR 0324 §3). */
+  colorfulWidgets: "agentes.widgets.colorful",
   /** Prefix (`.<user id>.<org id>`): "1" or "0", the person opened or closed a channel's members column there. */
   membersColumn: "agentes.members.column",
   /** Prefix (`.<user id>.<org id>`): "1" or "0", the person opened or closed the sidebar of a DM with an agent there. */
@@ -149,6 +151,8 @@ export const STORAGE_KEYS = {
   newAgentDraft: "agentes.newAgent.draft",
   /** In `sessionStore`: the last page this tab showed outside a flow, where the flow's exits go (lib/return-to.ts). */
   flowReturn: "agentes.flow.return",
+  /** In `sessionStore`: the browser this tab was opened to connect (lib/browser-extension.ts), kept through a reload. */
+  browserInvite: "agentes.browserInvite",
   /** In `sessionStore`: my messages waiting for the connection (the shared `outbox`), kept through a reload. */
   outbox: "agentes.outbox",
   /** In `sessionStore`: this tab is loading again as another of the browser's accounts (lib/accounts.ts, ADR 0183). */
