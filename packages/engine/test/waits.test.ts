@@ -340,7 +340,7 @@ test("consultation guidance stays on a held run and ends with it unread", async 
   expect((await runs()).map((r) => r.pendingMessageIds)).toEqual([[sent.id]]);
   expect(await renderSteered(f.db, run.orgId, [sent.id], { runId: Bun.randomUUIDv7() })).toEqual([]);
   expect(await renderSteered(f.db, run.orgId, [sent.id], { runId: run.id })).toEqual([
-    { id: sent.id, text: expect.stringContaining(sent.body) },
+    { id: sent.id, text: expect.stringContaining(sent.body), said: expect.stringContaining(sent.body) },
   ]);
 
   const waitId = Bun.randomUUIDv7();
