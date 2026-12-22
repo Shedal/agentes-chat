@@ -496,6 +496,17 @@ describe("pairing from the app", () => {
       { macReady: true },
     ));
 
+  test("a pair link to a workspace this Mac works for already: said at once, and no second computer is made", () =>
+    mount({ screen: "pairLink", server: FAKE_SERVER, code: FAKE_LINKS.here }, layer, async (el, host, store) => {
+      await until(() => el.querySelector("h1")?.textContent === "This Mac is already connected to Acme");
+      expect(el.querySelector(".dk-sh__lead")?.textContent).toBe("Its agents can work on this Mac now.");
+      expect(button(el, "Connect")).toBeUndefined();
+      const homes = store.getSnapshot().homes.length;
+      await act(async () => button(el, "Close")?.click());
+      expect(host.layer.route).toBeNull();
+      expect(store.getSnapshot().homes).toHaveLength(homes);
+    }));
+
   test("a pair link on a Mac with a permission off: once it's in, Prepare follows as its own route", () =>
     mount({ screen: "pairLink", server: FAKE_SERVER, code: FAKE_LINKS.live }, layer, async (el, host) => {
       await until(() => button(el, "Connect"));
@@ -617,8 +628,7 @@ describe("pairing from the app", () => {
         // This Mac is the kit's dialog, drawn in a portal.
         const el = document.body;
         const norte = "Estúdio Norte";
-        // Until the pairing is read every workspace reads as not here yet (Allow): wait for Acme's agents' faces,
-        // whose hover says how many can use it.
+        // Both the pairing state and the workspace list have arrived once Acme has faces and Norte has an offer.
         await until(
           () =>
             rowOf(el, norte) &&
@@ -629,7 +639,10 @@ describe("pairing from the app", () => {
         expect(on("Horizonte")).toBe("true");
         // Where the workspace is, then its agents' faces.
         expect(rowOf(el, "Acme")?.querySelector("small")?.textContent).toMatch(/^agentes\.tail1234\.ts\.net/);
-        // One not here yet: Allow, never a switch.
+        // Expand the workspaces without access before allowing one of them.
+        const offers = rowOf(el, norte)?.closest("details");
+        expect(offers?.open).toBe(false);
+        await act(async () => offers?.querySelector("summary")?.click());
         expect(rowOf(el, norte)?.querySelector('[role="switch"]')).toBeNull();
         // Allow says it: where it is, nothing more.
         expect(rowOf(el, norte)?.querySelector("small")?.textContent).toBe("agentes.tail1234.ts.net");

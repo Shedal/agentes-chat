@@ -6,6 +6,7 @@ import { agentManagerIds, agentOwnerIds, OWNER_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
 import { accountablePerson, runAuthorityById } from "./authority";
 import { autonomyNoteFor, proposalCardOf } from "./brakes";
+import { peopleInLiveCall } from "./calls/calls";
 import { readableChannelIds } from "./channels";
 import { codeSessionOfChannel } from "./code-sessions";
 import { confidentialThreadSql, isConfidential } from "./confidential";
@@ -32,7 +33,6 @@ import {
 import { maySql, type RolePermission } from "./permissions";
 import { replyThreadOf } from "./runs";
 import { secretLabelOf } from "./secrets";
-import { stretchCardOf, stretchPausedGroup } from "./stretch";
 import { adminChannelSql, fileConversationReaderSql, taskReadersAmong } from "./task-access";
 
 /**
@@ -111,14 +111,6 @@ export async function humanBehindRun(
   runId: string | null,
 ): Promise<string | null> {
   return runId ? (await runAuthorityById(deps.db, orgId, runId)).personId : null;
-}
-
-async function isOrgMember(deps: Pick<NotificationDeps, "db">, orgId: string, userId: string) {
-  const [row] = await deps.db
-    .select({ userId: organizationMembers.userId })
-    .from(organizationMembers)
-    .where(and(eq(organizationMembers.orgId, orgId), eq(organizationMembers.userId, userId)));
-  return Boolean(row);
 }
 
 /**
@@ -215,7 +207,9 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
     ...(file ? { artifactId: file.id } : {}),
     ...(codeSession ? { codeSessionId: codeSession.id } : {}),
   };
-  const done = new Set<string>(authorUser ? [authorUser] : []);
+  // Who is in this conversation's live call follows it there: nothing of it rings them until they leave.
+  const inCall = await peopleInLiveCall(db, message.channelId);
+  const done = new Set<string>([...(authorUser ? [authorUser] : []), ...inCall]);
 
   // An agent's answer: the person behind its run hears it (ADR 0071), once per conversation until read, so they
   // can close the tab while it works. Not a routine's (its creator hears `routine_finished`), not a run that
@@ -224,46 +218,31 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
     message.authorType === "agent" && message.agentRunId && !meta.viaRoutine && !meta.canceled && !meta.agentDm
       ? await humanBehindRun(deps, orgId, message.agentRunId)
       : null;
-  // A stretch's pause card (ADR 0089) also tells the routine's creator when nobody asked for the work, and when
-  // nobody is behind it at all, the owner of the agent it last stopped at (ADR 0053, addendum of 2026-10-31): they
-  // hear it in any public channel of the workspace, joined or not, since they answer for their agent's work there.
-  const card = message.authorType === "agent" ? stretchCardOf(meta) : null;
-  const stoppedAt = card?.agentIds.at(-1);
-  // Its owner, or everyone holding its owner role (ADR 0085, addendum of 2026-11-21).
-  const owners = !behind && !card?.forUserId && stoppedAt ? await agentOwners(deps, stoppedAt) : [];
   // The autonomy brakes' proposal card, digest and loop stop (ADR 0131) are for the person they name. One that names
-  // nobody because a role answers for its agent is for whoever holds that role now.
-  const named = behind ?? card?.forUserId ?? proposalCardOf(meta)?.forUserId ?? autonomyNoteFor(meta);
+  // nobody because a role answers for its agent is for whoever holds that role now (ADR 0085, addendum of 2026-11-21).
+  const named = behind ?? proposalCardOf(meta)?.forUserId ?? autonomyNoteFor(meta);
   const braked =
-    !named && owners.length === 0 && message.authorAgentId && (proposalCardOf(meta) || meta.autonomyNote)
+    !named && message.authorAgentId && (proposalCardOf(meta) || meta.autonomyNote)
       ? await agentOwners(deps, message.authorAgentId)
       : [];
-  const askers = unasked ? [] : named ? [named] : owners.length > 0 ? owners : braked;
+  const askers = unasked ? [] : named ? [named] : braked;
   // A long work's report (ADR 0121) is news of its own, never merged into the conversation's open reply.
   const workEnd = (meta.workEnd as { id?: unknown } | undefined)?.id;
   for (const asker of askers) {
-    const ownerSees =
-      owners.includes(asker) &&
-      channel.kind === "channel" &&
-      channel.visibility === "public" &&
-      (await isOrgMember(deps, orgId, asker));
     if (
+      done.has(asker) ||
       message.mentionedUserIds.includes(asker) ||
       // A work the person stopped themselves tells them nothing new.
       (meta.workEnd as { byUserId?: unknown } | undefined)?.byUserId === asker ||
-      !(ownerSees || (await inChannel(deps, message.channelId, [asker])).length > 0)
+      (await inChannel(deps, message.channelId, [asker])).length === 0
     )
       continue;
     await notify(deps, {
       orgId,
       userIds: [asker],
       kind: "agent_reply",
-      // A pause card is a row of its own, so it pushes even while the conversation's earlier answers sit unread.
-      groupKey: card
-        ? stretchPausedGroup(card.stretchId)
-        : typeof workEnd === "string"
-          ? `work_end:${workEnd}`
-          : agentReplyGroup(message.channelId, message.threadId),
+      groupKey:
+        typeof workEnd === "string" ? `work_end:${workEnd}` : agentReplyGroup(message.channelId, message.threadId),
       actor,
       source: { ...where, ...(label ? { label } : {}) },
       latest,
@@ -280,7 +259,7 @@ export async function notifyMessage(deps: NotificationDeps, orgId: string, messa
       .select({ userId: channelMembers.userId })
       .from(channelMembers)
       .where(and(eq(channelMembers.channelId, message.channelId), isNotNull(channelMembers.userId)));
-    const to = others.flatMap((o) => (o.userId && o.userId !== authorUser ? [o.userId] : []));
+    const to = others.flatMap((o) => (o.userId && !done.has(o.userId) ? [o.userId] : []));
     // Sent for someone else: the inbox and the push name them, as the chat does, so it never reads as the agent's own.
     const byUserId = (meta.agentDm as { byUserId?: unknown } | undefined)?.byUserId;
     const [by] =
@@ -1221,6 +1200,28 @@ export async function notifyRoutineFinished(
   });
 }
 
+/**
+ * A routine's script, written and proved by its agent (ADR 0317 §3), now does its scheduled firings: its creator (else
+ * the agent's owner) hears it once per script, with what it does (`latest.text`); the routine's page says it with
+ * "Voltar ao agente". Inbox only.
+ */
+export async function notifyRoutineScriptActive(
+  deps: NotificationDeps,
+  input: { orgId: string; routineId: string; scriptId: string; summary: string },
+) {
+  const r = await routineAudience(deps, input.orgId, input.routineId);
+  if (!r) return;
+  await notify(deps, {
+    orgId: input.orgId,
+    userIds: r.creator ? [r.creator] : r.owners,
+    kind: "routine_script",
+    groupKey: `routine_script:${input.routineId}:${input.scriptId}`,
+    actor: agent(r.agentId),
+    source: { routineId: input.routineId, label: r.name },
+    latest: { title: r.name, text: notificationSnippet(input.summary) },
+  });
+}
+
 // ── Runs (ADR 0097) ─────────────────────────────────────────────────────────────
 
 const runFailedGroup = (run: { agentId: string; channelId: string; threadRootId: string }) =>
@@ -1631,6 +1632,42 @@ export async function notifyComposioLimit(deps: NotificationDeps, orgId: string,
     source: {},
     latest: { title: month, calls },
   });
+}
+
+/**
+ * Past its platform AI for the month, the workspace's own AI key refused the small model that makes small decisions in
+ * its place (ADR 0079 amendment of 2026-12-16): who manages billing or AI keys hears it once that month, the model in
+ * `source.label`, the month in `latest.title` and the provider's reason in `latest.text`. The way out is theirs: raise
+ * the platform AI on billing, or allow the model on the key. Returns whether it was told now.
+ */
+export async function notifyPlatformAiRefused(
+  deps: NotificationDeps,
+  orgId: string,
+  month: string,
+  refusal: { model: string; reason: string },
+) {
+  const groupKey = `platform_ai_refused:${month}`;
+  const [told] = await deps.db
+    .select({ id: notifications.id })
+    .from(notifications)
+    .where(and(eq(notifications.orgId, orgId), eq(notifications.groupKey, groupKey)))
+    .limit(1);
+  if (told) return false;
+  const userIds = [
+    ...new Set([
+      ...(await adminsOf(deps, orgId, "manage_billing")),
+      ...(await adminsOf(deps, orgId, "manage_credentials")),
+    ]),
+  ];
+  await notify(deps, {
+    orgId,
+    userIds,
+    kind: "platform_ai_refused",
+    groupKey,
+    source: { label: refusal.model },
+    latest: { title: month, text: notificationSnippet(refusal.reason) },
+  });
+  return true;
 }
 
 const skillWaitingGroup = (skillId: string) => `skill_update:waiting:${skillId}:`;
