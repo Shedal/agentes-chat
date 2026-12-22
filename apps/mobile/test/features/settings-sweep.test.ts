@@ -10,10 +10,11 @@ const route = (file: string) => join(import.meta.dir, "../../app/(app)/(main,she
 describe("the workspace's settings: one header standard", () => {
   test("a list of places to go takes the pushed lists' large title, a form keeps the compact bar", () => {
     const parts = flat("features/settings/parts.tsx");
-    expect(parts).toContain("return props.largeTitle ? <LargeTitlePage {...props} /> : <CompactPage {...props} />;");
+    expect(parts).toContain("return page.largeTitle ? <LargeTitlePage {...page} /> : <CompactPage {...page} />;");
     expect(parts).toContain("<PushedLargeTitle title={title} grouped");
     for (const file of [
       "features/settings/WorkspaceScreen.tsx",
+      "features/settings/AccessScreen.tsx",
       "features/settings/SkillsScreen.tsx",
       "features/settings/AuditScreen.tsx",
     ])
@@ -66,15 +67,6 @@ describe("the workspace's settings: one header standard", () => {
 });
 
 describe("choosing: pushed pickers and the app's short menu, never a list grown in place", () => {
-  test("an agent's level of access is picked from its levels, the one in use checked", () => {
-    const access = flat("features/settings/AccessScreen.tsx");
-    expect(access).toMatch(
-      /r\.levels\.map\(\(level\) => \(\{ label: t\(`access\.level\.\$\{levelWord\(r\.area, level\)\}`\), checked: level === current,/,
-    );
-    expect(access).toContain("menu disabled={busyAgents.has(a.id)} onPress={() => chooseLevel(a, r, name, level)}");
-    expect(access).not.toContain("nextLevel");
-  });
-
   test("the audit's agent is picked on the shared agent picker's screen and taken off with the row's ×", () => {
     const audit = flat("features/settings/AuditScreen.tsx");
     expect(audit).toContain(

@@ -31,7 +31,7 @@ test("the import logos are the web's marks, each rendered for the phone at 96 px
   // Each mark is the web's SVG (a dark one where the maker has one), rendered for the phone at 96 px (the PNG
   // header's width and height). No other import logo is left in the folder (Gemini's mark there is the AI
   // pickers', VS Code's the AI apps').
-  const notImports = new Set(["gemini.png", "soniox.png", "vscode.png"]);
+  const notImports = new Set(["gemini.png", "maestri.png", "soniox.png", "vscode.png"]);
   const rendered: [phone: string, web: string][] = [
     ["chatgpt-dots.png", "chatgpt-dots.svg"],
     ["grok-bot-dark.png", "grok-bot-dark.svg"],
@@ -142,7 +142,6 @@ test("the phone's plan step: the agent asleep and when it wakes, with no price, 
     const who = { name: "Iara", context: "female" };
     const said = [
       t("onboarding.hire.title", { org: "Acme", agent: t("onboarding.hire.the", who) }),
-      t("onboarding.hire.leadAny", who),
       t("mobile.onb.sleepingLine", who),
       t("mobile.onb.wakes", who),
       t("connectAi.billingWeb"),

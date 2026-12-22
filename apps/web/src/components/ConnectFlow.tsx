@@ -1,5 +1,14 @@
-import type { ConnectOutcome, ConnectorDef, CustomConnectStart, OAuthStart, RequestHeader } from "@agenteschat/client";
+import type {
+  Agent,
+  CodingProvider,
+  ConnectOutcome,
+  ConnectorDef,
+  CustomConnectStart,
+  OAuthStart,
+  RequestHeader,
+} from "@agenteschat/client";
 import {
+  codingApps,
   useAgents,
   useCatalog,
   useConnections,
@@ -13,6 +22,7 @@ import {
   useStartOAuth,
 } from "@agenteschat/client";
 import { brandLook } from "@agenteschat/client/lib/brand-look";
+import { codingStoreBrand } from "@agenteschat/client/lib/coding-store";
 import { composioConnectText } from "@agenteschat/client/lib/composio";
 import {
   accountUnchecked,
@@ -27,9 +37,9 @@ import {
   outcomeText,
   personalAllowed,
 } from "@agenteschat/client/lib/connected";
-import { MCP_ICON, MCP_MARK, signInUnreachable } from "@agenteschat/client/lib/connector-use";
+import { MCP_ICON, MCP_MARK, signInUnreachable, whoCanUseText } from "@agenteschat/client/lib/connector-use";
 import {
-  isHttpsUrl,
+  isGitHostAddress,
   isServerUrl,
   KEY_GUIDES,
   type KeyGuideId,
@@ -73,10 +83,12 @@ import {
   Segmented,
   Skeleton,
 } from "@agenteschat/ui";
+import { useRouterState } from "@tanstack/react-router";
+import type { TFunction } from "i18next";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { BrandArt } from "@/components/BrandArt";
-import { ConnectorDialog, connectionLook, HeaderNames } from "@/components/ConnectorDialog";
+import { brandCover } from "@/components/BrandArt";
+import { asksWho, ConnectedWho, ConnectorDialog, connectionLook, HeaderNames } from "@/components/ConnectorDialog";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { offerTaken, useRoutineOffer, useStartRoutine } from "@/components/ConnectRoutine";
 import { useConnectHere } from "@/components/connect-here";
@@ -95,11 +107,30 @@ import { rememberSignIn, takeUnfinishedSignIn } from "@/lib/relay-retry";
 import { useToast } from "@/lib/toast";
 import "./connectors.css";
 
+/** A workspace-only MCP integration can supply its name and directions for finding the server URL. */
+type TeamServer = { name: string; help: string; mark: CodingProvider };
+
+/** A coding connection is shared with the team whether opened from the store or an agent. */
+export function codingConnectFlow(t: TFunction, provider: CodingProvider): FlowState {
+  const app = codingApps[provider];
+  if (app.target !== "mcp") throw new Error("This coding app uses a paired computer");
+  return {
+    step: 0,
+    def: null,
+    teamServer: {
+      mark: provider,
+      name: app.label,
+      help: [t(app.setup), t(app.access)].join(" "),
+    },
+  };
+}
+
 /**
  * Connecting a service asks nothing (ADR 0016 addendum of 2026-12-10): the app takes the common case and goes straight
  * to the service's page. The team's when the person manages connectors, else their own; signed in on the service's
- * page; every agent uses it, sensitive actions ask; the app's routine on. Back from there, one notice says it connected,
- * with "Ajustar", which opens the connection's dialog, where each of those is changed.
+ * page; every agent uses it, sensitive actions ask; the app's routine on. Back from there, a team connection asks who
+ * uses it, every agent checked; then one notice says it connected and who uses it, with "Ajustar", which opens the
+ * connection's dialog, where each of those is changed.
  */
 export type FlowState =
   /**
@@ -119,12 +150,13 @@ export type FlowState =
       url?: string;
       account?: boolean;
       personal?: boolean;
+      teamServer?: TeamServer;
       /** A package requires a separate personal sign-in for the agents named on its card. */
       initialAgentIds?: string[];
       dialog?: boolean;
       viaComputer?: boolean;
     }
-  /** Connected: a notice says it (with "Ajustar") and the app's routine starts; nothing to press. */
+  /** Connected: who uses it (a team connection), then a notice says it (with "Ajustar") and the app's routine starts. */
   | { step: "done"; item: ConnectedItem }
   /** A connection's dialog (`page`: who uses it, or what they can do). */
   | { step: "open"; item: ConnectedItem; page?: "who" | "tools" };
@@ -151,7 +183,7 @@ export function ConnectFlow({
   if (!flow) return null;
   if (flow.step === "done")
     return (
-      <Connected
+      <Finish
         key={flow.item.id}
         item={flow.item}
         onAdjust={() => onChange({ step: "open", item: flow.item })}
@@ -177,6 +209,7 @@ export function ConnectFlow({
       mode={flow.mode}
       item={flow.item}
       initialUrl={flow.url}
+      teamServer={flow.teamServer}
       initialAgentIds={flow.initialAgentIds}
       accountOnly={flow.account === true}
       startPersonal={flow.personal}
@@ -189,16 +222,43 @@ export function ConnectFlow({
 }
 
 /**
+ * How connecting ends: a team connection the person may give agents asks who uses it first (`ConnectedWho`), each agent
+ * checked as connecting left it; then the notice. The onboarding's agent step connects for its one agent and asks
+ * nothing.
+ */
+function Finish({ item, onAdjust, onClose }: { item: ConnectedItem; onAdjust: () => void; onClose: () => void }) {
+  const { org, me } = useOrg();
+  const here = useConnectHere();
+  const [chosen, setChosen] = useState<{ agents: Agent[]; total: number } | null | undefined>(
+    here.agentId || here.firstRunLater || !asksWho(item, me.user.id, can(org, "manage_connectors")) ? null : undefined,
+  );
+  if (chosen === undefined) return <ConnectedWho item={item} onDone={setChosen} />;
+  return <Connected item={item} chosen={chosen} onAdjust={onAdjust} onClose={onClose} />;
+}
+
+/**
  * How connecting ends, with no dialog: the app's routine (ADR 0242) starts with its suggested agent and time, then one
  * notice says it connected, who can use it (or who started the routine) and "Ajustar". It waits only for the routine's
  * line to load: before that it couldn't tell whether there is one.
  */
-function Connected({ item, onAdjust, onClose }: { item: ConnectedItem; onAdjust: () => void; onClose: () => void }) {
+function Connected({
+  item,
+  chosen,
+  onAdjust,
+  onClose,
+}: {
+  item: ConnectedItem;
+  /** Who uses it, picked on connecting's last step; `null` when it asked nothing. */
+  chosen: { agents: Agent[]; total: number } | null;
+  onAdjust: () => void;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const toast = useToast();
   const agents = useAgents(org.id);
-  const offer = useRoutineOffer(item.def?.id, agents.data, agents.isPending);
+  // The routine goes to an agent that can use what it reads.
+  const offer = useRoutineOffer(item.def?.id, chosen?.agents ?? agents.data, agents.isPending);
   const start = useStartRoutine();
   // The onboarding's agent step makes it without a run: its first delivery is its first run (ADR 0264).
   const later = useConnectHere().firstRunLater === true;
@@ -206,11 +266,13 @@ function Connected({ item, onAdjust, onClose }: { item: ConnectedItem; onAdjust:
   const end = useRef(() => {});
   end.current = () => {
     const name = itemName(t, item);
+    // Who uses it, as its last step left it, leads the line.
+    const who = chosen ? whoCanUseText(t, { names: chosen.agents.map((a) => a.name), total: chosen.total }) : null;
     const plain = item.toolsError
       ? t("connectors.noToolsNow")
       : item.ownerUserId
         ? t("connectors.personal.done")
-        : connectedSummary(t, item);
+        : connectedSummary(t, item, who ?? undefined);
     const say = (detail: string) =>
       toast.show(
         t("connectors.connectedToast", { name }),
@@ -220,15 +282,13 @@ function Connected({ item, onAdjust, onClose }: { item: ConnectedItem; onAdjust:
       );
     const agent = offer.agent;
     if (offerTaken(offer) && agent)
-      void start(offer, undefined, true).then((made) =>
-        say(
-          !made
-            ? plain
-            : later
-              ? t("connectFlow.routine.created", { name: made.name })
-              : t("connectorUse.routineStarted", { agent: agent.name, name: made.name }),
-        ),
-      );
+      void start(offer, undefined, true).then((made) => {
+        if (!made) return say(plain);
+        const started = later
+          ? t("connectFlow.routine.created", { name: made.name })
+          : t("connectorUse.routineStarted", { agent: agent.name, name: made.name });
+        say(who ? t("common.joinSentences", { a: who, b: started }) : started);
+      });
     else say(plain);
     onClose();
   };
@@ -297,6 +357,7 @@ function ConnectStep({
   mode,
   item,
   initialUrl,
+  teamServer,
   initialAgentIds,
   accountOnly,
   startPersonal,
@@ -310,6 +371,7 @@ function ConnectStep({
   mode?: "add" | "reconnect";
   item?: ConnectedItem;
   initialUrl?: string;
+  teamServer?: TeamServer;
   initialAgentIds?: string[];
   accountOnly?: boolean;
   startPersonal?: boolean;
@@ -336,7 +398,7 @@ function ConnectStep({
   const installApp = useInstallGitHubApp(org.id);
   const [how, setHow] = useState<"app" | "account">("app");
   const [url, setUrl] = useState(initialUrl ?? "");
-  const [label, setLabel] = useState("");
+  const [label, setLabel] = useState(teamServer?.name ?? "");
   const [apiKey, setApiKey] = useState("");
   /** A git host at an address of one's own (a company's GitLab, a git server): asked for with the key. */
   const [address, setAddress] = useState("");
@@ -389,7 +451,7 @@ function ConnectStep({
   // with the headers (the key's would only ask for one).
   const keyed = keyWay && !(canHeaders && connectsWithoutKey(headers, savedHeaders) && apiKey.trim() === "");
   const serverUrl = fixed ?? (def?.kind === "remote_mcp" ? def.serverUrl : url.trim());
-  const teamOnly = !personalAllowed(def?.id ?? item?.def?.id);
+  const teamOnly = !!teamServer || !personalAllowed(def?.id ?? item?.def?.id);
   const personal =
     !!initialAgentIds || (mode ? Boolean(item?.ownerUserId) : !teamOnly && (scope === "personal" || !admin));
   // Only who may add the team's has a choice: anyone else's is their own.
@@ -576,8 +638,8 @@ function ConnectStep({
 
   const typedAddress = def?.address ? address.trim() : "";
   const addressError =
-    def?.address && (typedAddress ? !isHttpsUrl(typedAddress) : def.address === "required")
-      ? t("connectors.serverUrlInvalid")
+    def?.address && (typedAddress ? !isGitHostAddress(typedAddress) : def.address === "required")
+      ? t("connectFlow.git.addressInvalid")
       : undefined;
   const submitKey = () => {
     setTouched("key");
@@ -599,12 +661,14 @@ function ConnectStep({
     }
   };
 
+  const service = teamServer ? codingStoreBrand(teamServer.mark) : def;
+  const look = item ? connectionLook(item) : brandLook(service?.iconUrl ?? MCP_MARK, service?.brandColor ?? null);
   if (relay) {
     return (
       <ViaComputer
         key={relay.pendingId}
         name={brand || host}
-        look={item ? connectionLook(item) : brandLook(def?.iconUrl ?? MCP_MARK, def?.brandColor ?? null)}
+        look={look}
         start={relay}
         onRestart={throughComputer}
         onNeither={() => {
@@ -618,20 +682,21 @@ function ConnectStep({
   }
   if (!open) return null;
 
-  // A Telegram bot connects with the token @BotFather gives, not an API key.
-  const telegram = def?.id === "telegram";
+  // A Telegram bot connects with the token @BotFather gives, a Clarity project with its Data Export token: not an API
+  // key, and each says where to get its own.
+  const ownToken = def?.id === "telegram" || def?.id === "clarity" ? def.id : null;
   // A git host (GitLab, Bitbucket, a git server) connects with an access token, and may run at its own address.
   const gitHost = def?.id === "gitlab" || def?.id === "bitbucket" || def?.id === "git" ? def.id : null;
-  const keyLabel = telegram
-    ? t("connectFlow.telegram.token")
+  const keyLabel = ownToken
+    ? t(`connectFlow.${ownToken}.token`)
     : gitHost
       ? t("connectFlow.git.token")
       : t("connectors.apiKey");
-  const keyHelp = telegram
-    ? t("connectFlow.telegram.steps")
+  const keyHelp = ownToken
+    ? t(`connectFlow.${ownToken}.steps`)
     : gitHost
       ? t(`connectFlow.git.tokenHelp.${gitHost}`)
-      : t("connectors.apiKeyHelp");
+      : null;
   const notApproved = needsKey?.reason === "not_approved";
   // The server asked for a key: the dialog says so in its own words, under its name.
   const asked = needsKey !== null && !notApproved;
@@ -674,6 +739,7 @@ function ConnectStep({
   const keyForm = (
     <form
       className="cflow__key"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
         if (keyed) submitKey();
@@ -704,7 +770,7 @@ function ConnectStep({
       <Field
         label={keyLabel}
         id="cflow-key"
-        hint={{ name: t("common.about", { label: keyLabel }), text: keyHelp }}
+        {...(keyHelp ? { hint: { name: t("common.about", { label: keyLabel }), text: keyHelp } } : {})}
         error={keyError}
       >
         <Input
@@ -750,7 +816,8 @@ function ConnectStep({
   const brandName = def ? connectorName(t, def) : item ? itemName(t, item) : null;
   const tile = (
     <ConnectorIcon
-      def={def ?? item?.def ?? (initialAgentIds ? MCP_ICON : null)}
+      def={service ?? item?.def ?? (initialAgentIds ? MCP_ICON : null)}
+      server={item?.server}
       image={item?.image ?? null}
       label={brandName ?? host}
       size="lg"
@@ -761,13 +828,19 @@ function ConnectStep({
   ) : askUrl ? (
     <FlowTitle
       tile={
-        <span className="connector-icon connector-icon--lg connector-icon--mono" aria-hidden="true">
-          <Icon name="plug" />
-        </span>
+        teamServer ? (
+          tile
+        ) : (
+          <span className="connector-icon connector-icon--lg connector-icon--mono" aria-hidden="true">
+            <Icon name="plug" />
+          </span>
+        )
       }
     >
       <span className="store-namerow">
-        <span>{t("connectorUse.byAddress.title")}</span>
+        <span>
+          {teamServer ? t("connectFlow.connectTitle", { name: teamServer.name }) : t("connectorUse.byAddress.title")}
+        </span>
         <KindTag kind="mcp" />
       </span>
     </FlowTitle>
@@ -781,13 +854,12 @@ function ConnectStep({
   const description = asked
     ? t("connectorUse.asksKey", { host })
     : askUrl
-      ? t("connectorUse.byAddress.text")
+      ? teamServer?.help
       : def && viaComposio
         ? `${connectorDescription(t, def)} ${composioConnectText(t, def)}`
         : def
           ? `${connectorDescription(t, def)}${canOAuth && !appOffered ? ` ${t("connectFlow.oauthHelp", { name: connectorBrand(def) })}` : ""}`
           : fixed;
-  const look = item ? connectionLook(item) : brandLook(def?.iconUrl ?? MCP_MARK, def?.brandColor ?? null);
   const replaceNote = replacing
     ? t(unchecked ? "connectFlow.replaceUnchecked" : "connectFlow.replace")
     : again && unchecked
@@ -801,7 +873,7 @@ function ConnectStep({
       description={description || undefined}
       closeLabel={t("common.close")}
       className="store-dialog cflow"
-      cover={<BrandArt look={look} template="pattern" surface="--surface-raised" />}
+      cover={brandCover(look)}
     >
       <Locked when={busy}>
         <DialogBody className="cflow__body">
@@ -817,7 +889,7 @@ function ConnectStep({
           {/* X wants the account owner's express consent before agents post for them: connecting after this is it. */}
           {def?.id === "x" && <p className="cflow__said small">{t("connectFlow.x.consent")}</p>}
           {askUrl && (
-            <Field label={t("connectors.serverUrl")} id="cflow-url" example={t("connectFlow.urlHelp")} error={urlError}>
+            <Field label={t("connectors.serverUrl")} id="cflow-url" error={urlError}>
               <Input
                 value={url}
                 autoFocus
@@ -1408,9 +1480,11 @@ function KeyGuide({ id, name }: { id: KeyGuideId; name: string }) {
 
 /**
  * Back from a service's page (`?connected=github` or `custom:{id}`, `?outcome`, `?review=1` from older returns), on
- * Conectores or the store: a new account the person may change ends as connecting does (`{ step: "done" }`: the app's
- * routine and one notice with Ajustar); any other ending is a notice. GitHub signed in again by who manages connectors
- * reopens its form, which says the organizations it reaches now. `onPersonal`: the connection is the person's own.
+ * Settings › Apps or over the page the app store was on: a new account the person may change ends as connecting does
+ * (`{ step: "done" }`: the app's routine and one notice with Ajustar); any other ending is a notice. GitHub signed in
+ * again by who manages apps reopens its form, which says the organizations it reaches now. `onPersonal`: the connection
+ * is the person's own. A connect the store started comes back marked (`?apps=back`): only the store's own return reads
+ * it (`store`), Settings › Apps under it never does.
  */
 export function useConnectorReturn({
   connected,
@@ -1418,14 +1492,17 @@ export function useConnectorReturn({
   review,
   onFlow,
   onPersonal,
+  store = false,
 }: {
   connected?: string;
   outcome?: string;
   review?: boolean;
   onFlow: (flow: FlowState) => void;
   onPersonal?: () => void;
+  store?: boolean;
 }) {
   const { t } = useTranslation();
+  const theStores = useRouterState({ select: (s) => (s.location.search as Record<string, unknown>).apps === "back" });
   const { org, me } = useOrg();
   const admin = can(org, "manage_connectors");
   const toast = useToast();
@@ -1457,11 +1534,15 @@ export function useConnectorReturn({
     else if (item && connected) toast.show(outcomeText(t, done, item));
     if (item?.def?.id === "github" && admin && done === "reconnected")
       onFlow({ step: 0, def: item.def, mode: "reconnect", item, dialog: true });
-    window.history.replaceState(null, "", window.location.pathname);
+    // Only the return's own marks leave the address: the page's own stay.
+    const url = new URL(window.location.href);
+    for (const mark of ["connected", "outcome", "review"]) url.searchParams.delete(mark);
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
   };
   const ready = Boolean(connections.data && servers.data && catalog.data) && !fetching;
+  const mine = store || !theStores;
   useEffect(() => {
-    if (returned.current || (!connected && !review) || !ready) return;
+    if (returned.current || (!connected && !review) || !ready || !mine) return;
     settle.current();
-  }, [connected, review, ready]);
+  }, [connected, review, ready, mine]);
 }

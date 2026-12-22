@@ -39,9 +39,25 @@ describe("loadConfig", () => {
     expect(config.ROUTER_MODEL).toBe("claude-haiku-5-5");
     expect(config.AGENT_MAX_HOPS).toBe(100);
     expect(config.S3_PATH_STYLE).toBe(false);
+    expect(config.CAPTCHA_BLOCKED_DOMAINS).toEqual([]);
     expect(config.MILLIONSEND_API_URL).toBe("https://api.millionsend.com");
     // Unset: the email senders use ping@ on the host of PUBLIC_URL.
     expect(config.EMAIL_FROM).toBeUndefined();
+  });
+
+  test("a public Drive host is a web origin and does not change the app's trusted origins", () => {
+    const config = loadConfig({ ...valid, DRIVE_PUBLIC_URL: "https://files.example.com/" });
+    expect(config.DRIVE_PUBLIC_URL).toBe("https://files.example.com");
+    expect(config.PUBLIC_URL).toBe("http://localhost:3000");
+    expect(config.EXTRA_TRUSTED_ORIGINS).toBeUndefined();
+    expect(loadConfig(valid).DRIVE_PUBLIC_URL).toBeUndefined();
+    for (const url of [
+      "https://example.com/app",
+      "https://name@example.com",
+      "https://example.com?x",
+      "ftp://example.com",
+    ])
+      expect(() => loadConfig({ ...valid, DRIVE_PUBLIC_URL: url })).toThrow(/DRIVE_PUBLIC_URL/);
   });
 
   test("OUTBOUND_ALLOW_HOSTS and OUTBOUND_ALLOW_CIDRS are lists of names and ranges", () => {
@@ -206,6 +222,24 @@ describe("loadConfig", () => {
     );
   });
 
+  test("calls' reply model: all four settings or none, its prices two numbers", () => {
+    const reply = {
+      VOICE_REPLY_URL: "https://api.example.com/v1",
+      VOICE_REPLY_API_KEY: "test-key-not-real",
+      VOICE_REPLY_MODEL: "small-model",
+      VOICE_REPLY_PRICES: "0.1, 0.4",
+    };
+    const on = loadConfig({ ...valid, ...reply });
+    expect(on.VOICE_REPLY_PRICES).toEqual({ input: 0.1, output: 0.4 });
+    expect(redactConfig(on).VOICE_REPLY_API_KEY).toBe("********");
+    expect(() => loadConfig({ ...valid, ...reply, VOICE_REPLY_PRICES: undefined })).toThrow(/go together/);
+    expect(() => loadConfig({ ...valid, ...reply, VOICE_REPLY_PRICES: "cheap" })).toThrow(/two prices/);
+    expect(on.VOICE_REPLY_STYLE).toBeUndefined();
+    expect(loadConfig({ ...valid, ...reply, VOICE_REPLY_STYLE: "anthropic" }).VOICE_REPLY_STYLE).toBe("anthropic");
+    expect(() => loadConfig({ ...valid, ...reply, VOICE_REPLY_STYLE: "other" })).toThrow();
+    expect(() => loadConfig({ ...valid, VOICE_REPLY_STYLE: "anthropic" })).toThrow(/VOICE_REPLY_STYLE needs/);
+  });
+
   test("the chat surface bridge: its token needs a name and an address, the rest need the token, never an operator token", () => {
     const token = "b".repeat(32);
     const surface = {
@@ -248,6 +282,43 @@ describe("loadConfig", () => {
       /SURFACE_BRIDGE_TOKEN: must be at least 32 characters/,
     );
     expect(() => loadConfig({ ...valid, ...surface, SURFACE_ONLY: "not-an-email" })).toThrow(/SURFACE_ONLY/);
+  });
+
+  test("more surfaces (SURFACES): JSON, each with its own name and token, and at most one replying on the chat", () => {
+    const surface = {
+      SURFACE_BRIDGE_TOKEN: "b".repeat(32),
+      SURFACE_NAME: "Example Chat",
+      SURFACE_OPEN_URL: "https://chat.example.com/open?text={text}",
+    };
+    const social = { token: "s".repeat(32), name: "Example Social", openUrl: "https://bridge.example.com/l?c={text}" };
+    const load = (list: unknown[], extra: Record<string, string> = surface) =>
+      loadConfig({ ...valid, ...extra, SURFACES: JSON.stringify(list) });
+    const on = load([{ ...social, reply: "app", only: ["A@Example.com"] }]);
+    expect(on.SURFACES).toEqual([{ ...social, reply: "app", only: ["a@example.com"] }]);
+    expect(redactConfig(on).SURFACES).toBe("********");
+    // Alone, a surface from SURFACES may reply on the chat.
+    expect(load([social], {}).SURFACES).toEqual([social]);
+    expect(() => load([social])).toThrow(/at most one surface replies on the chat/);
+    expect(() => load([{ ...social, reply: "app", name: "EXAMPLE CHAT" }])).toThrow(/its own id/);
+    // A stable id keeps the links whatever the name a person reads: a symbol, another name's capitals.
+    expect(load([{ ...social, reply: "app", id: "social", name: "\u{1D54F}" }]).SURFACES?.[0]?.id).toBe("social");
+    expect(load([{ ...social, reply: "app", id: "x", name: "EXAMPLE CHAT" }]).SURFACES?.[0]?.name).toBe("EXAMPLE CHAT");
+    expect(() => load([{ ...social, reply: "app", id: "example chat" }])).toThrow(/lower-case letters/);
+    // A name that isn't ASCII needs an id: otherwise its links would be keyed by the symbol.
+    expect(() => load([{ ...social, reply: "app", name: "\u{1D54F}" }])).toThrow(/set its "id"/);
+    expect(() => load([{ ...social, reply: "app", name: "Exämple" }])).toThrow(/set its "id"/);
+    expect(load([{ ...social, reply: "app", name: "Example Board" }]).SURFACES?.[0]?.name).toBe("Example Board");
+    expect(() => load([{ ...social, reply: "app", id: "example-chat" }])).not.toThrow();
+    expect(() =>
+      load([
+        { ...social, reply: "app", id: "social" },
+        { ...social, token: "t".repeat(32), reply: "app", id: "social", name: "Other" },
+      ]),
+    ).toThrow(/its own id/);
+    expect(() => load([{ ...social, reply: "app", token: surface.SURFACE_BRIDGE_TOKEN }])).toThrow(/every token/);
+    expect(() => load([{ ...social, reply: "app", token: "short" }])).toThrow(/at least 32 characters/);
+    expect(() => load([{ ...social, reply: "app", openUrl: "https://bridge.example.com/l" }])).toThrow(/{text}/);
+    expect(() => loadConfig({ ...valid, SURFACES: "not json" })).toThrow(/JSON array/);
   });
 
   test("the operator API's reveal token: optional, long, secret, only with the full token and equal to neither of the others", () => {

@@ -9,6 +9,7 @@ import { ACTIVE_RUN_STATUSES, BOUNDARY_IN_FLIGHT, releaseInbox, returnInFlight, 
 import { type RunRow, runColumns } from "./run-state";
 import { type AgentRun, addRunStep } from "./runs";
 import { sayNowApplies } from "./say-now";
+import { outsideContextNote } from "./surfaces/outside-posts";
 
 const { agentRuns, agentRunSteps, messages, users, agents } = schema;
 
@@ -133,6 +134,9 @@ async function linesAllowed(db: Executor, runId: string, ids: string[]): Promise
   return new Set(rows.map((r) => r.messageId).filter((id): id is string => id !== null && ids.includes(id)));
 }
 
+/** How a message sent while the run worked starts, as the agent reads it (`renderSteered`). */
+export const NEW_MESSAGE_LEAD = "[New message from ";
+
 /**
  * Messages people (or events) sent while the run worked, oldest first, as the
  * agent reads them: "[New message from Ada, while you were working]: …", or
@@ -194,16 +198,17 @@ export async function renderSteered(
     const works = m.meta.steeredWorkIds;
     const passedOn = Boolean(options.workId) && Array.isArray(works) && works.includes(options.workId);
     const line = passedOn
-      ? `[New message from ${name}, passed on to your background work, while you were working]: ${m.body}`
+      ? `${NEW_MESSAGE_LEAD}${name}, passed on to your background work, while you were working]: ${m.body}`
       : options.beforeStart
         ? `[${name}]: ${m.body}`
-        : `[New message from ${name}, while you were working]: ${m.body}`;
+        : `${NEW_MESSAGE_LEAD}${name}, while you were working]: ${m.body}`;
+    const posts = outsideContextNote(m.meta);
     return {
       id: m.id,
       // A background task that ended while it worked: the notice with its result, as news for a run already at work.
       text:
         taskNotice({ body: m.body, meta: m.meta }, true, false, true) ??
-        `${line}${attachedLine(m)}${passedOn ? `\n${PASSED_ON_NOTE}` : m.id === askAfter ? `\n${SAY_HOW_YOU_TAKE_IT}` : ""}`,
+        `${line}${attachedLine(m)}${posts ? `\n${posts}` : ""}${passedOn ? `\n${PASSED_ON_NOTE}` : m.id === askAfter ? `\n${SAY_HOW_YOU_TAKE_IT}` : ""}`,
     };
   });
 }

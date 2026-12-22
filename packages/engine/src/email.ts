@@ -34,6 +34,7 @@ import {
   EMAIL_PICTURES,
   type EmailArt,
   type EmailDoc,
+  type EmailHelp,
   type EmailLocale,
   type Inline,
   type Look,
@@ -48,6 +49,7 @@ import type { FirstAgentOption } from "./first-agents";
 import { dayAndTime } from "./format";
 import { adminIds } from "./gateway";
 import { publicHostAddress, type ResolveHost, resolveHostDns } from "./net-guard";
+import type { MemberRole } from "./organizations";
 import { enqueue, type OutboxJob, PermanentJobError } from "./outbox";
 import { billingHold } from "./standing";
 import { isAgentesCloud } from "./telemetry";
@@ -55,7 +57,7 @@ import { withoutTrailingSlashes } from "./url-text";
 import { budgetPercent } from "./usage";
 import { isPersonalWorkspace } from "./workspace-mode";
 
-export { EMAIL_DARK_HEAD, EMAIL_PICTURES, type EmailArt, type EmailLocale } from "./email/layout";
+export { EMAIL_DARK_HEAD, EMAIL_PICTURES, type EmailArt, type EmailHelp, type EmailLocale } from "./email/layout";
 
 const {
   users,
@@ -113,7 +115,7 @@ export type EmailTemplate =
       /** The workspace's agents, pictured over the headline (`emailCrew`); none: the onboarding's own. */
       crew?: Look[];
       url: string;
-      role: string;
+      role: MemberRole;
       /** The inviter's words (ADR 0090), made inert in the body. */
       note?: string | null;
       /** The cargos it gives (ADR 0184), by name: "as Support". None: "as a member". */
@@ -171,7 +173,7 @@ export type EmailTemplate =
       orgName: string;
       /** Empty: "Someone" in the email's language. */
       approverName?: string;
-      role?: string;
+      role?: MemberRole;
       url?: string;
       reason?: string | null;
       /** In or invited: the workspace's agents, pictured over the headline (`emailCrew`); none: the onboarding's own. */
@@ -305,6 +307,21 @@ export type EmailTemplate =
       url: string;
       personal?: true;
     }
+  /**
+   * A computer's workspace disk passed a line (ADR 0115): `level` 85% or almost full, what is in use of its size in GB,
+   * and at the last line on the Cloud the disk another plan comes with (`biggerGb`). `url`: where the disk shows.
+   */
+  | {
+      kind: "disk_full";
+      locale?: EmailLocale;
+      level: "warning" | "last";
+      computerName: string;
+      orgName: string;
+      usedGb: number;
+      sizeGb: number;
+      biggerGb?: number;
+      url: string;
+    }
   | {
       kind: "approval_digest";
       locale?: EmailLocale;
@@ -418,12 +435,10 @@ export type EmailTemplate =
       kind: "computer_ready";
       locale?: EmailLocale;
       orgName: string;
-      /** Its size, when the provisioner said it. */
-      specs: { cpus: number; memoryGb: number; diskGb: number } | null;
       /** No agent has an AI to think with yet: connecting one is a step. */
       needsAi: boolean;
       hasAgents: boolean;
-      /** The agents around the computer in its picture (`emailCrew`); none: the onboarding's own. */
+      /** The agents around the computer in its picture (`emailCrew`); none: the onboarding's own; no agent at all: the computer alone. */
       crew?: Look[];
       /** The workspace in the app; the button adds its step's path. */
       url: string;
@@ -634,15 +649,26 @@ function withoutQuery(url: string): string {
  * One email's content: our words in the subject, preheader, headline and buttons; what people typed or
  * agents wrote only in the body, made inert. `sender`: the self-hosted server's host, or null on agentes.chat.
  */
-function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
+function docOf(t: EmailTemplate, sender: string | null, help?: EmailHelp): EmailDoc {
   const lang = emailLocale(t.locale);
   const w = wordsFor(lang);
+  // Not where the body already says whom to write to (`support`), nor on an invite to an event, which may go outside.
+  const reach =
+    !help || "support" in t || t.kind === "calendar_invite"
+      ? null
+      : help.chat
+        ? help.replies
+          ? w.help.replyOrApp
+          : w.help.app
+        : help.email
+          ? w.help.write(help.email)
+          : null;
   const doc = (
     subject: string,
     preheader: string,
     headline: string,
     blocks: Block[],
-    why: string,
+    why: Text,
     scene?: Scene,
   ): EmailDoc => ({
     lang,
@@ -652,7 +678,7 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
     scene,
     blocks,
     // The logo says who sent it; a self-hosted server also names itself.
-    footer: sender ? [why, w.sentBy(sender)] : [why],
+    footer: [why, ...(reach ? [reach] : []), ...(sender ? [w.sentBy(sender)] : [])],
   });
   const fallback = (url: string): Block => ({ fallback: w.fallback, url });
   switch (t.kind) {
@@ -663,7 +689,7 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
         c.preheader,
         c.headline,
         [{ p: c.body }, { button: c.button, url: t.url }, { small: c.small }, fallback(t.url)],
-        c.why,
+        c.why(sender),
       );
     }
     case "password_reset": {
@@ -673,7 +699,7 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
         c.preheader,
         c.headline,
         [{ p: c.body }, { button: c.button, url: t.url }, { small: c.small }, fallback(t.url)],
-        c.why,
+        c.why(sender),
       );
     }
     case "invitation": {
@@ -700,9 +726,7 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
         }, []);
       // An owner's invitation reads "as an owner", whatever cargos come with it: an owner may everything.
       const role =
-        t.roles?.length && t.role !== "owner"
-          ? names.format(cut(t.roles.map((r) => inertText(r))))
-          : (w.role[t.role] ?? inertText(t.role));
+        t.roles?.length && t.role !== "owner" ? names.format(cut(t.roles.map((r) => inertText(r)))) : w.role[t.role];
       const rooms = t.channels?.length
         ? listOf(
             t.channels.map((name) => `#${inertText(name)}`),
@@ -834,6 +858,27 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
         c.why(org),
       );
     }
+    case "disk_full": {
+      const c = w.diskFull;
+      const gb = (v: number) =>
+        new Intl.NumberFormat(localeInfo(lang).intl, {
+          style: "unit",
+          unit: "gigabyte",
+          maximumFractionDigits: v < 10 ? 1 : 0,
+        }).format(v);
+      return doc(
+        c.subject[t.level],
+        c.preheader,
+        c.subject[t.level],
+        [
+          { p: c.used(gb(t.usedGb), gb(t.sizeGb), inertText(t.computerName), inertText(t.orgName)) },
+          { p: c.fills },
+          ...(t.level === "last" && t.biggerGb ? [{ p: c.bigger(gb(t.biggerGb)) }] : []),
+          { button: c.button, url: t.url },
+        ],
+        c.why(inertText(t.orgName)),
+      );
+    }
     case "approval_digest": {
       const c = inMode(w.digest, t.personal);
       const org = inertText(t.orgName);
@@ -872,30 +917,19 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
       const url = { ai: `${t.keptUrl ?? home}?connect=ai`, task: t.keptUrl ?? home, create: `${home}/agents/new` }[
         first
       ];
-      const num = (v: number) => v.toLocaleString(lang, { maximumFractionDigits: 1 });
       return doc(
         c.subject,
         c.preheader[first],
         c.headline,
         [
           { p: c.body(org) },
-          ...(t.specs
-            ? [
-                {
-                  facts: [
-                    [c.facts.cpus, num(t.specs.cpus)],
-                    [c.facts.memory, `${num(t.specs.memoryGb)} GB`],
-                    [c.facts.disk, `${num(t.specs.diskGb)} GB`],
-                  ] as [string, string][],
-                },
-              ]
-            : []),
           // One step is the button's own: it needs no list.
           ...(order.length > 1 ? [{ h2: c.next }, { steps: order.map((s) => c.steps[s]) }] : []),
           { button: c.button[first], url },
         ],
         c.why(org),
-        { crew: crewOr(t.crew), computer: c.computer },
+        // With no agent yet, the computer stands alone: stand-ins would show agents the email then asks to create.
+        { crew: t.hasAgents ? crewOr(t.crew) : [], computer: c.computer },
       );
     }
     case "join_request": {
@@ -929,7 +963,7 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
           c.subject,
           c.preheader,
           c.headline,
-          [{ p: c.body(who, org, w.role[t.role ?? "member"] ?? "") }, { button: c.button, url }],
+          [{ p: c.body(who, org, w.role[t.role ?? "member"]) }, { button: c.button, url }],
           a.why(org),
           { crew: crewOr(t.crew) },
         );
@@ -1114,7 +1148,7 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
         w.joinCode.subject(t.code),
         c.preheader,
         w.joinCode.headline,
-        [{ p: c.body(t.surface, inertSender(t.display)) }, { code: t.code }, { note: c.onlyYou }, { small: c.small }],
+        [{ p: c.body(t.surface, inertSender(t.display)) }, { code: t.code }, { small: c.small }],
         c.why(t.surface),
       );
     }
@@ -1300,17 +1334,14 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
           .map((item) => inertText(item, TODAY_SHOWN))
           .filter(Boolean)
           .slice(0, 3);
+        const list = today.length > 0 ? [{ steps: today.map((item): [string, string] => [item, ""]) }] : [];
         if (p.later) {
           const l = inMode(c.picked.later, t.personal);
           return doc(
             l.subject(today.length),
             l.preheader,
             l.headline(today.length),
-            [
-              { p: l.body(agent, feminine, today.length, org) },
-              ...(today.length > 0 ? [{ steps: today.map((item): [string, string] => [item, ""]) }] : []),
-              { button: l.button, url: t.url },
-            ],
+            [{ p: l.body(agent, feminine, today.length, org) }, ...list, { button: l.button, url: t.url }],
             c.why(org),
             scene,
           );
@@ -1321,7 +1352,7 @@ function docOf(t: EmailTemplate, sender: string | null): EmailDoc {
           f.subject,
           f.preheader,
           f.headline,
-          [{ p: f.body(p.ai ?? null, agent, feminine, role, today.length) }, { button: f.button, url: t.url }],
+          [{ p: f.body(p.ai ?? null, agent, feminine, role, today.length) }, ...list, { button: f.button, url: t.url }],
           c.why(org),
           scene,
         );
@@ -1413,7 +1444,7 @@ export function renderEmail(
   art: EmailArt = emailArtAt(t.url && URL.canParse(t.url) ? new URL(t.url).origin : ""),
 ) {
   const sender = URL.canParse(art.home) && !isAgentesCloud(art.home) ? new URL(art.home).host : null;
-  const doc = docOf(t, sender);
+  const doc = docOf(t, sender, art.help);
   return { subject: doc.subject, preheader: doc.preheader, ...renderDoc(doc, art) };
 }
 
@@ -1763,6 +1794,61 @@ export async function queueBudgetEmail(
 }
 
 /**
+ * The workspace's own Cloud computer's disk passed a line (`notifyComputerDiskFull`): the same people hear it by email,
+ * in their languages, once a line a day. Its size and what is in use come from its last report; the Cloud's bigger
+ * disk at the last line. A paired computer is its owner's to clear and no plan grows it: the inbox and push only.
+ */
+export async function queueDiskFullEmail(
+  db: Database,
+  publicUrl: string,
+  e: {
+    machine: { id: string; orgId: string; name: string; kind: string };
+    userIds: string[];
+    level: "warning" | "last";
+    diskUse: number;
+    diskFreeGb?: number;
+    diskGb?: number;
+  },
+) {
+  const size = e.diskGb ?? (e.diskFreeGb !== undefined && e.diskUse < 1 ? e.diskFreeGb / (1 - e.diskUse) : null);
+  if (e.machine.kind !== "managed" || e.userIds.length === 0 || !size) return;
+  const tenth = (gb: number) => Math.round(gb * 10) / 10;
+  const sizeGb = tenth(size);
+  const [org] = await db
+    .select({ name: organizations.name, bigger: organizations.limitBiggerDisk })
+    .from(organizations)
+    .where(eq(organizations.id, e.machine.orgId));
+  const recipients = await db
+    .select({ email: users.email, locale: users.locale })
+    .from(users)
+    .where(inArray(users.id, e.userIds));
+  if (!org || recipients.length === 0) return;
+  const day = new Date().toISOString().slice(0, 10);
+  const groups = emailsByLocale(
+    recipients.map((r) => ({ email: r.email, locale: emailLocale(r.locale) })),
+    `disk:${e.machine.id}:${e.level}:${day}`,
+  );
+  for (const group of groups) {
+    await queueEmail(db, {
+      orgId: e.machine.orgId,
+      key: group.key,
+      to: group.to,
+      template: {
+        kind: "disk_full",
+        locale: group.locale,
+        level: e.level,
+        computerName: e.machine.name,
+        orgName: org.name,
+        usedGb: tenth(e.diskFreeGb === undefined ? size * e.diskUse : Math.max(0, size - e.diskFreeGb)),
+        sizeGb,
+        ...(org.bigger ? { biggerGb: org.bigger.gb } : {}),
+        url: `${publicUrl.replace(/\/$/, "")}/org/${e.machine.orgId}/settings/storage`,
+      },
+    });
+  }
+}
+
+/**
  * Job `agent.plan_opened` (`planOpened`): the plan-owner email, in their language, through `email.send`. Nothing
  * when the agent, its owner or the person who changed it is gone, or its owner's plan no longer thinks for it.
  */
@@ -2032,7 +2118,7 @@ export async function queueInvitationEmail(
     orgId: string;
     invitationId: string;
     email: string;
-    role: string;
+    role: MemberRole;
     url: string;
     inviterId: string;
     secret?: string;

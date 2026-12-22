@@ -71,6 +71,12 @@ export const outbox = pgTable(
     // has to land among them. Built concurrently, as any index of this table has to be: every job the server queues
     // is a row, and a plain build keeps them all waiting until it ends.
     index("outbox_created_idx").on(t.createdAt, t.id).concurrently(),
+    // The same order over open jobs alone: the operator's stuck jobs, which are old, so a walk of the index above from
+    // the newest job reads every finished one first. The stuck filter's states must be literals to match.
+    index("outbox_open_created_idx")
+      .on(t.createdAt, t.id)
+      .where(sql`${t.status} in ('pending', 'processing')`)
+      .concurrently(),
     // A run's jobs, by how their name starts (only those rows are indexed). `text_pattern_ops` compares bytes, so a
     // prefix is a range of this index whatever the database's collation; of the unique index on the name it is one
     // only in the C collation.
@@ -287,6 +293,10 @@ export const agentRuns = pgTable(
     index("agent_runs_inbox_idx")
       .on(t.status)
       .where(sql`cardinality(${t.pendingMessageIds}) + cardinality(${t.afterMessageIds}) > 0`),
+    // Active runs per conversation (`activeRunsIn`), read on every conversation open.
+    index("agent_runs_org_channel_active_idx")
+      .on(t.orgId, t.channelId)
+      .where(sql`${t.status} in ('queued', 'running', 'waiting_approval', 'waiting_input')`),
   ],
 );
 
@@ -314,6 +324,8 @@ export const agentWorks = pgTable(
     ownThread: boolean().notNull(),
     title: text().notNull(),
     plan: jsonb().$type<WorkPlanItem[]>().notNull().default([]),
+    /** The agent's own note for itself (`post_update`'s `progress_note`): done, next, key facts. Never shown to people. */
+    progressNote: text(),
     issueId: uuid().references(() => issues.id, { onDelete: "set null" }),
     /** `queued` | `live` | `done` | `failed` | `canceled`. */
     status: text().notNull(),
@@ -643,6 +655,8 @@ export const routingDecisions = pgTable(
     reason: text(),
     /** The router's steps that failed before one decided (`jev: TypeSafe answered 529`), or `no_ai`. */
     error: text(),
+    /** Agents code left out of `candidates` before any step read the message, and why (`out_of_office`). */
+    dropped: jsonb().$type<{ agentId: string; why: "out_of_office" }[]>(),
     usageRecordId: uuid(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
@@ -744,6 +758,13 @@ export const approvals = pgTable(
      */
     approveAlways: jsonb().$type<{ tool: string; actions: string[]; routineId?: string }>(),
     /**
+     * Why the Tool Gateway offered no "Aprovar sempre" when it asked, for the card to say beside the faint choice (ADR
+     * 0273, addendum of 2026-12-16): `level` (the agent always asks), `mail` (a mailbox's tool), `outside` (a run a
+     * webhook or an integration app fed), `asked` (a tool whose job is asking), `once` (anything else). Null: offered,
+     * or a request from before the column.
+     */
+    approveAlwaysOff: text(),
+    /**
      * Approved ahead (ADR 0015 addendum, 2026-10-31): the routine whose run at `run_at` (that run's slot) this exact
      * action is for. Once approved, that run does it without asking until `run_at` plus a short grace. Both null for
      * an action that runs as soon as it is approved.
@@ -784,6 +805,11 @@ export const approvals = pgTable(
     index().on(t.orgId, t.status, t.createdAt),
     index().on(t.expiresAt).where(sql`${t.status} = 'pending'`),
     index().on(t.routineId, t.runAt).where(sql`${t.runAt} is not null`),
+    // Pending approvals per agent (`agentDetail`) and per thread (`listThreads`).
+    index("approvals_org_agent_status_idx").on(t.orgId, t.agentId, t.status),
+    index("approvals_org_thread_pending_idx")
+      .on(t.orgId, t.threadRootId)
+      .where(sql`${t.status} = 'pending' and ${t.threadRootId} is not null`),
   ],
 );
 

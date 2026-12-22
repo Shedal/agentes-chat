@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import "../app-state";
+import { profileFormats } from "../../src/features/agents/logic";
 import { pushedByDefault } from "../main-stack";
 import { translator } from "./fixtures";
+
+const { teamWeekControls } = await import("../../src/features/right-hand/logic");
 
 /** The agents, AI, members and team screens: components the tests can't render, read as text. */
 const src = (path: string) => readFileSync(new URL(`../../src/features/${path}`, import.meta.url), "utf8");
@@ -78,10 +82,13 @@ describe("an agent's profile", () => {
   });
 
   test("its money and month formatters are built once per language, not per render", () => {
-    const screen = src("agents/AgentProfileScreen.tsx");
-    expect(screen.match(/new Intl\.\w+\(/g)).toHaveLength(2);
-    expect(screen).toMatch(/useMemo\(\s*\(\) => new Intl\.NumberFormat/);
-    expect(screen).toMatch(/useMemo\(\s*\(\) => new Intl\.DateTimeFormat/);
+    const pt = profileFormats("pt-BR");
+    const en = profileFormats("en");
+    expect(profileFormats("pt-BR").money).toBe(pt.money);
+    expect(profileFormats("pt-BR").month).toBe(pt.month);
+    expect(pt.money).not.toBe(en.money);
+    expect(pt.month.format(Date.UTC(2026, 9, 1))).toBe("outubro");
+    expect(en.month.format(Date.UTC(2026, 9, 1))).toBe("October");
   });
 
   test("work nobody asked for: a number from its list in the picker, and forgetting the answers asks first", async () => {
@@ -207,13 +214,18 @@ describe("Connect an AI and the right hand's cards", () => {
     expect(steps).not.toContain("PAGE_IN");
   });
 
-  test("the team card's chips and the weekly card's link take a finger's 44 points", () => {
+  test("the team card's chips take a finger's 44 points", () => {
     const card = src("right-hand/TeamCard.tsx");
     expect(card).toContain('chipHit: { minHeight: 44, marginVertical: -4, justifyContent: "center" },');
     expect(card).toContain("style={styles.chipHit}");
-    expect(src("right-hand/TeamWeekCard.tsx")).toContain(
-      'when: { alignSelf: "flex-start", minHeight: 44, marginVertical: -8, justifyContent: "center" },',
-    );
+  });
+
+  test("the summary schedule keeps its own touch target when it wraps below Not now", () => {
+    for (const os of ["ios", "android"] as const) {
+      const { controls, whenContent } = teamWeekControls(os);
+      expect(controls.flexWrap).toBe("wrap");
+      expect(whenContent.minHeight).toBe(os === "ios" ? 44 : 48);
+    }
   });
 });
 
@@ -253,7 +265,6 @@ describe("the agents' pages on the phone's standards", () => {
     const team = src("team/TeamScreen.tsx");
     expect(team).toContain("<SkeletonList rows={4} />");
     expect(team).toContain('<LoadFailed onRetry={() => void team.refetch()} size="page" />');
-    expect(src("agents/ProposalsScreen.tsx")).toContain("{proposals.isPending ? <SkeletonList rows={3} /> : null}");
     expect(src("team/SectorScreen.tsx")).not.toContain("ActivityIndicator");
     const create = src("agents/NewAgentScreen.tsx");
     expect(create).toContain("{proposal.isPending ? (");
@@ -310,6 +321,10 @@ describe("the agents' pages on the phone's standards", () => {
     // The setor's "…" in Agentes is the app's action list, as every "…".
     expect(sector).toContain("chooseAction(");
     expect(sector).not.toContain("<ActionList");
+    // Juntar com outro, as on the web: the target on the pick screen, the system's alert, then the server's merge.
+    expect(sector).toContain('label={t("agentGroups.merge")}');
+    expect(sector).toContain('router.push("/option-pick")');
+    expect(sector).toContain('{ type: "merge", groupId: group.id, into }');
     // Criar agente's "Quem pensa" is the one AI choice, whose fields open in place.
     expect(src("agents/NewAgentScreen.tsx")).toContain("<AiChoiceFields");
   });

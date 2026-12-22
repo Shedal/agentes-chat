@@ -64,6 +64,12 @@ export const APP_PAGES = {
     may: null,
     label: "settings.section.notifications",
   },
+  linked_accounts: {
+    web: "/settings/links",
+    phone: "/me/linked-accounts",
+    may: null,
+    label: "settings.section.links",
+  },
   right_hand: {
     web: "/settings/right_hand",
     phone: "/settings/right-hand",
@@ -78,8 +84,14 @@ export const APP_PAGES = {
     label: "settings.section.import",
   },
   approvals: { web: "/approvals", phone: "/activity", may: null, label: "shell.approvals" },
-  proposals: { web: "/proposals", phone: "/proposals", may: null, label: "shell.proposals" },
+  proposals: {
+    web: "/notifications?filter=proposals",
+    phone: "/activity?filter=proposals",
+    may: null,
+    label: "proposals.title",
+  },
   routines: { web: "/routines", phone: "/routines", may: null, label: "shell.routines" },
+  sectors: { web: "/team?view=sectors", phone: "/team", may: null, label: "team.view.sectors" },
   drive: { web: "/drive", phone: "/drive", may: null, label: "shell.drive" },
   wiki: { web: "/wiki", phone: "/wiki", may: null, label: "shell.wiki" },
   issues: { web: "/issues", phone: "/issues", may: null, label: "shell.issues" },

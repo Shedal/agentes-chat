@@ -12,7 +12,7 @@ import {
   OPENCODE_PROTOCOL,
   type PlanUsage,
 } from "@agenteschat/adapters";
-import { and, desc, type Executor, eq, isNotNull, ne, schema, sql } from "@agenteschat/db";
+import { and, desc, type Executor, eq, inArray, isNotNull, ne, schema, sql } from "@agenteschat/db";
 import { AUTO_MODEL, isAutoModel } from "@agenteschat/providers";
 import {
   autoPlanModel,
@@ -25,7 +25,7 @@ import {
   planOf,
   speedFits,
 } from "@agenteschat/providers/plans";
-import { extraUsageLeft, planFull, planState } from "@agenteschat/ui/plan-state";
+import { extraUsageLeft, planFull, planState, planWindows, windowStale } from "@agenteschat/ui/plan-state";
 import type { Agent } from "../agents";
 import { agentsReach, type CutOff } from "../agents-reach";
 import { accountDisplayName, accountNameColumns } from "../ai-accounts/name";
@@ -45,6 +45,7 @@ import {
   rightHandStandIn,
   thinkingAgent,
 } from "../right-hand";
+import { inConversationRun } from "../run-scope";
 import { runState } from "../run-state";
 import { runnerUpdateWay } from "../runner-update";
 import type { AgentRun } from "../runs";
@@ -159,6 +160,18 @@ export function clearPlanLimits() {
 }
 
 /**
+ * What of a stored reading may hold a run back before a turn asks the plan. A window read too long ago (`windowStale`)
+ * may have reset early: it never does. Nor does a month while the plan's 5 hours and week were read with room and
+ * nothing was refused: the plan may well take the turn, and a refusal holds then (`notePlanLimit`, `limited`).
+ */
+export function gatingUsage(usage: PlanUsage, now = Date.now()): PlanUsage {
+  const short = planWindows(usage, now).filter((w) => w.kind === "five_hour" || w.kind === "seven_day");
+  const room = usage.limited !== true && short.length > 0 && short.every((w) => !w.stale && w.used < 100);
+  const windows = usage.windows.filter((w) => !windowStale(usage, w, now) && !(room && w.kind === "monthly"));
+  return windows.length === usage.windows.length ? usage : { ...usage, windows };
+}
+
+/**
  * When the binding window of a stored reading resets (ms): the latest reset of its full windows, else (a refusal
  * known only from its words, no window full) the first window reset after the reading, while it is still ahead.
  * Later windows didn't refuse anything: once that first reset passed, a turn asks the plan again. Null: none known.
@@ -168,10 +181,11 @@ export function clearPlanLimits() {
  */
 export function bindingReset(usage: PlanUsage | null | undefined, now = Date.now()): number | null {
   if (!usage) return null;
-  const { until } = planState(usage, now, false);
+  const read = gatingUsage(usage, now);
+  const { until } = planState(read, now, false);
   if (until) return Date.parse(until);
-  const at = Date.parse(usage.at);
-  const resets = usage.windows.flatMap((w) => (w.resetsAt ? [Date.parse(w.resetsAt)] : []));
+  const at = Date.parse(read.at);
+  const resets = read.windows.flatMap((w) => (w.resetsAt ? [Date.parse(w.resetsAt)] : []));
   if (resets.some((r) => r <= at)) return null;
   const first = Math.min(...resets.filter((r) => r > at));
   return first > now && Number.isFinite(first) ? first : null;
@@ -197,14 +211,15 @@ export function planRefusedHere(machineId: string, kind: BrainKind, accountId?: 
 }
 
 /**
- * Whether a stored reading says the plan's own windows are at their limit now (`planState`), and until when (null: unknown).
+ * Whether a stored reading says the plan's own windows are at their limit now (`planState` of `gatingUsage`), and until
+ * when (null: unknown).
  * A limit with no known reset holds for `UNKNOWN_LIMIT_MS` after its reading, and never past a window's reset.
  */
 export function storedPlanLimit(
   usage: PlanUsage | null | undefined,
   now = Date.now(),
 ): { until: number | null } | null {
-  if (!usage || planState(usage, now, false).state !== "limited") return null;
+  if (!usage || planState(gatingUsage(usage, now), now, false).state !== "limited") return null;
   const until = bindingReset(usage, now);
   if (until !== null) return { until };
   const at = Date.parse(usage.at);
@@ -729,24 +744,35 @@ export async function brainAccountFor(
 }
 
 /**
- * Whether the plan may think for this agent (ADR 0059 §3): an account that serves its owner (`accountServesSql`). The
- * computer's own sign-in thinks only for agents of the person who connected it.
+ * Whether the plan may think for this agent (ADR 0059 §3): an account that serves its owner (`accountServesSql`). With
+ * no one person as its owner, an account that serves someone holding its owner role, or one everyone uses. The
+ * computer's own sign-in thinks only for agents of the person who connected it (or who holds the agent's owner role).
  */
 export async function planIsOwners(
   db: Executor,
-  agent: Pick<Agent, "orgId" | "ownerUserId"> & Partial<Pick<Agent, "brainAccountId" | "brainAccountLentBy">>,
+  agent: Pick<Agent, "orgId" | "ownerUserId"> &
+    Partial<Pick<Agent, "ownerRoleId" | "brainAccountId" | "brainAccountLentBy">>,
   machineId: string,
   account: Pick<BrainAccount, "id"> | undefined,
 ): Promise<boolean> {
-  const owner = agent.ownerUserId;
-  if (!owner) return false;
-  if (account) return accountServes(db, agent.orgId, account.id, owner);
+  const people = agent.ownerUserId
+    ? [agent.ownerUserId]
+    : await (await import("../audience")).agentOwnerIds(db, agent.orgId, {
+        ownerUserId: null,
+        ownerRoleId: agent.ownerRoleId ?? null,
+      });
+  if (account) {
+    for (const person of agent.ownerUserId ? people : [...people, null])
+      if (await accountServes(db, agent.orgId, account.id, person)) return true;
+    return false;
+  }
+  if (people.length === 0) return false;
   const { machines, organizationMembers: members } = schema;
   const rows = await db
     .select({ id: machines.id })
     .from(machines)
     .innerJoin(members, and(eq(members.orgId, machines.orgId), eq(members.userId, machines.pairedByUserId)))
-    .where(and(eq(machines.orgId, agent.orgId), eq(machines.id, machineId), eq(machines.pairedByUserId, owner)));
+    .where(and(eq(machines.orgId, agent.orgId), eq(machines.id, machineId), inArray(machines.pairedByUserId, people)));
   return rows.length > 0;
 }
 
@@ -795,6 +821,8 @@ async function sessionUsed(db: Executor, run: AgentRun, kind: BrainKind, session
         eq(usageRecords.orgId, run.orgId),
         eq(usageRecords.agentId, run.agentId),
         eq(usageRecords.provider, kind),
+        // Its workspace too: the index of sessions starts with it, and without it every usage row of the agent is read.
+        eq(agentRuns.orgId, run.orgId),
         eq(agentRuns.brainSessionId, sessionId),
       ),
     )
@@ -835,6 +863,7 @@ async function sessionFor(
   let notPickedUp: string[] | undefined;
   if (!options.fresh && !run.background) {
     const { agentRuns, agentRunSteps, usageRecords, messages } = schema;
+    const threadId = conversation === run.channelId ? null : conversation;
     const [last] = await db
       .select({
         id: agentRuns.id,
@@ -870,10 +899,15 @@ async function sessionFor(
           eq(agentRuns.orgId, run.orgId),
           eq(agentRuns.agentId, run.agentId),
           eq(agentRuns.channelId, run.channelId),
-          // A flat conversation (a DM) is the channel itself; a thread is its root.
-          ...(conversation === run.channelId ? [] : [eq(agentRuns.threadRootId, conversation)]),
+          inConversationRun(sql`${agentRuns}`, threadId),
           isNotNull(agentRuns.brainSessionId),
           ne(agentRuns.id, run.id),
+          // Only a session used within the hour is picked up (`recent` below), so nothing older than the oldest run of
+          // this conversation that ended within it can matter: a long conversation's thousands of runs aren't checked.
+          sql`"agent_runs"."created_at" >= (select min(r0.created_at) from ${agentRuns} r0
+            where r0.org_id = ${run.orgId}::uuid and r0.agent_id = ${run.agentId}::uuid
+              and r0.channel_id = ${run.channelId}::uuid
+              and r0.finished_at > ${new Date(now.getTime() - SESSION_IDLE_MS).toISOString()}::timestamptz)`,
           // Never a session a run still going on uses (a paused long job picks up there, ADR 0118), nor background
           // work's (ADR 0121: its process may be mid-turn): whichever row carries it, an earlier finished one included.
           sql`not exists (select 1 from ${agentRuns} r3
@@ -889,12 +923,13 @@ async function sessionFor(
           sql`not exists (select 1 from ${usageRecords} u5 where u5.org_id = "agent_runs"."org_id"
             and u5.run_id = "agent_runs"."id" and u5.provider = ${kind} and u5.brain_account_id is not null
             and u5.brain_account_id is distinct from ${accountId}::uuid)`,
-          // Never a session background work thought in (a routine's: it was told to answer NO_REPLY, and a
-          // conversation that picked it up answered that). Any run that shared it counts, older rows too.
+          // A session may already contain another conversation (e.g. a turn moved to a hand-off thread) or a
+          // routine told to answer NO_REPLY. Check every run that shared it, even when the latest one fits.
           sql`not exists (select 1 from ${agentRuns} r2
             where r2.org_id = "agent_runs"."org_id" and r2.agent_id = "agent_runs"."agent_id"
               and r2.brain_session_id = "agent_runs"."brain_session_id"
-              and (r2.background or exists (select 1 from ${messages} m
+              and (r2.channel_id <> "agent_runs"."channel_id" or not ${inConversationRun(sql`r2`, threadId)}
+                or r2.background or exists (select 1 from ${messages} m
                 where m.org_id = r2.org_id and m.id = r2.trigger_message_id and m.meta->'routine' is not null)))`,
         ),
       )

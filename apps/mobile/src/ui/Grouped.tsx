@@ -16,6 +16,8 @@ import {
   Platform,
   Pressable,
   StyleSheet,
+  TextInput,
+  type TextInputProps,
   type TextLayoutEvent,
   View,
 } from "react-native";
@@ -26,6 +28,7 @@ import { haptics } from "./haptics";
 import { Icon, type IconName } from "./Icon";
 import { IconTile, ROW_TILE } from "./IconTile";
 import { InfoHint, useInfoHint } from "./InfoHint";
+import { InlineIcon } from "./InlineIcon";
 import { alignToLabel } from "./list-row";
 import { MarkIcon } from "./MarkIcon";
 import { MEDIA_ROW } from "./media-row";
@@ -37,7 +40,7 @@ import { RowPressable } from "./RowPressable";
 import { GROUPED_ROW, TOUCH } from "./rhythm";
 import { rippleOf } from "./ripple";
 import { rowChoice } from "./row-choice";
-import { os, Text, textLineOf } from "./Text";
+import { os, Text, textLineOf, useFieldText } from "./Text";
 import { ToggleSwitch } from "./Toggle";
 import { useFontScale, useRowType } from "./text-scale";
 import { motion, useTheme } from "./theme";
@@ -357,13 +360,15 @@ interface GroupedHeaderProps {
   aside?: ReactNode;
   /** An ⓘ after the header's words with what the whole group is for; its text shows under the header. */
   hint?: { name: string; text: string };
+  /** One line at any width: words that don't fit give way in their middle (a server's long address, its end kept). */
+  oneLine?: boolean;
 }
 
 /**
  * The small header of a group, semibold in its own case, with `aside` at the end of its line: a small text action. On
  * Android Material's title small (14/20 medium) in the secondary ink, 24 over the group.
  */
-export function GroupedHeader({ children, aside, hint }: GroupedHeaderProps) {
+export function GroupedHeader({ children, aside, hint, oneLine = false }: GroupedHeaderProps) {
   const bleed = useSheetBleed();
   const small = useSmallText();
   const plain = useContext(PlainSheet);
@@ -379,6 +384,8 @@ export function GroupedHeader({ children, aside, hint }: GroupedHeaderProps) {
         variant={small.variant}
         tone={small.tone}
         accessibilityRole="header"
+        numberOfLines={oneLine ? 1 : undefined}
+        ellipsizeMode={oneLine ? "middle" : undefined}
         style={[styles.header, ANDROID ? m3.header : null, plain ? styles.plainHeader : null, styles.shrink]}
       >
         {headerCase(children)}
@@ -471,6 +478,8 @@ interface RowProps {
   labelLines?: number;
   /** A small line under the label: one sentence about the row, when it has no ⓘ. */
   sub?: string;
+  /** Our icon before the small line's words (an agent's status, ADR 0084): in their line, in their colour. */
+  subIcon?: IconName | null | undefined;
   /** Lines the small line may take (default 1). 0: as many as it needs. */
   subLines?: number;
   /** `amber`: the small line says what waits or ends soon (a link that is full, or with less than a day left). */
@@ -618,6 +627,7 @@ function Row({
   labelParts,
   labelLines: requestedLabelLines,
   sub,
+  subIcon,
   subLines: requestedSubLines,
   subTone = "faint",
   below,
@@ -940,6 +950,13 @@ function Row({
           {...(subLines !== 1 ? { onTextLayout: linesOf("sub") } : {})}
           style={!disabled && subTone === "amber" ? { color: c.amberInk } : null}
         >
+          {subIcon ? (
+            <InlineIcon
+              name={subIcon}
+              variant={small.variant}
+              color={!disabled && subTone === "amber" ? c.amberInk : c[underTone]}
+            />
+          ) : null}
           {sub}
         </Text>
       ) : null}
@@ -1523,3 +1540,24 @@ const m3 = StyleSheet.create({
   // A field's label over its value: Material's label medium (12/16 medium, 0.5 apart).
   fieldLabel: { fontWeight: weights.medium, letterSpacing: 0.5 },
 });
+
+/** A labeled editable value in a grouped form. Longer values have the full row below their label. */
+export function GroupedTextField({
+  label,
+  stacked,
+  style,
+  ...props
+}: TextInputProps & { label: string; stacked?: boolean }) {
+  const { colors } = useTheme();
+  const text = useFieldText("callout");
+  return (
+    <GroupedField label={label} stacked={stacked ?? !!props.multiline}>
+      <TextInput
+        accessibilityLabel={label}
+        placeholderTextColor={colors.faint}
+        {...props}
+        style={[text, { color: colors.ink }, style]}
+      />
+    </GroupedField>
+  );
+}

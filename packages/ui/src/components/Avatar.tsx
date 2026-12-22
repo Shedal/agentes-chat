@@ -1,4 +1,12 @@
-import { createContext, type HTMLAttributes, type ReactNode, useContext, useLayoutEffect, useRef } from "react";
+import {
+  createContext,
+  type HTMLAttributes,
+  type ReactNode,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Expression } from "../agent/engine.js";
 import { addLiveAgent, drawLive, type LiveAgent, wakeLiveAgents } from "../agent/live";
 import { cx } from "../cx";
@@ -73,6 +81,8 @@ export interface AvatarProps extends HTMLAttributes<HTMLSpanElement> {
   level?: { current: number };
   /** Agents in a call: where it looks, [x, y] in -1..1 toward a tile ([0, 0] at the viewer); null looks around. */
   gaze?: readonly [number, number] | null;
+  /** In a call, while its voice is heard: a ring in the face's own shape (the call bar, a voice channel's roster). */
+  speaking?: boolean;
 }
 
 /** Set by `AvatarStack` around its faces. */
@@ -182,6 +192,7 @@ export function Avatar({
   ground,
   level,
   gaze,
+  speaking,
   className,
   style,
   ...rest
@@ -197,6 +208,8 @@ export function Avatar({
   // A photo that is a drawn portrait (ADR 0166) is drawn here from its recipe, crisp at this size.
   const portrait = !agent && imageUrl && canDrawPortraits() ? recipeOfUrl(imageUrl) : null;
   const letters = initials ?? initialsOf(name);
+  // A photo that doesn't load (a picture hosted elsewhere that moved) shows the initials, never a broken image.
+  const [broken, setBroken] = useState<string | null>(null);
   return (
     <span
       className={cx(
@@ -211,6 +224,7 @@ export function Avatar({
       {...a11y}
       data-kind={kind}
       data-state={agent ? mood : undefined}
+      data-speaking={speaking ? "" : undefined}
       data-accessory={
         agent && appearance?.accessory && appearance.accessory !== "none" ? appearance.accessory : undefined
       }
@@ -233,8 +247,16 @@ export function Avatar({
         />
       ) : portrait ? (
         <PersonPortrait recipe={portrait} />
-      ) : imageUrl ? (
-        <img src={imageUrl} alt="" />
+      ) : imageUrl && broken !== imageUrl ? (
+        // No referrer: a photo hosted elsewhere (an outside surface's picture) learns nothing of the page showing it.
+        <img
+          src={imageUrl}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setBroken(imageUrl)}
+        />
       ) : (
         // One letter in a stack: a second one was cut by the face over the tile's end.
         <span className="ac-avatar__initials">{stacked ? firstLetter(letters) : letters}</span>

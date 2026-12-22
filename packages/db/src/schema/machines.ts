@@ -256,8 +256,11 @@ export interface MachineLoadRecord {
   diskParts?: { projects: number; apps: number; agents: number; caches: number; system: number };
   /** What the agents' temporary folders held in memory, GB (`MachineLoad.agentTmpRamGb`). */
   agentTmpRamGb?: number;
-  /** The server's own mark: its admins heard of this disk passing the line, and won't again until it drops under 80%. */
-  diskWarned?: boolean;
+  /**
+   * The server's own mark: the highest line (0.85, 0.95) its admins heard of this disk passing, so they hear each once
+   * until it drops under 80%. `true`, from before the second line: the first.
+   */
+  diskWarned?: boolean | number;
   at: string;
 }
 
@@ -692,6 +695,42 @@ export const claudeAuthSettings = pgTable(
     check("claude_auth_settings_rollout", sql`${t.rollout} in ('selected', 'percent', 'all')`),
     check("claude_auth_settings_percent", sql`${t.percent} between 0 and 100`),
     check("claude_auth_settings_org_ids", sql`coalesce(cardinality(${t.orgIds}), 0) <= 500`),
+  ],
+);
+
+/**
+ * A coding CLI's vendor release newer than the code's pins (ADR 0327), as the `clis.releases` job found it: `canary`
+ * goes to the canary computers, `fleet` to every computer, `held` to no computer new (one that has it keeps it: a
+ * runner never takes an older pin), `replaced` is a canary a newer release took over. The installation's own, so no
+ * `org_id`.
+ */
+export const cliReleases = pgTable(
+  "cli_releases",
+  {
+    cli: text().notNull(),
+    version: text().notNull(),
+    channel: text().notNull(),
+    /** The pin as a runner takes it (`CliPin["builds"]`), each build at its vendor's address with its hash. */
+    builds: jsonb().$type<Record<string, unknown>>().notNull(),
+    foundAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    state: text({ enum: ["canary", "fleet", "held", "replaced"] })
+      .notNull()
+      .default("canary"),
+    /** When it took its state: a canary's soak counts from here. */
+    stateAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /**
+     * When its hashes held: at once for a vendor's own hash, after a second download for one taken here (Cursor's,
+     * Grok Build's). Null: sent to no computer yet.
+     */
+    confirmedAt: timestamp({ withTimezone: true }),
+    /** Why it was held or is waiting, in the server's words. */
+    reason: text(),
+    /** Its one alert went out: held, unproven after two days, or failing more after it reached every computer. */
+    alertedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.cli, t.version] }),
+    check("cli_releases_state", sql`${t.state} in ('canary', 'fleet', 'held', 'replaced')`),
   ],
 );
 

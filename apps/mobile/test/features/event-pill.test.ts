@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { recoveryActions } from "../../src/features/chat/logic";
 import { movedOnKey, stoppedRunsKey, stoppedRunsOf } from "../../src/features/chat/stopped-runs";
 import { chatScreenSource } from "./chat-screen-source";
 import { message } from "./fixtures";
@@ -55,10 +56,23 @@ describe("one stop, one pill", () => {
     const screen = chatScreenSource();
     expect(screen).toContain("<StopsMovedOnContext.Provider value={stopsMoved}>");
     expect(screen).toContain("stopsMovedOn(");
-    // Only a stop a person made (also through the right hand) or a run at its limit picks up again: never the system's.
-    expect(src("features/chat/MessageRow.tsx")).toContain(
-      "const open = Boolean(limit || by) && may && !continued && !busy && !movedOn;",
-    );
+    const stop = { by: "me", may: true, continued: null, busy: false, movedOn: false };
+    expect(recoveryActions(stop)?.showContinue).toBe(true);
+    expect(recoveryActions({ ...stop, movedOn: true })?.showContinue).toBe(false);
+    expect(recoveryActions({ ...stop, may: false })?.showContinue).toBe(false);
+    expect(recoveryActions({ ...stop, by: null })?.showContinue).toBe(false);
+    for (const limit of ["steps", "stuck", "failed"] as const) {
+      expect(recoveryActions({ ...stop, by: null, limit })?.showContinue).toBe(true);
+    }
+  });
+
+  test("a provider failure keeps its other actions until a continuation arrives, even on another device", () => {
+    const failed = { limit: "failed" as const, by: null, may: true, continued: null, busy: false, movedOn: false };
+    expect(recoveryActions({ ...failed, may: false })).toEqual({ showContinue: false });
+    expect(recoveryActions({ ...failed, movedOn: true })).toEqual({ showContinue: false });
+    expect(recoveryActions({ ...failed, busy: true, movedOn: true })).toEqual({ showContinue: true });
+    expect(recoveryActions({ ...failed, continued: "r2" })).toBeNull();
+    expect(recoveryActions({ ...failed, continued: "r2", busy: true })).toBeNull();
   });
 
   test("the conversation's list provides the stops; the notice draws nothing while its reply has them", () => {
@@ -76,7 +90,6 @@ describe("the event pill", () => {
   test("centred, no frame, no fill and no hairlines, as the web's; what opens text is an action", () => {
     const pill = src("ui/EventPill.tsx");
     expect(pill).toContain('pill: { alignSelf: "stretch", alignItems: "center", gap: 4 },');
-    expect(pill).toContain('words: { flexShrink: 1, minWidth: 0, textAlign: "center" },');
     expect(pill).not.toMatch(/frame: \{[^}]*(backgroundColor|borderWidth)/);
     expect(pill).not.toContain("styles.rule");
     expect(pill).toContain('<Icon name="right" size={12} color={c.faint} />');
@@ -106,13 +119,27 @@ describe("the event pill", () => {
     expect(pill).toContain("actionUnder: { paddingHorizontal: 0, minHeight: ACTION_UNDER_H,");
   });
 
+  test("first under the name (a stopped reply with no words), its sentence sits where the words would start", () => {
+    const pill = src("ui/EventPill.tsx");
+    const row = src("features/chat/MessageRow.tsx");
+    expect(row).toMatch(/who: \{[^}]*marginBottom: NAME_GAP,/);
+    // The row asks only for the stopped line, never in Compacta, nor under a part drawn before it.
+    expect(row).toContain("value={stopUnderName ? (bubbled ? 0 : rhythm.part - NAME_GAP) : null}");
+    expect(row).toContain("const stopUnderName = nameLine && stopFirst;");
+    const when = row.slice(row.indexOf("const stopFirst ="), row.indexOf("const stopUnderName ="));
+    for (const not of ["!compact", "!words", "!pinLine", "!media", "!captioned", "!workFold", "!spilled", "!inBubble"])
+      expect(when).toContain(not);
+    // It pays back the row's extra gap and the frame's room over its sentence (MAIN_Y): the sentence lands NAME_GAP
+    // under the name, or a bubble's edge under a byline.
+    expect(pill).toContain("over === null ? null : { marginTop: -(over + MAIN_Y) }");
+  });
+
   test("a sentence that wraps keeps its mark and its time on its first line, not between two lines (#8)", () => {
     const pill = src("ui/EventPill.tsx");
     // The row tops its parts; the mark sits where the eye reads the words' first line, the time is one such line.
     expect(pill).toMatch(/main: \{\s*flexDirection: "row",\s*alignItems: "flex-start",/);
     // The words are the small variant with no size of their own, so they grow with the person's text size.
     expect(pill).toContain('color={markColor ?? c.faint} variant="small" />');
-    expect(pill).toContain("time: { lineHeight: WORDS_LINE,");
     expect(pill).not.toContain("fontSize");
   });
 
@@ -135,9 +162,6 @@ describe("the event pill", () => {
     expect(decide).toContain("main.current?.offsetHeight");
     expect(pill).not.toContain("onTextLayout");
     expect(pill).not.toContain("setActionsWidth");
-    expect(pill).toContain(
-      "<View ref={main} style={[styles.main, stacked ? null : styles.mainBeside, start ? styles.mainStart : null]}>",
-    );
   });
 
   test("an action is a finger's 44 beside the sentence and under it, and lights only once the press holds", () => {
@@ -173,7 +197,7 @@ describe("the event pill", () => {
     expect(line).not.toContain('" · "');
   });
 
-  test("a decided approval keeps its card: who decided, its date in the time slot, Cancel as an action, the reason under it", () => {
+  test("a decided approval is one line in the stream: who decided and what, its date, Cancel as an action, the reason", () => {
     const cards = src("features/chat/cards.tsx");
     const answer = cards.slice(
       cards.indexOf("function useApprovalAnswer("),
@@ -185,27 +209,27 @@ describe("the event pill", () => {
     expect(answer).toContain("time: endedAt ? when.short(endedAt) : undefined");
     expect(answer).toContain('label={t("approval.ahead.cancel")}');
     expect(answer).toContain('t("approval.reasonLine", { reason: a.reason })');
-    // The same card waiting and decided, alone or with others: no pill takes its place.
+    // Decided, it stays its card, alone or with the others of its card: how it ended in the buttons' place, no pill.
     expect(cards).not.toContain("<AskDone");
-    expect(cards).toContain(
-      "if (items.length > 1) return <ApprovalGroupAsk items={items} />;\n  return <ApprovalAsk approval={a} />;",
-    );
-    // The card says it where its decision was, and stops telling the conversation it waits.
+    expect(cards).toContain("answer={answer}");
+    const inline = cards.slice(cards.indexOf("function ApprovalInline("), cards.indexOf("const celebrated"));
+    expect(inline).toContain("items.map((item) => asOfNow(item))");
+    expect(inline).toContain("useExpired(cardDeadline(current))");
+    expect(inline).toContain("if (current.length > 1) return <ApprovalGroupAsk items={current} />");
+    expect(inline).toContain("return <ApprovalAsk approval={asOfNow(a)} />");
+    // The card stops telling the conversation it waits.
     const asks = src("features/chat/asks.tsx");
     expect(asks).toContain("{pillWords(answer.time ? ");
     expect(asks).toContain("if (!store || !card || ended) return;");
-    // Answered on screen, how it ended fades in where the buttons were; the card's height never animates (the list
-    // sizes its row), and what it holds when it mounts again just shows.
     expect(asks).not.toContain("LinearTransition");
     expect(asks).toContain("<LayoutAnimationConfig skipEntering>");
   });
 });
 
 describe("a request still waiting, as a pill", () => {
-  test("waiting: the words in ink, no border of any colour; primary: the kit's small button, as on the web", () => {
+  test("waiting: the words in ink; primary: the kit's small button, as on the web", () => {
     const pill = src("ui/EventPill.tsx");
     expect(pill).toContain('tone={waiting ? "ink" : "ink2"}');
-    expect(pill).not.toContain("borderColor");
     // One look for the viewer's next step: no amber tint of its own, the kit's button (AgentReceipts' look too).
     expect(pill).not.toContain("c.amber");
     expect(pill).toMatch(/<Button\s+variant="secondary"\s+size="sm"/);

@@ -52,11 +52,18 @@ import { type LodiPrefsPatch, readLodiPrefs, setLodiPrefs } from "./right-hand-p
 import { bodyCode } from "./run-tools";
 import { REPORT_SCHEMA, SCHEDULE_INPUT } from "./schedule-tools";
 import type { WantedLine } from "./settings-proposals";
+import { AGENT_SKILLS_PER_SAVE } from "./skills";
 import { speechOwnerIn } from "./speech-settings";
 import { CREATED_AGENT_ACTION } from "./surfaces/config";
 import { DONE_ON_SURFACE, notSaidOnSurface, surfaceSetup, undoOnSurface, waitsInApp } from "./surfaces/setup-words";
 import { noAgentText } from "./team";
-import { OFFER_ANSWERS_TOOL, PROPOSE_TEAM_SCHEMA_PERSONAL, PROPOSE_TEAM_TOOL, teamTools } from "./team-proposals";
+import {
+  NO_DRAFTED_GATES,
+  OFFER_ANSWERS_TOOL,
+  PROPOSE_TEAM_SCHEMA_PERSONAL,
+  PROPOSE_TEAM_TOOL,
+  teamTools,
+} from "./team-proposals";
 import { SET_TEAM_WEEK_TOOL } from "./team-week";
 import { OFFER_CONNECT_APP_TOOL } from "./tools/connector-first";
 import { APPROVAL_TTL_MS } from "./tools/gateway";
@@ -134,11 +141,15 @@ export const APP_PAGES = {
   skills: "Skills",
   storage: "File storage",
   notifications: "Their notifications",
+  linked_accounts:
+    "Their accounts on outside apps linked to agentes.chat (a chat app, a social network): link, unlink, the workspace that answers there, the unread reminder",
   right_hand: "Your own settings (name, AI, budget, who may use you)",
   import: "Importing agents",
   approvals: "Approvals, waiting and decided",
-  proposals: "Proposed changes to agents and the workspace context, waiting and decided (a tab of Approvals)",
+  proposals: "The Agent improvements filter in the inbox (what changed, why and how to undo it)",
   routines: "Routines",
+  sectors:
+    "Team › Departments (setores): every department with its agents and channels; create, rename, merge or delete one",
   drive: "Drive (files)",
   wiki: "Wiki",
   issues: "Issues",
@@ -560,7 +571,7 @@ export function createSetupToolSource(deps: {
       },
     ]);
     return {
-      content: `Made at once, as they asked: ${agentNamed(agent)}.${made.ai === "none" ? " It has no AI to think with yet." : ""} ${inApp ? "Undo is under your reply. Say it is made, in one line." : undoOnSurface()}`,
+      content: `Made at once, as they asked: ${agentNamed(agent)}.${made.ai === "none" ? " It has no AI to think with yet." : ""} ${inApp ? "Its card shows it made. Say it is made, in one line." : undoOnSurface()}`,
       data: { agentProposal: { messageId }, agentId: agent.id },
     };
   };
@@ -788,7 +799,7 @@ export function createSetupToolSource(deps: {
             type: "string",
             minLength: 1,
             maxLength: 50_000,
-            description: "What it does and how: its standing instructions, in the person's language.",
+            description: `What it does and how: its standing instructions, in the person's language. ${NO_DRAFTED_GATES}`,
           },
           look: {
             type: "object",
@@ -1121,7 +1132,7 @@ export function createSetupToolSource(deps: {
             const near = where ? [] : catalogNear(app, deps.catalog);
             return {
               content: where
-                ? `This isn't connected with a card: a person who manages connectors does it in ${place("connectors_browse")}, under ${where}. Tell the person exactly this.`
+                ? `This isn't connected with a card: a person who manages connectors does it in ${place("app_store")}, under ${where}. Tell the person exactly this.`
                 : near.length
                   ? `"${app}" isn't in the catalog by that name. Closest: ${near.join(", ")}. If the person meant one of them, call again with it as \`app\` (when more than one could be it, ask which in one short line). Otherwise ask for its MCP server's https address and pass it as \`url\`.`
                   : `"${app}" isn't in the catalog. Ask the person for its MCP server's https address and pass it as \`url\`.`,
@@ -2221,13 +2232,14 @@ const CHANGE_PROPERTIES = {
   add_skills: {
     type: "array",
     items: { type: "string", minLength: 1, maxLength: 80 },
-    maxItems: 20,
-    description: "Skills to turn on for it, by name as the Skills screen lists them.",
+    maxItems: AGENT_SKILLS_PER_SAVE,
+    description:
+      "Skills to turn on for it, by name as the Skills screen lists them: all of them in one call, however many.",
   },
   remove_skills: {
     type: "array",
     items: { type: "string", minLength: 1, maxLength: 80 },
-    maxItems: 20,
+    maxItems: AGENT_SKILLS_PER_SAVE,
     description: "Skills to turn off for it.",
   },
   name: { type: "string", minLength: 1, maxLength: 80 },

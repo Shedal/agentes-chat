@@ -9,6 +9,7 @@ import {
   setupPending,
   setupPortrait,
   setupView,
+  specsValues,
   statusRestatesChip,
   useEtaNow,
   WORKSPACE_COMPUTER_KIND,
@@ -110,7 +111,7 @@ export function SetupWait({
   workspace?: WaitWorkspace;
   said?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const wait = useSetupWait(view, workspace);
   const name = t(modeKey(wait, "computerSetup.title"), { org: wait.org });
   return (
@@ -142,13 +143,13 @@ export function SetupWait({
           </Text>
         ) : null}
       </View>
-      {wait.live ? (
-        <Line
-          icon={wait.emailed ? "mail" : "bell"}
-          text={wait.emailed ? t("computerSetup.email.you", { email: wait.email }) : t("computerSetup.email.here")}
-        />
+      {/* Where word of it comes when it's mailed; "it shows here" only reassured. */}
+      {wait.live && wait.emailed ? (
+        <Line icon="mail" text={t("computerSetup.email.you", { email: wait.email })} />
       ) : null}
-      {view.specs ? <Line icon="server" text={t("computerSetup.specs", view.specs)} /> : null}
+      {view.specs ? (
+        <Line icon="server" text={t("computerSetup.specs", specsValues(i18n.language, view.specs))} />
+      ) : null}
     </View>
   );
 }

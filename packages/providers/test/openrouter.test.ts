@@ -146,6 +146,8 @@ describe("OpenRouter's model list", () => {
       cacheWrite: 300,
     });
     expect(m["deepseek/deepseek-v4.1-flash-1017"]?.longContext).toBeUndefined();
+    expect(m["deepseek/deepseek-v4.1-flash-1017"]?.variablePrices).toBe(true);
+    expect(m["openai/gpt-6-luna"]?.variablePrices).toBeUndefined();
     // GPT-6 Luna: dearer from 272K prompt tokens on.
     expect(m["openai/gpt-6-luna"]?.longContext).toEqual({
       aboveInputTokens: 271_999,
@@ -365,6 +367,16 @@ describe("OpenRouter adapter (Chat Completions, scripted transport)", () => {
     expect(body?.provider).toEqual({ require_parameters: true });
     // Claude's thinking can't be turned off on OpenRouter: the least it takes.
     expect(body?.reasoning).toEqual({ effort: "low" });
+  });
+
+  test("Claude with promptCache false: no cache breakpoints", async () => {
+    setOpenRouterModels(models());
+    const { fetcher, requests } = scripted({ body: sse([delta({ content: "ok" }, "stop")]) });
+    await call(
+      { model: "~anthropic/claude-sonnet-latest", system: [{ text: "org", cache: true }], promptCache: false },
+      fetcher,
+    ).result;
+    expect(JSON.stringify(requests[0]?.body)).not.toContain("cache_control");
   });
 
   test("Claude's stable prefix for an hour; the stable tools first for every model", async () => {

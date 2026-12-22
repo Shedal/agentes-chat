@@ -7,7 +7,7 @@ const { runToolTokens, agentRuns, machineTasks } = schema;
 
 /** A computer-brain turn's token lives as long as a long run may (it dies with the run anyway). */
 export const RUN_TOOL_TOKEN_TTL_MS = 24 * 3600_000;
-/** A mission task can run for days (resumes get a new task, and a new token). */
+/** A task can run for days (resumes get a new task, and a new token). */
 export const TASK_TOOL_TOKEN_TTL_MS = 7 * 24 * 3600_000;
 
 /**
@@ -22,6 +22,17 @@ export interface BridgeIdentity {
   runId: string;
   machineId: string;
   taskId?: string;
+  /**
+   * A task outside a mission: its tools are the agent's own (its gateway, with its scopes and approval rules), not a
+   * mission's.
+   */
+  agentTools?: true;
+  /**
+   * The run already waits on a card its computer brain's call posted, in the same turn: only another call that needs an
+   * approval may still be made, and it joins that card (`joinsPause` in `suspendRunForTool`). Anything else, a question
+   * or a secret's ask included, is refused.
+   */
+  askOnly?: true;
 }
 
 export type RunToolTokenCheck =
@@ -36,7 +47,7 @@ const refuse = (code: string, message: string, run?: { id: string; orgId: string
 });
 
 /**
- * Issues the bridge token for a computer-brain run or a mission task, bound
+ * Issues the bridge token for a computer-brain run or a background task, bound
  * to org, agent, machine and that run (or task). Only its SHA-256 is kept.
  */
 export async function issueRunToolToken(
@@ -93,7 +104,12 @@ export async function verifyRunToolToken(
   if (row.expiresAt.getTime() <= now.getTime()) return refuse("bridge.expired", "This run's tool token expired.");
   if (row.taskId) {
     const [task] = await db
-      .select({ machineId: machineTasks.machineId, endedAt: machineTasks.endedAt, runId: machineTasks.runId })
+      .select({
+        machineId: machineTasks.machineId,
+        endedAt: machineTasks.endedAt,
+        runId: machineTasks.runId,
+        missionId: machineTasks.missionId,
+      })
       .from(machineTasks)
       .where(eq(machineTasks.id, row.taskId));
     if (!task || task.machineId !== machineId) return refuse("bridge.invalid_token", "Not allowed: unknown task.");
@@ -106,6 +122,7 @@ export async function verifyRunToolToken(
         runId: task.runId ?? "",
         machineId,
         taskId: row.taskId,
+        ...(task.missionId ? {} : { agentTools: true as const }),
       },
     };
   }
@@ -116,6 +133,8 @@ export async function verifyRunToolToken(
       orgId: agentRuns.orgId,
       agentId: agentRuns.agentId,
       waitingMachineId: agentRuns.waitingMachineId,
+      // Mirrors `joinsPause` (run-tools `suspendRunForTool`): parked on a bridged call, not on its computer.
+      joinable: sql<boolean>`(coalesce(jsonb_typeof(${agentRuns.transcript}->'waitingForBrain'), 'null') = 'null' and coalesce(jsonb_path_exists(${agentRuns.transcript}, '$.pending.calls[*] ? (@.bridged == true)'), false))`,
     })
     .from(agentRuns)
     .where(eq(agentRuns.id, row.runId));
@@ -129,6 +148,12 @@ export async function verifyRunToolToken(
       "This computer is reconnecting to the server: wait a few seconds, then make the same call again.",
       of,
     );
+  }
+  if ((run.status === "waiting_approval" || run.status === "waiting_input") && run.joinable) {
+    return {
+      ok: true,
+      identity: { orgId: row.orgId, agentId: row.agentId, runId: row.runId, machineId, askOnly: true },
+    };
   }
   if (run.status === "waiting_approval" || run.status === "waiting_input") {
     return refuse("bridge.run_waiting", "This run is waiting for a person: stop now and end your turn.");

@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AuditRow, AuthConfig, ComputerSetup, Machine, StorageConfig } from "@agenteschat/client";
 import { showsAbout } from "@agenteschat/client/lib/about";
+import type { AccessResource } from "@agenteschat/client/lib/access-levels";
 import {
   auditDetailEntries,
   auditOutcome,
@@ -15,7 +16,10 @@ import { type SetupView, setupView } from "@agenteschat/client/lib/computer";
 import { proofToSend } from "@agenteschat/client/lib/deletion";
 import { changedByText, changesSinceLink, skillPendingViews, skillUpdateWords } from "@agenteschat/client/lib/skills";
 import { storageUsageLine } from "@agenteschat/client/lib/storage";
+import { showPlanReplies } from "../../src/features/ai/logic";
 import {
+  accessFacts,
+  advancedScreenParts,
   agentComputerPick,
   areaValues,
   exportFileName,
@@ -108,12 +112,15 @@ describe("the workspace's settings on the phone: who opens what (the web's sub-n
       "connectors:apps",
       "connectors:integrations",
       "vault:vault",
+      "advanced:approvals",
       "advanced:computers",
       "advanced:storage",
       "advanced:import",
       "advanced:audit",
     ]);
     expect(SETTINGS_GROUPS).toEqual(["org", "people", "ai", "connectors", "vault", "advanced"]);
+    // Apps wears the app store's icon, as the web's list and You › Work's row to the store (ADR 0016 addendum).
+    expect(SETTINGS_SECTIONS.find((s) => s.id === "connectors")?.icon).toBe("apps");
     // A group goes by the words the web's list shows for that entry.
     expect(GROUP_LABEL).toEqual({
       org: "mobile.settings.group.org",
@@ -144,7 +151,16 @@ describe("the workspace's settings on the phone: who opens what (the web's sub-n
     // No Geral (what the agents know of the workspace) or GIFs: those are the workspace's, for admins. Uso stays:
     // their own plans' meters, in percentages (ADR 0063).
     // The Vault and Skills are every member's (ADR 0144): their own items, and the team's shared with them.
-    expect(ids(["read", "post"])).toEqual(["members", "usage", "connectors", "skills", "apps", "vault", "computers"]);
+    expect(ids(["read", "post"])).toEqual([
+      "members",
+      "usage",
+      "connectors",
+      "skills",
+      "apps",
+      "vault",
+      "approvals",
+      "computers",
+    ]);
     expect(ids(["read", "manage_agents"])).toEqual([
       "members",
       "usage",
@@ -153,12 +169,13 @@ describe("the workspace's settings on the phone: who opens what (the web's sub-n
       "access",
       "apps",
       "vault",
+      "approvals",
       "computers",
     ]);
     expect(ids(["read", "configure"])).toEqual(expect.arrayContaining(["general", "media", "storage"]));
     expect(ids(["read", "view_audit"])).toContain("audit");
     expect(ids(["read", "create_agents"])).toContain("import");
-    expect(visibleSections(undefined).map((s) => s.id)).toEqual(["usage", "connectors", "apps"]);
+    expect(visibleSections(undefined).map((s) => s.id)).toEqual(["usage", "connectors", "apps", "approvals"]);
   });
 
   test("each section opens a screen the app has", () => {
@@ -202,10 +219,15 @@ describe("a personal workspace's settings on the phone (ADR 0159 §3): one short
       "skills",
       "access",
       "apps",
+      "approvals",
       "storage",
       "import",
       "audit",
     ]);
+    // The Advanced screen draws Approvals first, ahead of the groups that would otherwise put it after People.
+    const { lead, rest } = advancedScreenParts(advanced);
+    expect(ids(lead)).toEqual(["approvals"]);
+    expect(ids(rest)).toEqual(ids(advanced).filter((id) => id !== "approvals"));
     // Every section is in one list or the other: the AI accounts screen holds none.
     expect([...main, ...advanced].length).toBe(visibleSections(owner("personal")).length);
     expect(ids(personalAiParts(owner("personal")))).toEqual([]);
@@ -229,7 +251,7 @@ describe("a personal workspace's settings on the phone (ADR 0159 §3): one short
     const { main, advanced } = personalSections({ ...member, mode: "personal" }, 1);
     // No About you (the workspace's context is who configures it).
     expect(ids(main)).toEqual(["members", "usage", "connectors", "vault", "computers"]);
-    expect(ids(advanced)).toEqual(["skills", "apps"]);
+    expect(ids(advanced)).toEqual(["skills", "apps", "approvals"]);
     expect(new Set([...ids(main), ...ids(advanced)])).toEqual(
       new Set(ids(visibleSections({ ...member, mode: "personal" }))),
     );
@@ -247,7 +269,8 @@ describe("a personal workspace's settings on the phone (ADR 0159 §3): one short
     expect(advanced).toContain("<SectionGroups");
     // Its own group is the screen's title, never a header saying "Avançado" again under it.
     expect(advanced).toContain('untitled="advanced"');
-    expect(advanced).toContain('onPress={() => router.push("/me/approvals")}');
+    expect(advanced.indexOf("areas={lead}")).toBeGreaterThan(-1);
+    expect(advanced.indexOf("areas={lead}")).toBeLessThan(advanced.indexOf("areas={rest}"));
     expect(advanced).toContain("<DeleteWorkspaceRow />");
     // AI and apps ends with Connectors and Skills in a personal workspace.
     expect(src("ai/AiAccountsScreen.tsx")).toContain("<PersonalParts />");
@@ -270,11 +293,15 @@ describe("a personal workspace's settings on the phone (ADR 0159 §3): one short
   test("alone, what has nobody else to be for waits until someone joins, unless it was set", () => {
     // Who approves for you: only the right hand's part while alone with no cover set.
     expect(src("me/ApprovalsPage.tsx")).toContain("{solo && !cover ? null : (");
-    // Answers other people on a plan: hidden while off, but on the agent's Advanced, where the switch always is.
-    expect(src("ai/parts.tsx")).toContain("if (solo && !on && !keep) return null;");
-    expect(src("ai/AgentAdvancedScreen.tsx")).toMatch(/coding=\{planOf\(current\?\.provider\)\}\s+keep\s+\/>/);
-    // Delegated approvals move from You to Advanced in a personal workspace.
-    expect(src("me/MeScreen.tsx")).toMatch(/\{personal \? null : \(\s+<GroupedRow\s+key="approvals"/);
+    // Delegated approvals are Advanced's first row in either kind of workspace, never a row of You.
+    expect(src("me/MeScreen.tsx")).not.toContain("/me/approvals");
+  });
+
+  test("Advanced always shows the plan's reply switch, even when setup hides it for a solo owner", () => {
+    expect(showPlanReplies({ solo: true, on: false })).toBe(false);
+    expect(showPlanReplies({ solo: true, on: false, advanced: true })).toBe(true);
+    expect(showPlanReplies({ solo: true, on: true })).toBe(true);
+    expect(showPlanReplies({ solo: false, on: false })).toBe(true);
   });
 
   test("with family, an agent's Edit opens who talks to it, for whoever may change it", () => {
@@ -315,13 +342,79 @@ describe("the workspace's page: one short value per row", () => {
   });
 
   test("a group whose one row says its name takes the gap of a group without a header, never its name twice", () => {
-    expect(loneGroup("AI and usage", ["AI and usage"], false)).toBe(true);
-    // Two rows, another name, rows of the screen's own after it, or no header at all: as it is.
-    expect(loneGroup("People", ["Members", "Roles"], false)).toBe(false);
-    expect(loneGroup("Connectors", ["Connectors", "Skills"], false)).toBe(false);
-    expect(loneGroup("People", ["Members"], false)).toBe(false);
-    expect(loneGroup("People", ["People"], true)).toBe(false);
-    expect(loneGroup(null, ["Vault"], false)).toBe(false);
+    expect(loneGroup("AI and usage", ["AI and usage"])).toBe(true);
+    // Two rows, another name, or no header at all: as it is.
+    expect(loneGroup("People", ["Members", "Roles"])).toBe(false);
+    expect(loneGroup("Connectors", ["Connectors", "Skills"])).toBe(false);
+    expect(loneGroup("People", ["Members"])).toBe(false);
+    expect(loneGroup(null, ["Vault"])).toBe(false);
+  });
+});
+
+describe("Agentes e acesso: what a row of an agent's access says under its name", () => {
+  const tool = (scope: string, sensitive = false): AccessResource["tools"][number] => ({
+    name: scope,
+    label: scope,
+    description: "",
+    readOnly: scope.endsWith(":read"),
+    connectionId: null,
+    scope,
+    sensitive,
+    state: "off",
+  });
+  const app = (over: Partial<AccessResource> = {}): AccessResource => ({
+    id: "connector:c1",
+    kind: "connector",
+    connectionId: "c1",
+    connector: "github",
+    area: null,
+    label: "GitHub",
+    custom: false,
+    levels: ["none", "read", "write"],
+    readScopes: ["github:read"],
+    writeScopes: [],
+    scopes: ["github:read", "github:write"],
+    tools: [tool("github:read"), tool("github:write"), tool("github:write", true)],
+    whole: false,
+    notInAll: false,
+    personal: false,
+    ...over,
+  });
+  const area = (name: string): AccessResource =>
+    app({ id: `area:${name}`, kind: "builtin", connectionId: null, connector: null, area: name });
+
+  test("that it asks for approval, only at a level that gives something sensitive", async () => {
+    const t = await translator("pt-BR");
+    const at = (level: Parameters<typeof accessFacts>[2]) => accessFacts(t, app(), level, "model", "pt-BR");
+    expect(at("write")).toEqual({ line: "Pede aprovação", hint: null });
+    expect(at("read")).toEqual({ line: "", hint: null });
+    expect(at("none")).toEqual({ line: "", hint: null });
+  });
+
+  test("an app of the person's own says so first, and when it works behind its ⓘ", async () => {
+    const t = await translator("pt-BR");
+    const mine = app({ personal: true });
+    expect(accessFacts(t, mine, "write", "model", "pt-BR")).toEqual({
+      line: "Pessoal · pede aprovação",
+      hint: "Só funciona quando você pede.",
+    });
+    expect(accessFacts(t, mine, "none", "model", "pt-BR").line).toBe("Pessoal");
+  });
+
+  test("picked tool by tool, the ⓘ says what that is", async () => {
+    const t = await translator("en");
+    expect(accessFacts(t, app(), "custom", "model", "en")).toEqual({
+      line: "",
+      hint: "Granted tool by tool. Pick a level to simplify it.",
+    });
+  });
+
+  test("running code says what it leaves an agent that thinks with a coding program, and no other area does", async () => {
+    const t = await translator("en");
+    expect(accessFacts(t, area("sandbox"), "none", "claude_code", "en").line).toBe(t("access.lockedShell"));
+    expect(accessFacts(t, area("sandbox"), "read", "claude_code", "en").line).toBe(t("access.filesOnlyShell"));
+    expect(accessFacts(t, area("sandbox"), "none", "model", "en").line).toBe("");
+    expect(accessFacts(t, area("drive"), "none", "claude_code", "en").line).toBe("");
   });
 });
 
@@ -605,6 +698,8 @@ describe("Armazenamento", () => {
       "Os arquivos ficam em /var/lib/agentes.",
     );
     expect(platformText(t, { kind: "database", folder: null })).toBe("Os arquivos ficam no banco de dados dele.");
+    // A disk with no path: "Este servidor" already says it.
+    expect(platformText(t, { kind: "disk", folder: null })).toBeNull();
   });
 
   test("the option in use says what its files take, and on this server's disk what is free", async () => {
@@ -701,7 +796,10 @@ test("Sobre o agentes.chat in Você: on every self-hosted server, old ones too; 
 
 test("Auditoria's row screen: the call's title in words, and what the tool said only in the technical group", () => {
   const src = readFileSync(join(import.meta.dir, "..", "..", "src", "features", "settings", "AuditScreen.tsx"), "utf8");
-  expect(src).toContain("title={auditHint(t, row) ?? auditPhrase(t, row, i18n.language)}");
+  expect(src).toContain("const hint = auditHint(t, row);");
+  expect(src).toContain("title={hint ?? auditPhrase(t, row, i18n.language)}");
+  // The sentence under the title only where the title is the call's own: otherwise it says the same.
+  expect(src).toContain("{hint ? (");
   const tech = src.slice(src.indexOf('t("audit.panel.tech")'));
   expect(tech).toContain('label={t("audit.panel.techSaid")} sub={said}');
 });

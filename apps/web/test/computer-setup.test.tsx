@@ -10,6 +10,12 @@ import { ADA_ID, createFakeApi, ENG_ID, fakeMachinesOf, ORG_ID, seedState } from
 import { hintOf, shownText } from "./hint";
 import { renderApp, screen, settle } from "./render";
 
+/** The "Computador" row of an agent's overview, in Como trabalha, or null. */
+const computerRow = () =>
+  ([...document.querySelectorAll(".ac-setrow")].find(
+    (r) => r.querySelector(":scope > .ac-setrow__text > .ac-setrow__title")?.textContent === "Computador",
+  ) as HTMLElement | undefined) ?? null;
+
 afterEach(() => {
   setSystemTime();
   cleanup();
@@ -319,7 +325,7 @@ describe("Configurações → Computadores: the workspace's own computer", () =>
     expect(card().textContent?.split("Sendo preparado")).toHaveLength(2);
     expect(card().textContent).toContain("Passo 2 de 4 · Iniciando");
     expect(card().textContent).toContain(
-      "4\u00a0CPUs\u00a0· 8\u00a0GB\u00a0de\u00a0memória\u00a0· 100\u00a0GB\u00a0de\u00a0disco",
+      "4\u00a0CPUs\u00a0· 8\u00a0GB\u00a0de\u00a0memória\u00a0· 100\u00a0GB\u00a0de\u00a0armazenamento",
     );
     // One user per agent is the name's ⓘ, not a line of the card.
     const users = "Um usuário para cada agente: cada um tem a própria pasta.";
@@ -347,10 +353,6 @@ describe("Configurações → Computadores: the workspace's own computer", () =>
     expect(screen().queryByRole("region", { name: "Computador da Acme" })).toBeNull();
     const first = document.querySelector(".dv-row") as HTMLElement;
     expect(first.querySelector(".dv-row__name")?.textContent).toBe("Computador da Acme");
-    const words = document.body.textContent ?? "";
-    expect(words).toContain(
-      "Onde seus agentes trabalham: o computador do workspace e os dispositivos que as pessoas conectam.",
-    );
     expect(screen().queryByRole("region", { name: "Qual computador cada agente usa" })).toBeNull();
 
     // Its page: its name, size and agents, Open beside each; no system, folder, Remove or "Para liberar mais".
@@ -362,7 +364,9 @@ describe("Configurações → Computadores: the workspace's own computer", () =>
     expect(shownText(document.body)).not.toContain("Só a própria pasta");
     expect(screen().getByRole("button", { name: "Abrir: Computador da Ada" })).toBeTruthy();
     const page = document.body.textContent ?? "";
-    expect(page).toContain("4\u00a0CPUs\u00a0· 8\u00a0GB\u00a0de\u00a0memória\u00a0· 100\u00a0GB\u00a0de\u00a0disco");
+    expect(page).toContain(
+      "4\u00a0CPUs\u00a0· 8\u00a0GB\u00a0de\u00a0memória\u00a0· 100\u00a0GB\u00a0de\u00a0armazenamento",
+    );
     expect(page).not.toMatch(TECHNICAL);
     expect(page).not.toContain("Pasta:");
     expect(page).not.toContain("Para liberar mais");
@@ -439,10 +443,10 @@ describe("Configurações → Computadores: the workspace's own computer", () =>
     cleanup();
 
     await readyWorkspace(`/org/${ORG_ID}/agents/${ADA_ID}`);
-    const work = document.querySelector(".agp-workcard") as HTMLElement;
-    // Nothing to pick, so no cell for it: the page's computer entry says how the computer is.
+    const work = screen().getByRole("region", { name: "Como trabalha" });
+    // Nothing to pick, so no row for it: the computer's own row says how the computer is.
     expect(work.textContent).not.toContain("Trabalha no");
-    expect(screen().queryByRole("button", { name: "Mudar onde trabalha" })).toBeNull();
+    expect(within(work).queryByRole("button", { name: /^Trabalha no/ })).toBeNull();
     expect(work.textContent).not.toMatch(/nuvem/i);
   });
 
@@ -538,21 +542,21 @@ describe("Configurações → Computadores: the workspace's own computer", () =>
 });
 
 describe("an agent's computer while the workspace's is on its way", () => {
-  test("the page's computer entry says why it waits: Como trabalha has no cell for it", async () => {
+  test("the computer's row says why it waits: Como trabalha has no Trabalha no for it", async () => {
     await open(`/org/${ORG_ID}/agents/${ADA_ID}`, { state: "waiting", reason: "capacity" });
-    const work = document.querySelector(".agp-workcard") as HTMLElement;
+    const work = screen().getByRole("region", { name: "Como trabalha" });
     expect(work.textContent).not.toContain("Trabalha no");
-    const entry = screen().getByRole("region", { name: "Computador da Ada" });
-    expect(entry.querySelector(".cmp-entry__line")?.textContent).toContain("Esperando um computador disponível");
+    const entry = computerRow();
+    expect(entry?.querySelector(".cmp-entry__line")?.textContent).toContain("Esperando um computador disponível");
     // No line under the card saying the agent waits.
     expect(document.body.textContent).not.toContain("começa a usar assim que ele ficar pronto");
   });
 
-  test("once ready, the page's computer entry is the agent's: no cell to change, no line saying it waits", async () => {
+  test("once ready, the computer's row is the agent's: nothing to change, no line saying it waits", async () => {
     await readyWorkspace(`/org/${ORG_ID}/agents/${ADA_ID}`);
-    const work = document.querySelector(".agp-workcard") as HTMLElement;
+    const work = screen().getByRole("region", { name: "Como trabalha" });
     expect(work.textContent).not.toContain("Trabalha no");
-    expect(screen().getByRole("region", { name: "Computador da Ada" })).toBeTruthy();
+    expect(computerRow()).toBeTruthy();
     expect(document.body.textContent).not.toContain("A Ada começa a usar");
     expect(screen().queryByRole("region", { name: NOTICE })).toBeNull();
   });
@@ -715,6 +719,6 @@ describe("the computer's wait in words: one edge for the words, whole phrases, e
     await open(`/org/${ORG_ID}/settings/computers`, preparing);
     const card = screen().getByRole("region", { name: "Computador da Acme" });
     expect(card.lastElementChild?.matches("p.setup-line")).toBe(true);
-    expect(card.lastElementChild?.textContent).toContain("100 GB de disco");
+    expect(card.lastElementChild?.textContent).toContain("100 GB de armazenamento");
   });
 });

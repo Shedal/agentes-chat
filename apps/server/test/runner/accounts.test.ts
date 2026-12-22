@@ -288,6 +288,25 @@ test.if(posix)(
 );
 
 test.if(posix)(
+  "Claude Code: the code typed in this computer's own app (control account.code) signs in with no seal; a key sign-in takes none",
+  async () => {
+    const { m } = setup();
+    const id = LOGIN(40);
+    await m.begin("claude_code", id);
+    expect(await errorCode(() => m.localCode(id, "   "))).toBe("bad_request");
+    await m.localCode(id, "  good-code \n");
+    await waitFor(() => m.status(id).state !== "waiting", 5000);
+    expect(m.status(id).state).toBe("done");
+    expect(await errorCode(() => m.localCode(id, "good-code"))).toBe("bad_request");
+    expect(await errorCode(() => m.localCode(LOGIN(41), "good-code"))).toBe("not_found");
+    const codex = LOGIN(42);
+    await m.begin("codex", codex);
+    expect(await errorCode(() => m.localCode(codex, "good-code"))).toBe("bad_request");
+  },
+  15_000,
+);
+
+test.if(posix)(
   "a sign-in its endpoint refused in a turn reads as signed out, though its CLI still says signed in, until it signs in again",
   async () => {
     const { m } = setup();
@@ -672,7 +691,10 @@ test.if(posix)(
     // OpenCode Go's keys start with oc_sk_.
     const oc = await m.begin("claude_code", LOGIN(44), false, undefined, "opencode");
     const notOc = await sealed(oc.publicKey as string, LOGIN(44), GLM_KEY);
-    expect(await errorCode(() => m.code(LOGIN(44), notOc.aad, notOc.box))).toBe("bad_request");
+    await expect(m.code(LOGIN(44), notOc.aad, notOc.box)).rejects.toMatchObject({
+      code: "bad_request",
+      message: "That doesn't look like a key for OpenCode Go. Copy the whole key.",
+    });
   },
 );
 

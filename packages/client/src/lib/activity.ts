@@ -1,3 +1,4 @@
+import { codingToolBaseName } from "@agenteschat/providers/coding";
 import type { TFunction } from "i18next";
 import type { AgentStatusLine, ConsultationWait, RunConsultation } from "../api/types";
 import type { LiveConsult, LiveConsultStatus } from "../realtime/consults";
@@ -60,6 +61,9 @@ export type ActivityKind =
   | "listingTasks"
   | "checkingTask"
   | "cancelingTask"
+  | "listingProjects"
+  | "addingProject"
+  | "sendingInstructions"
   | "keepingRunning"
   | "uploadingArtifact"
   | "gettingContext"
@@ -121,9 +125,12 @@ export type ActivityKind =
   | "sendingDm"
   | "settingStatus"
   | "settingReplyStyle"
+  | "settingVoice"
+  | "sharingScreen"
   | "settingCommitLine"
   | "sendingFeedback"
   | "offeringFeedback"
+  | "offeringContact"
   | "deletingRoutine"
   | "runningRoutine"
   | "proposingTeam"
@@ -253,6 +260,7 @@ const BUILTIN: Record<string, ActivityKind> = {
   read_file: "pcFiles",
   review_media: "pcFiles",
   list_files: "pcFiles",
+  search_files: "pcFiles",
   export_file: "exportingFile",
   upload_file: "exportingFile",
   import_file: "importingFile",
@@ -262,6 +270,8 @@ const BUILTIN: Record<string, ActivityKind> = {
   schedule_reminder: "schedulingReminder",
   create_routine: "creatingRoutine",
   update_routine: "updatingRoutine",
+  // A routine's run writing the script its next firings may run as (ADR 0317): it changes how the routine runs.
+  propose_routine_script: "updatingRoutine",
   read_skill_file: "consultingSkill",
   update_skill: "consultingSkill",
   // Missions (the agent's tools and the executor's MCP tools).
@@ -302,6 +312,7 @@ const BUILTIN: Record<string, ActivityKind> = {
   offer_install_skill: "offeringSkill",
   update_skill_from_source: "updatingSkills",
   create_skill: "creatingSkill",
+  change_skill_scope: "updatingSkills",
   propose_agent: "proposingAgent",
   // Another agent of the team (the consultation card says who and what it answered).
   ask_agent: "askingAgent",
@@ -364,7 +375,10 @@ const BUILTIN: Record<string, ActivityKind> = {
   create_widget: "updatingDashboard",
   update_widget: "updatingDashboard",
   share_dashboard: "updatingDashboard",
+  edit_widget: "updatingDashboard",
+  refresh_widget: "updatingDashboard",
   list_dashboards: "readingDashboards",
+  read_widget: "readingDashboards",
   request_branch_push: "pushingBranch",
   delete_branches: "deletingBranches",
   post_message: "postingMessage",
@@ -373,9 +387,12 @@ const BUILTIN: Record<string, ActivityKind> = {
   send_dm: "sendingDm",
   set_status: "settingStatus",
   set_reply_style: "settingReplyStyle",
+  set_call_voice: "settingVoice",
+  share_call_screen: "sharingScreen",
   commit_co_author: "settingCommitLine",
   send_feedback: "sendingFeedback",
   offer_feedback: "offeringFeedback",
+  offer_contact_us: "offeringContact",
   delete_routine: "deletingRoutine",
   run_routine_now: "runningRoutine",
   propose_team: "proposingTeam",
@@ -391,6 +408,16 @@ const BUILTIN: Record<string, ActivityKind> = {
   add_agent_to_channel: "addingAgent",
   set_channel_lead: "settingChannelLead",
 };
+
+/** Coding calls keep their app label when available. A saved step without one still says what it did. */
+const CODING_ACTIVITIES = new Map<string, ActivityKind>([
+  ["coding_projects", "listingProjects"],
+  ["import_coding_project", "addingProject"],
+  ["start_coding_task", "startingTask"],
+  ["coding_task_status", "checkingTask"],
+  ["send_coding_message", "sendingInstructions"],
+  ["stop_coding_task", "cancelingTask"],
+]);
 
 /** A computer brain's own tools (`agent.step`: Claude Code's, Codex's, OpenCode's, Grok Build's), lower-cased. */
 const OWN_TOOLS: Record<string, ActivityKind> = {
@@ -486,7 +513,8 @@ export function toolActivity(
 }
 
 function activityOf(tool: string | null | undefined, connector?: string | null, detail?: string | null): Activity {
-  let name = (tool ?? "").trim().toLowerCase();
+  const raw = (tool ?? "").trim();
+  let name = raw.toLowerCase();
   if (!name) return { kind: "thinking" };
   // An executor's MCP tool (`mcp__agentes__update_plan`): ours by its own name; another server's is that app.
   const mcp = /^mcp__([^_]+(?:_[^_]+)*)__(.+)$/.exec(name);
@@ -510,8 +538,8 @@ function activityOf(tool: string | null | undefined, connector?: string | null, 
   if (builtin) return { kind: builtin };
   // The tools on demand: looking one up (a big connector's own directory too) is ours, not an app.
   if (name === "find_tools" || name.endsWith("_find_tools")) return { kind: "findingTools" };
-  // The agent's own browser (ADR 0040) and screen (ADR 0062): not apps called "browser" and "desktop".
-  if (name.startsWith("browser_")) return { kind: "browsing" };
+  // Personal tabs share the activity label. Only the agent's own browser has a runner live view.
+  if (name === "personal_browser" || name.startsWith("browser_")) return { kind: "browsing" };
   if (name.startsWith("desktop_")) return { kind: "usingScreen" };
   if (name.startsWith("phone_")) return { kind: "testingOnPhone" };
   const label = connector?.trim();
@@ -519,6 +547,8 @@ function activityOf(tool: string | null | undefined, connector?: string | null, 
     if (isDrive(serviceKey(label))) return { kind: "readingDrive" };
     return { kind: "consulting", app: label };
   }
+  const coding = CODING_ACTIVITIES.get(codingToolBaseName(mcp ? name : raw));
+  if (coding) return { kind: coding };
   // The org's databases (`pg_<slug>_query`, ADR 0039) when the event names no connection.
   if (name.startsWith("pg_")) return { kind: "queryingDatabase" };
   const prefix = name.split(/[_.:]/)[0] ?? "";
