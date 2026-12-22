@@ -5892,6 +5892,12 @@
       "other": "{{count}} mentions of you"
     }
   },
+  "shell.unreadForYou": {
+    "value": {
+      "one": "{{count}} for you",
+      "other": "{{count}} for you"
+    }
+  },
   "shell.unreadThreads": {
     "value": {
       "one": "Threads: {{count}} with unread replies",
@@ -5903,6 +5909,15 @@
       "one": "{{count}} unread notification",
       "other": "{{count}} unread notifications"
     }
+  },
+  "shell.unreadHint": {
+    "value": "Unread"
+  },
+  "shell.unreadHintNext": {
+    "value": "Go to the next unread conversation"
+  },
+  "shell.unreadHintPrevious": {
+    "value": "Go to the previous unread conversation"
   },
   "aiChoice.autoEffort": {
     "value": "Picks how much to think for each task, on the model you picked."
@@ -9565,6 +9580,9 @@
   },
   "noAi.lockedAdmins": {
     "value": "Only an admin can connect an AI."
+  },
+  "noAi.useOwn": {
+    "value": "Use {{plan}} on {{computer}}"
   },
   "noAi.lockedRole": {
     "value": "Who connects {{name}}'s AI: an admin or whoever holds {{role}}."
@@ -23092,7 +23110,7 @@
     "value": "Drop to attach to the task"
   },
   "issues.form.dropText": {
-    "value": "Photos, videos, PDFs, spreadsheets… up to {{max}} MB each."
+    "value": "Photos, videos, PDFs, spreadsheets… up to {{max}} each."
   },
   "issues.form.createHint": {
     "value": "{{keys}} creates the task"
@@ -27067,6 +27085,18 @@
   "threads.actions.return": {
     "value": "Return to the channel"
   },
+  "threads.actions.follow": {
+    "value": "Follow thread"
+  },
+  "threads.actions.unfollow": {
+    "value": "Unfollow thread"
+  },
+  "threads.actions.followed": {
+    "value": "You now follow this thread"
+  },
+  "threads.actions.unfollowed": {
+    "value": "You no longer follow this thread"
+  },
   "threads.notes.archivedTitle": {
     "value": "Read only."
   },
@@ -30487,6 +30517,9 @@
   },
   "voice.failed": {
     "value": "Couldn't open the microphone. Try again."
+  },
+  "voice.asking": {
+    "value": "Your browser is asking for the microphone. Allow it next to the site's address to start recording."
   },
   "voice.noPlayback": {
     "value": "Can't play it right now. You can still send it or keep recording."
@@ -35814,6 +35847,15 @@
   },
   "drive.hideUploads": {
     "value": "Hide uploads"
+  },
+  "drive.cancelUpload": {
+    "value": "Cancel uploading {{name}}"
+  },
+  "drive.uploadsFailed": {
+    "value": {
+      "one": "{{count}} file wasn't uploaded",
+      "other": "{{count}} files weren't uploaded"
+    }
   },
   "drive.dropText": {
     "value": "Images, PDFs, spreadsheets, any file. To send it to a channel, drop it on the conversation."
@@ -43368,7 +43410,7 @@
     "value": "Uploading…"
   },
   "files.tooLarge": {
-    "value": "“{{name}}” is over {{max}} MB, the limit per file."
+    "value": "“{{name}}” is over {{max}}, the limit per file."
   },
   "files.dropHint": {
     "value": "Drop to upload to the Drive"
@@ -43894,6 +43936,9 @@
   },
   "errors.said.sendAgain": {
     "value": "The file didn't arrive whole. Send it again."
+  },
+  "errors.said.tooManyUploads": {
+    "value": "Too many files are uploading at once. Wait for some to finish and try again."
   },
   "errors.said.serverKey": {
     "value": "This key is set in the server's settings."
@@ -44508,7 +44553,7 @@
     "value": "Only who asked, the agent's owner or an admin can do this."
   },
   "errors.artifact.fileTooLarge": {
-    "value": "The file is over {{max}} MB, the limit per file."
+    "value": "The file is over {{max}}, the limit per file."
   },
   "errors.artifact.notVersioned": {
     "value": "An image, a video or a recording has no versions. Send it as a new file."
@@ -56222,7 +56267,7 @@
     "value": "One user per agent: each one has its own folder."
   },
   "computerSetup.specs": {
-    "value": "{{cpus}} CPUs · {{memoryGb}} GB of memory · {{diskGb}} GB of disk"
+    "value": "{{cpus}} CPUs · {{memoryGb}} GB of memory · {{storage}} of storage"
   },
   "computerSetup.chip.preparing": {
     "value": "Being prepared"
@@ -65439,6 +65484,9 @@
   "call.page.fullScreen": {
     "value": "Full screen"
   },
+  "call.page.focus": {
+    "value": "Focus view"
+  },
   "call.page.inCall": {
     "value": "In the call"
   },
@@ -65495,6 +65543,18 @@
   },
   "call.tile.unmuteForMe": {
     "value": "Unmute for me"
+  },
+  "call.tile.pin": {
+    "value": "Pin for me"
+  },
+  "call.tile.unpin": {
+    "value": "Unpin"
+  },
+  "call.tile.pinName": {
+    "value": "Pin {{name}} for me"
+  },
+  "call.tile.unpinName": {
+    "value": "Unpin {{name}}"
   },
   "call.tile.muteForAll": {
     "value": "Mute for everyone"

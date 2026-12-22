@@ -2391,10 +2391,15 @@
     "unreadMark": "Ongelezen",
     "unreadMentions_one": "{{count}} vermelding van jou",
     "unreadMentions_other": "{{count}} vermeldingen van jou",
+    "unreadForYou_one": "{{count}} voor jou",
+    "unreadForYou_other": "{{count}} voor jou",
     "unreadThreads_one": "Threads: {{count}} met ongelezen antwoorden",
     "unreadThreads_other": "Threads: {{count}} met ongelezen antwoorden",
     "unreadNotifications_one": "{{count}} ongelezen melding",
-    "unreadNotifications_other": "{{count}} ongelezen meldingen"
+    "unreadNotifications_other": "{{count}} ongelezen meldingen",
+    "unreadHint": "Ongelezen",
+    "unreadHintNext": "Naar het volgende ongelezen gesprek",
+    "unreadHintPrevious": "Naar het vorige ongelezen gesprek"
   },
   "aiChoice": {
     "autoEffort": "Kiest per taak hoeveel er wordt nagedacht, met het model dat je koos."
@@ -3892,6 +3897,7 @@
     "action": "Koppelen",
     "locked": "Wie de AI van {{name}} koppelt: een beheerder, met een API-sleutel, of {{owner}}, met een eigen abonnement.",
     "lockedAdmins": "Alleen een beheerder kan een AI koppelen.",
+    "useOwn": "{{plan}} op {{computer}} gebruiken",
     "lockedRole": "Wie de AI van {{name}} koppelt: een beheerder of wie de rol {{role}} heeft.",
     "lockedOwner": "Alleen de eigenaar van de agent koppelt er een abonnement aan.",
     "rightHand": {
@@ -9574,7 +9580,7 @@
       "addCriterion": "Criterium toevoegen",
       "removeCriterion": "Criterium weghalen",
       "drop": "Loslaten om aan de taak toe te voegen",
-      "dropText": "Foto's, video's, pdf's, spreadsheets… tot {{max}} MB per bestand.",
+      "dropText": "Foto's, video's, pdf's, spreadsheets… tot {{max}} per bestand.",
       "createHint": "{{keys}} maakt de taak"
     },
     "back": "Taken",
@@ -11201,7 +11207,11 @@
       "archive": "Archiveren",
       "unarchive": "Uit archief halen",
       "move": "Uit het kanaal halen",
-      "return": "Terugzetten in het kanaal"
+      "return": "Terugzetten in het kanaal",
+      "follow": "Thread volgen",
+      "unfollow": "Thread niet meer volgen",
+      "followed": "Je volgt deze thread nu",
+      "unfollowed": "Je volgt deze thread niet meer"
     },
     "notes": {
       "archivedTitle": "Alleen lezen.",
@@ -12625,6 +12635,7 @@
     "blockedWeb": "De microfoon is geblokkeerd. Sta hem toe via het slotje naast het adres van de site.",
     "noMic": "Geen microfoon gevonden.",
     "failed": "Kon de microfoon niet openen. Probeer het opnieuw.",
+    "asking": "Je browser vraagt om de microfoon. Sta hem toe naast het adres van de site om te beginnen met opnemen.",
     "noPlayback": "Kan nu niet afspelen. Je kunt het nog steeds versturen of verder opnemen.",
     "cantPlay": "Kon de audio niet afspelen.",
     "settings": {
@@ -14803,6 +14814,9 @@
     "uploadDone": "klaar",
     "uploadFailed": "mislukt",
     "hideUploads": "Uploads verbergen",
+    "cancelUpload": "Uploaden van {{name}} annuleren",
+    "uploadsFailed_one": "{{count}} bestand is niet geüpload",
+    "uploadsFailed_other": "{{count}} bestanden zijn niet geüpload",
     "dropText": "Afbeeldingen, pdf's, spreadsheets, elk bestand. Wil je het naar een kanaal sturen, sleep het dan naar het gesprek.",
     "trashNote": "Wie het heeft gemaakt, de agent erom heeft gevraagd, eigenaar van de agent is, of een beheerder kan het herstellen.",
     "trashEmptyText": "Wat in de Drive verwijderd wordt, blijft hier 30 dagen staan.",
@@ -17881,7 +17895,7 @@
     "uploaded": "“{{name}}” staat in de Drive.",
     "uploadVersion": "Nieuwe versie uploaden",
     "uploadingVersion": "Uploaden…",
-    "tooLarge": "“{{name}}” is groter dan {{max}} MB, de limiet per bestand.",
+    "tooLarge": "“{{name}}” is groter dan {{max}}, de limiet per bestand.",
     "dropHint": "Loslaten om te uploaden naar de Drive",
     "previewLoading": "Het voorbeeld laden…",
     "previewFailed": "Kon het voorbeeld niet tonen. Download het bestand om het te openen.",
@@ -18090,6 +18104,7 @@
       "testFirst": "Test de verbinding met deze gegevens voordat je hem aanzet.",
       "voiceLength": "De opname is te lang of te kort.",
       "sendAgain": "Het bestand is niet heel aangekomen. Stuur het opnieuw.",
+      "tooManyUploads": "Er worden te veel bestanden tegelijk geüpload. Wacht tot er een paar klaar zijn en probeer het opnieuw.",
       "serverKey": "Deze sleutel staat in de instellingen van de server.",
       "input": "Dat lukte niet. Controleer wat je hebt ingevuld en probeer het opnieuw.",
       "conflict": "Dat kan nu niet. Vernieuw en probeer het opnieuw.",
@@ -18344,7 +18359,7 @@
       "answerForbidden": "Alleen wie het vroeg, de eigenaar van de agent of een beheerder kan dit doen."
     },
     "artifact": {
-      "fileTooLarge": "Het bestand is groter dan {{max}} MB, de limiet per bestand.",
+      "fileTooLarge": "Het bestand is groter dan {{max}}, de limiet per bestand.",
       "notVersioned": "Een afbeelding, video of opname heeft geen versies. Stuur het als een nieuw bestand.",
       "fileRequired": "Kies een bestand om te uploaden.",
       "fileNameRequired": "Het bestand heeft een naam nodig.",
@@ -23225,7 +23240,7 @@
     "titleInSentence": "de computer van {{org}}",
     "titleInSentencePersonal": "de computer van je agents",
     "users": "Eén gebruiker per agent: elk heeft een eigen map.",
-    "specs": "{{cpus}} CPU's · {{memoryGb}} GB geheugen · {{diskGb}} GB schijfruimte",
+    "specs": "{{cpus}} CPU's · {{memoryGb}} GB geheugen · {{storage}} opslag",
     "chip": {
       "preparing": "Wordt voorbereid",
       "capacity": "In de wachtrij",
@@ -27107,6 +27122,7 @@
       "chat": "Chat",
       "beside": "Naast het gesprek",
       "fullScreen": "Volledig scherm",
+      "focus": "Focusweergave",
       "inCall": "In het gesprek",
       "hands": "Opgestoken handen",
       "agent": "Agent",
@@ -27128,6 +27144,10 @@
       "letSpeak": "Weer laten praten",
       "muteForMe": "Dempen voor mij",
       "unmuteForMe": "Geluid aan voor mij",
+      "pin": "Vastzetten voor mij",
+      "unpin": "Losmaken",
+      "pinName": "{{name}} vastzetten voor mij",
+      "unpinName": "{{name}} losmaken",
       "muteForAll": "Dempen voor iedereen",
       "mutedForYou": "Gedempt voor jou",
       "poorLink": "Zwakke verbinding",

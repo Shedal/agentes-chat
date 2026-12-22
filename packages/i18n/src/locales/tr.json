@@ -2390,10 +2390,15 @@
     "unreadMark": "Okunmadı",
     "unreadMentions_one": "Sizden {{count}} bahsetme",
     "unreadMentions_other": "Sizden {{count}} bahsetme",
+    "unreadForYou_one": "Sizin için {{count}}",
+    "unreadForYou_other": "Sizin için {{count}}",
     "unreadThreads_one": "Konular: okunmamış yanıtı olan {{count}} konu",
     "unreadThreads_other": "Konular: okunmamış yanıtı olan {{count}} konu",
     "unreadNotifications_one": "{{count}} okunmamış bildirim",
-    "unreadNotifications_other": "{{count}} okunmamış bildirim"
+    "unreadNotifications_other": "{{count}} okunmamış bildirim",
+    "unreadHint": "Okunmamış",
+    "unreadHintNext": "Sonraki okunmamış sohbete git",
+    "unreadHintPrevious": "Önceki okunmamış sohbete git"
   },
   "aiChoice": {
     "autoEffort": "Seçtiğin modelde her görev için ne kadar düşüneceğini seçer."
@@ -3874,6 +3879,7 @@
     "action": "Bağla",
     "locked": "{{name}} için yapay zekayı kim bağlar: API anahtarıyla bir yönetici ya da kendi planıyla {{owner}}.",
     "lockedAdmins": "Yapay zekayı yalnızca bir yönetici bağlayabilir.",
+    "useOwn": "{{computer}} üzerinde {{plan}} kullan",
     "lockedRole": "{{name}} için yapay zekayı kim bağlar: bir yönetici ya da {{role}} rolüne sahip olanlar.",
     "lockedOwner": "Ajana planı yalnızca sahibi bağlar.",
     "rightHand": {
@@ -9481,7 +9487,7 @@
       "addCriterion": "Kriter ekle",
       "removeCriterion": "Kriteri kaldır",
       "drop": "Göreve eklemek için bırakın",
-      "dropText": "Fotoğraf, video, PDF, tablo… dosya başına en fazla {{max}} MB.",
+      "dropText": "Fotoğraf, video, PDF, tablo… dosya başına en fazla {{max}}.",
       "createHint": "{{keys}} görevi oluşturur"
     },
     "back": "Görevler",
@@ -11094,7 +11100,11 @@
       "archive": "Arşivle",
       "unarchive": "Arşivden çıkar",
       "move": "Kanaldan çıkar",
-      "return": "Kanala geri döndür"
+      "return": "Kanala geri döndür",
+      "follow": "İleti dizisini takip et",
+      "unfollow": "İleti dizisini takip etmeyi bırak",
+      "followed": "Artık bu ileti dizisini takip ediyorsunuz",
+      "unfollowed": "Artık bu ileti dizisini takip etmiyorsunuz"
     },
     "notes": {
       "archivedTitle": "Salt okunur.",
@@ -12489,6 +12499,7 @@
     "blockedWeb": "Mikrofon engellendi. Site adresinin yanındaki kilit simgesinden izin verin.",
     "noMic": "Mikrofon bulunamadı.",
     "failed": "Mikrofon açılamadı. Tekrar deneyin.",
+    "asking": "Tarayıcınız mikrofon izni istiyor. Kayda başlamak için site adresinin yanından izin verin.",
     "noPlayback": "Şu anda oynatılamıyor. Yine de gönderebilir veya kayda devam edebilirsiniz.",
     "cantPlay": "Ses oynatılamadı.",
     "settings": {
@@ -14663,6 +14674,9 @@
     "uploadDone": "tamam",
     "uploadFailed": "başarısız",
     "hideUploads": "Yüklemeleri gizle",
+    "cancelUpload": "{{name}} yüklemesini iptal et",
+    "uploadsFailed_one": "{{count}} dosya yüklenemedi",
+    "uploadsFailed_other": "{{count}} dosya yüklenemedi",
     "dropText": "Görseller, PDF'ler, e-tablolar, her türlü dosya. Bir kanala göndermek için konuşmanın üzerine bırakın.",
     "trashNote": "Onu oluşturan, ajandan isteyen, ajanın sahibi veya bir yönetici geri yükleyebilir.",
     "trashEmptyText": "Drive'da silinenler 30 gün burada kalır.",
@@ -17741,7 +17755,7 @@
     "uploaded": "“{{name}}” Drive'da.",
     "uploadVersion": "Yeni sürüm yükle",
     "uploadingVersion": "Yükleniyor…",
-    "tooLarge": "“{{name}}”, dosya başına sınır olan {{max}} MB'ı aşıyor.",
+    "tooLarge": "“{{name}}”, dosya başına sınır olan {{max}} değerini aşıyor.",
     "dropHint": "Drive'a yüklemek için bırakın",
     "previewLoading": "Önizleme yükleniyor…",
     "previewFailed": "Önizleme gösterilemedi. Açmak için dosyayı indirin.",
@@ -17950,6 +17964,7 @@
       "testFirst": "Açmadan önce bağlantıyı bu ayarlarla test edin.",
       "voiceLength": "Kayıt çok uzun veya çok kısa.",
       "sendAgain": "Dosya tam olarak ulaşmadı. Yeniden gönderin.",
+      "tooManyUploads": "Aynı anda çok fazla dosya yükleniyor. Birkaçının bitmesini bekleyip tekrar dene.",
       "serverKey": "Bu anahtar sunucunun ayarlarında tanımlı.",
       "input": "Olmadı. Doldurduklarınızı kontrol edip tekrar deneyin.",
       "conflict": "Bu şu anda yapılamıyor. Yenileyip tekrar deneyin.",
@@ -18204,7 +18219,7 @@
       "answerForbidden": "Bunu yalnızca isteyen kişi, ajanın sahibi veya bir yönetici yapabilir."
     },
     "artifact": {
-      "fileTooLarge": "Dosya, dosya başına sınır olan {{max}} MB'ı aşıyor.",
+      "fileTooLarge": "Dosya, dosya başına sınır olan {{max}} değerini aşıyor.",
       "notVersioned": "Bir görselin, videonun veya kaydın sürümü olmaz. Yeni bir dosya olarak gönder.",
       "fileRequired": "Yüklenecek bir dosya seçin.",
       "fileNameRequired": "Dosyanın bir adı olmalı.",
@@ -23024,7 +23039,7 @@
     "titleInSentence": "{{org}} bilgisayarı",
     "titleInSentencePersonal": "ajanlarınızın bilgisayarı",
     "users": "Her ajan için bir kullanıcı: her birinin kendi klasörü var.",
-    "specs": "{{cpus}} CPU · {{memoryGb}} GB bellek · {{diskGb}} GB disk",
+    "specs": "{{cpus}} CPU · {{memoryGb}} GB bellek · {{storage}} depolama",
     "chip": {
       "preparing": "Hazırlanıyor",
       "capacity": "Sırada",
@@ -26844,6 +26859,7 @@
       "chat": "Sohbet",
       "beside": "Aramanın yanında",
       "fullScreen": "Tam ekran",
+      "focus": "Odak görünümü",
       "inCall": "Aramada",
       "hands": "Kaldırılan eller",
       "agent": "Ajan",
@@ -26865,6 +26881,10 @@
       "letSpeak": "Yeniden konuşsun",
       "muteForMe": "Benim için sesi kapat",
       "unmuteForMe": "Benim için sesi aç",
+      "pin": "Benim için sabitle",
+      "unpin": "Sabitlemeyi kaldır",
+      "pinName": "{{name}} benim için sabitle",
+      "unpinName": "{{name}} sabitlemesini kaldır",
       "muteForAll": "Herkes için sesi kapat",
       "mutedForYou": "Sizin için sesi kapalı",
       "poorLink": "Zayıf bağlantı",

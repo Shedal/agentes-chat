@@ -708,7 +708,7 @@ test("stores, audits and resets a native delegation preference", async () => {
 
 test("sends native delegation only to compatible runners and brains", () => {
   const protocol = NATIVE_DELEGATION_PROTOCOL;
-  expect(protocol).toBe(123);
+  expect(protocol).toBe(124);
   expect(MACHINE_PROTOCOL_VERSION).toBeGreaterThanOrEqual(protocol);
   const on = { nativeDelegation: true };
   const off = { nativeDelegation: false };
