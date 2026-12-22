@@ -5,6 +5,7 @@ import {
   type Executor,
   eq,
   inArray,
+  isNotNull,
   isNull,
   notInArray,
   or,
@@ -18,7 +19,6 @@ import { modelInfo } from "@agenteschat/providers";
 import { CAMERA_SCENES } from "@agenteschat/ui/camera/catalog";
 import { plainLine } from "@agenteschat/ui/markdown";
 import { type ArtifactDeps, createFileArtifact } from "../artifacts";
-import { browserOnDesktop } from "../browser/handoff";
 import { findMember, plainName } from "../chat-tools";
 import { isConfidential, stubOf } from "../confidential";
 import { nowLine, zoneOf } from "../context";
@@ -47,11 +47,12 @@ import {
   personLeft,
   publishCall,
   setCallMedia,
+  setScreenBy,
 } from "./calls";
 import { agentCamera, officeLinks } from "./camera";
 import { markedLine } from "./recap";
 import { applyRecordingEvent, liveRecordingOf, startRecording, stopRecording } from "./recordings";
-import { callScreenOffJob } from "./tools";
+import { callScreenOffJob, callScreenShows } from "./tools";
 import type { CallRoomEvent, VoiceEvent } from "./types";
 import {
   parseAside,
@@ -224,7 +225,9 @@ async function applyOne(deps: BridgeDeps, call: CallRow, event: VoiceEvent): Pro
       const who = identityOf(event.identity);
       if (!who) return false;
       const { micOn, cameraOn, screenOn } = event;
-      return setCallMedia(db, call.id, who, { micOn, cameraOn, screenOn });
+      const changed = await setCallMedia(db, call.id, who, { micOn, cameraOn, screenOn });
+      if (event.screenAsked && screenOn && who.kind === "agent") await setScreenBy(db, call.id, who.id, "ask");
+      return changed;
     }
     case "activity": {
       if (call.state !== "live") return false;
@@ -474,8 +477,7 @@ export async function voiceContext(deps: BridgeDeps, callId: string, agentId: st
       persona: agent.instructions.slice(0, CONTEXT_TEXT),
       // It may show its computer's screen in the call when asked (the apps show its live view on its tile).
       computer: (await toolMachineId(db, agent)) !== null,
-      // Its browser runs on its desktop, the one view a call's tile shows: else nothing it does there can show.
-      screen: await browserOnDesktop(db, call.orgId, agentId),
+      screen: await callScreenShows({ db, orgId: call.orgId, agentId, channelId: call.channelId }),
       // The room its camera shows, so it knows where people see it.
       ...(camera ? { camera } : {}),
       // Another agent in the call with a link in common sits in its shared office, when both rooms are offices.
@@ -1044,8 +1046,14 @@ export async function sayRunAnswer(
     return;
   }
   if (call?.state !== "live" || p?.state !== "in") return;
-  const line = async (key: string, vars?: Record<string, string>) =>
-    serverText(await personLocale(db, input.personId ?? null), `call.spoken.${key}`, vars);
+  const line = async (key: string, vars?: Record<string, string>) => {
+    const person = input.personId ?? null;
+    return serverText(
+      await personLocale(db, person, await spokenLang(db, call.id, person)),
+      `call.spoken.${key}`,
+      vars,
+    );
+  };
   let text = "";
   if (status === "done") {
     const [answer] = await db
@@ -1075,6 +1083,19 @@ export async function sayRunAnswer(
   } else if (status === "waiting_approval") text = await line("approval");
   else if (status === "failed") text = await line("failed");
   await deps.voice.say(call.orgId, call.id, input.agentId, text, p.voiceId);
+}
+
+/** The language a person speaks in a call: the one most of their last lines are in, which need not be their app's. */
+async function spokenLang(db: Executor, callId: string, userId: string | null) {
+  if (!userId) return null;
+  const last = await db
+    .select({ lang: callUtterances.lang })
+    .from(callUtterances)
+    .where(and(eq(callUtterances.callId, callId), eq(callUtterances.userId, userId), isNotNull(callUtterances.lang)))
+    .orderBy(desc(callUtterances.startMs))
+    .limit(5);
+  const times = (lang: string | null) => last.filter((l) => l.lang === lang).length;
+  return last.reduce<string | null>((best, l) => (times(l.lang) > times(best) ? l.lang : best), null);
 }
 
 /**

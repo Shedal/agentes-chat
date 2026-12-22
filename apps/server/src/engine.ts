@@ -814,6 +814,7 @@ export function buildEngine(o: EngineOptions) {
       );
     },
     phonesChanged: deviceWaits.phonesChanged,
+    callsStayHere: (orgId: string) => egressRelay.carriesReads(orgId),
   };
   machineHub.setMissionHooks(hooks);
   // The agent's Chrome started ahead of its first command (ADR 0040 §11): a head start, so a refusal costs nothing.
@@ -1141,7 +1142,6 @@ export function buildEngine(o: EngineOptions) {
     // An agent's GIF after a light reply (ADR 0091): none without the server's GIF provider.
     gifs: adapters.gifs ?? null,
     log: o.log,
-    maxToolTurns: config.AGENT_MAX_TOOL_TURNS,
     signInConcurrency: config.CLAUDE_PLAN_CONCURRENCY,
     // A run started on a person's message holds its first model call while they are still typing (ADR 0112), and
     // Claude's API reads the prompt into its cache meanwhile.
