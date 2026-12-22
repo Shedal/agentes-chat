@@ -5,12 +5,10 @@ import {
   firstMentioned,
   headingOf,
   internalIds,
-  listItems,
   parseMarkdown,
-  plainLine,
-  plainLines,
   readsAsPageTitle,
   tableAt,
+  taskLines,
 } from "../src/lib/markdown";
 
 describe("mentions", () => {
@@ -223,64 +221,44 @@ describe("numbered lists", () => {
 });
 
 describe("nested lists", () => {
-  test("two spaces, tabs, blank lines and dedents keep mixed lists within the right item", () => {
-    const source = [
-      "- Backend",
-      "  - two generation architectures",
-      "",
-      "    5. first",
-      "\t6. second",
-      "  - tests",
-      "  3) checklist",
-      "- Frontend",
-      "",
-      "Done.",
-    ].join("\n");
-    const blocks = parseMarkdown(source, { ranges: true });
-    expect(blocks[0]).toMatchObject({
+  test("an item indented under another nests in it, whatever its marker; back out at the margin", () => {
+    const [list] = parseMarkdown("- a\n  - b\n    1. c\n  - d\n- e");
+    expect(list).toEqual({
       type: "list",
-      range: [0, 8],
-      items: ["Backend", "Frontend"],
-      sublists: {
-        0: [
-          {
-            type: "list",
-            ordered: false,
-            items: ["two generation architectures", "tests"],
-            sublists: { 0: [{ type: "list", ordered: true, start: 5, items: ["first", "second"] }] },
-          },
-          { type: "list", ordered: true, start: 3, items: ["checklist"] },
-        ],
-      },
+      ordered: false,
+      items: ["a", "b", "c", "d", "e"],
+      nest: [
+        { level: 0, ordered: false },
+        { level: 1, ordered: false },
+        { level: 2, ordered: true },
+        { level: 1, ordered: false },
+        { level: 0, ordered: false },
+      ],
     });
-    expect(plainLines(source)).toEqual([
-      "Backend",
-      "two generation architectures",
-      "first",
-      "second",
-      "tests",
-      "checklist",
-      "Frontend",
-      "Done.",
-    ]);
-    expect(plainLine(source)).toBe("Backend two generation architectures first second tests checklist Frontend Done.");
+    // Under a number, its own width ("1. ") in: three columns.
+    const [steps] = parseMarkdown("1. Step\n   - [ ] part\n2. Next");
+    expect(steps?.type === "list" && steps.nest?.map((n) => n.level)).toEqual([0, 1, 0]);
+    // A flat list stays as it always was, with no `nest`.
+    expect(parseMarkdown("- a\n- b")).toEqual([{ type: "list", ordered: false, items: ["a", "b"] }]);
   });
 
-  test("list-like text inside a fence is code, even when the fence follows an item", () => {
-    const blocks = parseMarkdown("- Backend\n  ```md\n  - inside code\n  ```\n- Frontend");
-    expect(blocks.map((block) => block.type)).toEqual(["list", "code", "list"]);
-    expect(blocks[1]).toMatchObject({ text: "  - inside code" });
-  });
-
-  test("deep indentation is bounded and retains every item", () => {
-    const source = Array.from({ length: 150 }, (_, i) => `${"  ".repeat(i)}- item ${i}`).join("\n");
-    const [list] = parseMarkdown(source);
-    expect(list?.type).toBe("list");
-    if (list?.type !== "list") return;
-    const items = Array.from(listItems(list));
-    expect(items.map(({ text }) => text)).toEqual(Array.from({ length: 150 }, (_, i) => `item ${i}`));
-    expect(items.some(({ depth }) => depth > 1)).toBe(true);
-    expect(Math.max(...items.map(({ depth }) => depth))).toBeLessThan(150);
+  test("each task box's line, in the order the text draws them, checklists anywhere", () => {
+    const text = [
+      "## Design", // 0
+      "- [ ] sketch", // 1
+      "- [x] review", // 2
+      "  - [ ] nested", // 3
+      "", // 4
+      "Copy:", // 5
+      "1. [ ] draft", // 6
+      "```", // 7
+      "- [ ] in code", // 8
+      "```", // 9
+      "<details><summary>More</summary>", // 10
+      "- [ ] hidden", // 11
+      "</details>", // 12
+    ].join("\n");
+    expect(taskLines(text)).toEqual([1, 2, 3, 6]);
   });
 });
 

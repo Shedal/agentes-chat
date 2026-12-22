@@ -1,8 +1,8 @@
 import type { WikiPageSummary } from "@agenteschat/client";
 import {
   headingOf,
-  listAt,
-  listItems,
+  indentOf,
+  nestLevel,
   parseWikiToken,
   type TableAlign,
   tableAt,
@@ -91,8 +91,9 @@ export type DocRun = { kind: "text"; text: string } | { kind: "link"; title: str
 export type DocBlock =
   | { kind: "heading"; level: number; runs: DocRun[] }
   | { kind: "paragraph"; runs: DocRun[] }
-  | { kind: "bullet"; runs: DocRun[]; ordinal: string | null; depth: number }
-  | { kind: "task"; runs: DocRun[]; done: boolean; line: number; depth: number }
+  /** `level`: how deep it is nested under the items above it (0 at its list's own depth). */
+  | { kind: "bullet"; runs: DocRun[]; ordinal: string | null; level: number }
+  | { kind: "task"; runs: DocRun[]; done: boolean; line: number; level: number }
   | { kind: "quote"; runs: DocRun[] }
   | { kind: "code"; text: string }
   | { kind: "table"; header: string[]; rows: string[][]; align: TableAlign[] }
@@ -118,6 +119,8 @@ export function docBlocks(body: string): DocBlock[] {
   const out: DocBlock[] = [];
   const lines = body.split("\n");
   let para: string[] = [];
+  // The indents of the list levels open above the line (`nestLevel`).
+  let open: number[] = [];
   const flush = () => {
     if (para.length) out.push({ kind: "paragraph", runs: docRuns(para.join("\n")) });
     para = [];
@@ -150,38 +153,25 @@ export function docBlocks(body: string): DocBlock[] {
       continue;
     }
     const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+    const task = /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s?(.*)$/.exec(line);
+    const bullet = /^\s*(?:[-*+•]|(\d+)[.)])\s+(.*)$/.exec(line);
     const quote = /^>\s?(.*)$/.exec(line);
+    const level = task || bullet ? nestLevel(indentOf(line), open) : 0;
+    // Words at the margin end the list; indented ones are an item's own lines.
+    if (!task && !bullet && indentOf(line) === 0) open = [];
     if (heading) {
       flush();
       out.push({ kind: "heading", level: heading[1]?.length ?? 2, runs: docRuns(heading[2] ?? "") });
+    } else if (task) {
+      flush();
+      out.push({ kind: "task", runs: docRuns(task[2] ?? ""), done: task[1] !== " ", line: n, level });
+    } else if (bullet) {
+      flush();
+      out.push({ kind: "bullet", runs: docRuns(bullet[2] ?? ""), ordinal: bullet[1] ?? null, level });
     } else if (quote) {
       flush();
       out.push({ kind: "quote", runs: docRuns(quote[1] ?? "") });
-    } else {
-      const sourceLines: number[] = [];
-      const found = listAt(lines, n, "\n", (at) => sourceLines.push(at));
-      if (!found) {
-        para.push(line);
-        continue;
-      }
-      flush();
-      let item = 0;
-      for (const { text, ordinal, depth } of listItems(found.list)) {
-        const at = sourceLines[item++] as number;
-        const task = /^\s*[-*]\s+\[([ xX])\]/.exec(lines[at] ?? "");
-        if (task) {
-          out.push({ kind: "task", runs: docRuns(text.slice(3).trim()), done: task[1] !== " ", line: at, depth });
-        } else {
-          out.push({
-            kind: "bullet",
-            runs: docRuns(text.trimEnd()),
-            ordinal: ordinal === undefined ? null : String(ordinal),
-            depth,
-          });
-        }
-      }
-      n = found.next - 1;
-    }
+    } else para.push(line);
   }
   flush();
   return out;

@@ -1,4 +1,4 @@
-import { listItems, parseMarkdown, plainInline } from "@agenteschat/ui/markdown";
+import { parseMarkdown, plainInline } from "@agenteschat/ui/markdown";
 import { type Block, blockGap, blocksOf, type Inline, LIST_DEPTH_INDENT, TEXT_RHYTHM } from "./logic";
 
 /**
@@ -230,14 +230,22 @@ export function selectableText(body: string): string {
       case "paragraph":
       case "heading":
         return [plain(b.text)];
-      case "list":
+      case "list": {
+        const next: number[] = [];
         return [
-          Array.from(
-            listItems(b),
-            ({ text, depth, ordinal }) =>
-              `${"  ".repeat(depth)}${ordinal === undefined ? "•" : `${ordinal}.`} ${plain(text)}`,
-          ).join("\n"),
+          b.items
+            .map((text, i) => {
+              const item = b.nest?.[i];
+              const level = item?.level ?? 0;
+              next.length = level + 1;
+              const ordinal = next[level] ?? (level === 0 ? b.start : item?.start) ?? 1;
+              next[level] = ordinal + 1;
+              const marker = (item?.ordered ?? b.ordered) ? `${ordinal}.` : "•";
+              return `${"  ".repeat(level)}${marker} ${plain(text)}`;
+            })
+            .join("\n"),
         ];
+      }
       case "quote":
         return [b.lines.map(plain).join("\n")];
       case "code":

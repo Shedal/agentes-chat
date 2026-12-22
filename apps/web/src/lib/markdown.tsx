@@ -4,11 +4,14 @@ import { linkPill, sitePill } from "@agenteschat/client/lib/link-pills";
 import {
   headingId,
   INLINE,
-  type MdList,
+  type MdBlock,
   MENTION,
   parseMarkdown,
   parseWikiToken,
+  plainInline,
   SAFE_URL,
+  TASK_ITEM,
+  taskLines,
 } from "@agenteschat/client/lib/markdown";
 import { parseFileLink, parseMessageLink } from "@agenteschat/client/lib/message-links";
 import { splitPhones } from "@agenteschat/client/lib/phones";
@@ -288,45 +291,13 @@ export interface MarkdownProps {
   className?: string;
   /** The blocks without a wrapper of their own: a `<details>`'s body, inside its parent's. */
   bare?: boolean;
+  /** Single line breaks kept (a message's reading) in a document too; a message keeps them always. */
+  breaks?: boolean;
+  /** Its task boxes tick and clear: the box on this line of the source was pressed (`toggleTask` in the wiki's lib). */
+  onToggleTask?: (line: number) => void;
 }
 
-const TASK = /^\[( |x|X)\]\s+([\s\S]*)$/;
 const CALLOUT = /^\[!([\w-]+)\][+-]?\s*(.*)$/i;
-
-/** Each child list belongs to its parent <li>. */
-function renderList(
-  list: MdList,
-  key: string,
-  inline: (text: string, key: string) => ReactNode,
-  message: boolean,
-): ReactNode {
-  const L = list.ordered ? "ol" : "ul";
-  const from = message && list.start !== undefined ? { counterReset: `md-ol ${list.start - 1}` } : undefined;
-  return (
-    <L key={key} start={list.start} style={from} role={message ? "list" : undefined}>
-      {list.items.map((item, index) => {
-        const itemKey = `${key}-${index}`;
-        const children = list.sublists?.[index] ?? [];
-        const task = item.match(TASK);
-        const done = task && task[1] !== " ";
-        return (
-          <li key={itemKey} className={task ? "md__task" : undefined} data-done={done || undefined}>
-            {task ? (
-              <span className="md__task-line">
-                <span className="md__task-box" role="img" aria-label={done ? "✓" : "○"} />
-                <span className="md__task-label">{inline(task[2] ?? "", itemKey)}</span>
-              </span>
-            ) : (
-              inline(item, itemKey)
-            )}
-            {children.map((child, i) => renderList(child, `${itemKey}-list${i}`, inline, message))}
-          </li>
-        );
-      })}
-    </L>
-  );
-}
-
 /**
  * Texts parsed already, by source: a row drawn again (the conversation opened again, scrolled back to) shows its
  * words without parsing them again. Never mutated. Weighed by characters, not texts: the wiki editor's preview parses
@@ -334,11 +305,11 @@ function renderList(
  */
 export const PARSED_CHARS = 1_000_000;
 const PARSED = new BoundedMap<string, ReturnType<typeof parseMarkdown>>(PARSED_CHARS, (key) => key.length);
-export function parsedMarkdown(source: string, message: boolean) {
-  const key = `${message ? "m" : "d"}${source}`;
+export function parsedMarkdown(source: string, breaks: boolean) {
+  const key = `${breaks ? "m" : "d"}${source}`;
   let blocks = PARSED.get(key);
   if (!blocks) {
-    blocks = parseMarkdown(source, { breaks: message, details: true });
+    blocks = parseMarkdown(source, { breaks, details: true });
     PARSED.set(key, blocks);
   }
   return blocks;
@@ -364,12 +335,86 @@ export function Markdown({
   excerpt,
   className,
   bare,
+  breaks,
+  onToggleTask,
 }: MarkdownProps) {
   const message = variant === "message";
+  const lineBreaks = message || Boolean(breaks);
   const inline = (text: string, k: string) =>
     renderInline(text, k, mention, wikiLink, embed, channel, undefined, idRef);
   // Parsed once per source (a streaming row re-renders every reveal frame); never mutated.
-  const all = useMemo(() => parsedMarkdown(source, message), [source, message]);
+  const all = useMemo(() => parsedMarkdown(source, lineBreaks), [source, lineBreaks]);
+  // The boxes in the order `taskLines` counts them (the lists' own, in reading order), and the line of each.
+  const ticks = Boolean(onToggleTask);
+  const taskAt = useMemo(() => (ticks ? taskLines(source) : []), [ticks, source]);
+  let tasks = 0;
+  /** An item, and under it the items nested in it (`kids`, drawn after its own box is counted). */
+  const item = (text: string, k: string, kids: () => ReactNode) => {
+    // "- [ ] tarefa" / "- [x] feita": a task with our own box, which ticks when the text lets it.
+    const task = text.match(TASK_ITEM);
+    if (!task) {
+      return (
+        <li key={k}>
+          {inline(text, k)}
+          {kids()}
+        </li>
+      );
+    }
+    const done = task[1] !== " ";
+    const line = taskAt[tasks++];
+    const words = task[2] ?? "";
+    return (
+      <li key={k} className="md__task" data-done={done || undefined}>
+        {onToggleTask && line !== undefined ? (
+          // biome-ignore lint/a11y/useSemanticElements: the reader's own drawn box (`.md__task-box`), which a native input can't wear
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={done}
+            aria-label={plainInline(words)}
+            className="md__task-box"
+            onClick={(e) => {
+              // Inside a field that opens its editor on a press: the box only ticks.
+              e.stopPropagation();
+              onToggleTask(line);
+            }}
+          />
+        ) : (
+          <span className="md__task-box" role="img" aria-label={done ? "✓" : "○"} />
+        )}
+        <span className="md__task-text">{inline(words, k)}</span>
+        {kids()}
+      </li>
+    );
+  };
+  /** A list's items from `from` to `to` at `depth`, each with the deeper ones after it nested inside it. */
+  const items = (b: Extract<MdBlock, { type: "list" }>, k: string, from: number, to: number, depth: number) => {
+    const level = (j: number) => b.nest?.[j]?.level ?? 0;
+    const out: ReactNode[] = [];
+    for (let j = from; j < to; ) {
+      let end = j + 1;
+      while (end < to && level(end) > depth) end++;
+      const sub = j + 1;
+      const last = end;
+      out.push(
+        item(b.items[j] ?? "", `${k}-${j}`, () => {
+          if (last === sub) return null;
+          const L = b.nest?.[sub]?.ordered ? "ol" : "ul";
+          const start = b.nest?.[sub]?.start;
+          return (
+            <L
+              start={start}
+              style={message && start !== undefined ? { counterReset: `md-ol ${start - 1}` } : undefined}
+            >
+              {items(b, k, sub, last, depth + 1)}
+            </L>
+          );
+        }),
+      );
+      j = end;
+    }
+    return out;
+  };
   const [first] = all;
   const parsed =
     title && first?.type === "heading" && first.level === 1 && first.text.trim() === title.trim() ? all.slice(1) : all;
@@ -405,8 +450,17 @@ export function Markdown({
         if (lang === "mermaid" && !excerpt) return <MermaidOrCode key={k} text={b.text} />;
         return <CodeBlock key={k} lang={b.lang} text={b.text} />;
       }
-      case "list":
-        return renderList(b, k, inline, message);
+      case "list": {
+        const L = b.ordered ? "ol" : "ul";
+        // A message draws its own numbers (layout.css `.md--message ol`): its counter starts where the list does.
+        const from =
+          message && b.ordered && b.start !== undefined ? { counterReset: `md-ol ${b.start - 1}` } : undefined;
+        return (
+          <L key={k} start={b.start} style={from}>
+            {items(b, k, 0, b.items.length, 0)}
+          </L>
+        );
+      }
       case "quote": {
         // "> [!note] Título" + lines → a callout (neutral card with an icon), as in Obsidian.
         const callout = (b.lines[0] ?? "").match(CALLOUT);
@@ -440,6 +494,7 @@ export function Markdown({
               embed={embed}
               idRef={idRef}
               excerpt={excerpt}
+              breaks={breaks}
               bare
             />
           </details>

@@ -28,7 +28,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { loneIdRef, splitIdRefs } from "@agenteschat/client/lib/id-refs";
 import { issueWorkOf } from "@agenteschat/client/lib/issues";
 import { replyToWorkHere, type WorkLineView } from "@agenteschat/client/lib/long-work";
-import { detailsAt, listAt, listItems, MENTION, type TableAlign, tableAt } from "@agenteschat/client/lib/markdown";
+import { detailsAt, indentOf, MENTION, nestLevel, type TableAlign, tableAt } from "@agenteschat/client/lib/markdown";
 import { messageMediaOf } from "@agenteschat/client/lib/media";
 import {
   answeredNotices,
@@ -1611,6 +1611,7 @@ const FENCE_SPLIT_RE = /```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g;
 const OPEN_FENCE_RE = /```([a-zA-Z0-9_+-]*)\n([\s\S]*)$/;
 const OPENING_FENCE_RE = /```[a-zA-Z0-9_+-]*$/;
 const HEADING_RE = /^#{1,6}\s+(.*)$/;
+const BULLET_RE = /^\s*(?:[-*+•]|(\d+)[.)])\s+(.*)$/;
 const QUOTE_RE = /^>\s?(.*)$/;
 
 /**
@@ -1859,13 +1860,17 @@ function textBlocks(chunk: string, out: Block[]) {
       para = [];
     }
   };
+  const open: number[] = [];
   const hasPipe = chunk.includes("|");
   const lines = chunk.split("\n");
   for (let n = 0; n < lines.length; n++) {
     const rawLine = lines[n] ?? "";
+    const bullet = BULLET_RE.exec(rawLine.trimEnd());
+    if (!bullet && rawLine.trim()) open.length = 0;
     if (hasPipe && rawLine.includes("|")) {
       const table = tableAt(lines, n);
       if (table) {
+        open.length = 0;
         flush();
         const cells = (row: string[]) => row.map((c) => parseInline(c));
         out.push({
@@ -1895,18 +1900,15 @@ function textBlocks(chunk: string, out: Block[]) {
       flush();
       out.push({ kind: "heading", inline: parseInline(heading[1] ?? "") });
     } else {
-      const list = listAt(lines, n, "\n");
-      if (list) {
+      if (bullet) {
         flush();
-        for (const { text, depth, ordinal } of listItems(list.list)) {
-          out.push({
-            kind: "bullet",
-            inline: parseInline(text.trimEnd()),
-            ordinal: ordinal === undefined ? null : String(ordinal),
-            ...(depth > 0 && { depth }),
-          });
-        }
-        n = list.next - 1;
+        const depth = Math.min(nestLevel(indentOf(line), open), 6);
+        out.push({
+          kind: "bullet",
+          inline: parseInline(bullet[2] ?? ""),
+          ordinal: bullet[1] ?? null,
+          ...(depth > 0 && { depth }),
+        });
       } else para.push(line);
     }
   }

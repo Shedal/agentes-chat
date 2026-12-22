@@ -126,18 +126,19 @@ describe("wiki text", () => {
     expect(blocks[5]).toEqual({ kind: "code", text: "code" });
   });
 
-  test("nested list rows keep their depth, numbers and toggleable source lines", () => {
-    const source = "- Release\n\n  3. Review\n    - [ ] Confirm\n  4. Publish\n- Share";
-    const blocks = docBlocks(source);
-    expect(blocks).toMatchObject([
-      { kind: "bullet", depth: 0, ordinal: null },
-      { kind: "bullet", depth: 1, ordinal: "3" },
-      { kind: "task", depth: 2, line: 3, done: false },
-      { kind: "bullet", depth: 1, ordinal: "4" },
-      { kind: "bullet", depth: 0, ordinal: null },
+  test("nested items and checklists sit under the item above them, and a tap ticks the box's own line", () => {
+    const text = "1. Design\n   - [ ] sketch\n     - [x] colors\n2. Copy\n\nNotes";
+    const blocks = docBlocks(text);
+    expect(blocks.map((b) => (b.kind === "task" || b.kind === "bullet" ? [b.kind, b.level] : [b.kind]))).toEqual([
+      ["bullet", 0],
+      ["task", 1],
+      ["task", 2],
+      ["bullet", 0],
+      ["paragraph"],
     ]);
-    const task = blocks.find((block) => block.kind === "task");
-    expect(task && toggleTask(source, task.line)).toBe(source.replace("[ ]", "[x]"));
+    expect(toggleTask(text, 2)).toBe("1. Design\n   - [ ] sketch\n     - [ ] colors\n2. Copy\n\nNotes");
+    expect(toggleTask("1. [ ] numbered", 0)).toBe("1. [x] numbered");
+    expect(toggleTask(text, 0)).toBe(text);
   });
 
   test("slugs from the route", () => {

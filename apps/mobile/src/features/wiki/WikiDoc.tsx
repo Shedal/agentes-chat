@@ -4,7 +4,6 @@ import { memo, useMemo } from "react";
 import { Pressable, Text as RNText, ScrollView, StyleSheet, View } from "react-native";
 import { Icon, Text } from "@/ui";
 import { RADIUS } from "@/ui/radius";
-import { SPACE } from "@/ui/rhythm";
 import { parseInline } from "../chat/logic";
 import { Spans, Table } from "../chat/MessageSpans";
 import { useColors } from "../shared/hooks";
@@ -53,7 +52,6 @@ function Block({
 }) {
   const c = useColors();
   const runs = (r: DocRun[]) => <Runs runs={r} pages={pages} onOpenLink={onOpenLink} />;
-  const itemIndent = (b.kind === "bullet" || b.kind === "task") && b.depth ? { marginStart: b.depth * SPACE[3] } : null;
   switch (b.kind) {
     case "heading":
       return (
@@ -69,7 +67,7 @@ function Block({
       );
     case "bullet":
       return (
-        <View style={[styles.item, itemIndent]}>
+        <View style={[styles.item, nested(b.level)]}>
           <Text variant="body" tone="faint" style={styles.mark}>
             {b.ordinal ? `${b.ordinal}.` : "•"}
           </Text>
@@ -80,7 +78,7 @@ function Block({
       );
     case "task":
       return (
-        <View style={[styles.item, itemIndent]}>
+        <View style={[styles.item, nested(b.level)]}>
           <Pressable
             onPress={
               onToggleTask
@@ -141,6 +139,11 @@ function Block({
       return <View style={[styles.rule, { backgroundColor: c.line2 }]} />;
   }
 }
+
+/** An item nested under the ones above it: its marker under their words. */
+const nested = (level: number) => (level > 0 ? { marginLeft: level * NEST } : undefined);
+/** A level's step in: a marker's width and its gap. */
+const NEST = 24;
 
 /** A line's runs: words with the chat's marks, links pressable inline. */
 function Runs({
