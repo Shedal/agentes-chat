@@ -17,7 +17,7 @@ import {
   statusDetail,
 } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { computerKind } from "@agenteschat/client/lib/machines";
+import { computerShape } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
   Button,
@@ -150,7 +150,7 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
       {devices.isError && !devices.data && <ErrorState error={devices.error} onRetry={() => void devices.refetch()} />}
       {devices.isSuccess &&
         (rows.length > 0 || browsers.length > 0 ? (
-          <List className="dv-list" role="list" aria-label={t("settings.section.devices")}>
+          <List className="dv-list" data-filter={filter} role="list" aria-label={t("settings.section.devices")}>
             {rows.map((row) => (
               <DeviceRowView
                 key={`${row.kind}-${row.device.id}`}
@@ -234,7 +234,7 @@ function JoinRow({ request: r, onLetJoin }: { request: DeviceJoinRequest; onLetJ
     // biome-ignore lint/a11y/useSemanticElements: a grid row of the kit's list (a div), named for screen readers
     <div className="ac-list__row dv-row dv-row--ask" role="listitem">
       <span className="dv-pic">
-        <ComputerPortrait kind={computerKind(r.os)} state="online" />
+        <ComputerPortrait kind={computerShape(r)} state="online" />
       </span>
       <span className="dv-row__main">
         <b className="dv-row__name ac-captop">{t("devices.request.title", { name: r.name, org: org.name })}</b>

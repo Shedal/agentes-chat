@@ -22,7 +22,7 @@ import { WORKSPACE_COMPUTER_KIND } from "@agenteschat/client/lib/computer";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { usdSign } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { computerKind } from "@agenteschat/client/lib/machines";
+import { computerShape } from "@agenteschat/client/lib/machines";
 import { handleAfterRename, workspaceBudgetText } from "@agenteschat/client/lib/new-agent";
 import { planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
@@ -75,7 +75,7 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 import { LookRows, modelOptions } from "@/components/AgentFields";
 import { RightHandApprovalsCard } from "@/components/ApprovalCover";
 import { AiChoiceDialog } from "@/components/ai/AiChoiceDialog";
-import { ModelPickerTrigger } from "@/components/ai/ModelPicker";
+import { type ModelPickerForm, ModelPickerTrigger } from "@/components/ai/ModelPicker";
 import { PlanHold, usePlanHold } from "@/components/ai/plan-hold";
 import { useAgentComputer } from "@/components/computer/facts";
 import { useOpenComputer } from "@/components/computer/open";
@@ -170,7 +170,16 @@ const planKind = (kind: string | undefined): PlanKind | null => (kind && kind !=
  * holds the choice: their own plan (connecting one, or another) or the workspace's AI. The DM's header opens the same
  * dialog from the model. Settings shows the account and whose it is.
  */
-export function RightHandMinePicker({ agent, header = false }: { agent: Agent; header?: boolean }) {
+export function RightHandMinePicker({
+  agent,
+  header = false,
+  form,
+}: {
+  agent: Agent;
+  header?: boolean;
+  /** In the header: how much its button says (`ModelPickerForm`), as the header has room. */
+  form?: ModelPickerForm;
+}) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
@@ -246,6 +255,7 @@ export function RightHandMinePicker({ agent, header = false }: { agent: Agent; h
           onOpen={() => setOpen(true)}
           mark={face ?? <BrainIcon kind="agent" size={14} />}
           text={text}
+          {...(form ? { form } : {})}
         />
       ) : (
         <SettingRow id="rh-mine" title={t("rightHand.settings.mine")} status={value} onOpen={() => setOpen(true)} />
@@ -307,7 +317,7 @@ function RightHandComputerRow({ agent }: { agent: Agent }) {
       value: m.machineId,
       label: m.name,
       description: `${m.online ? t("rightHand.place.online") : t("rightHand.place.offline")} · ${t(placeAudienceKey(m.audience), g)}`,
-      leading: <ComputerIcon kind={computerKind(m.os)} size={16} />,
+      leading: <ComputerIcon kind={computerShape(m)} size={16} />,
     })),
   ];
   const picker =
