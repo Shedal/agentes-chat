@@ -1,5 +1,5 @@
 {
-  "id": "691547a7-6736-417e-b24b-162a24be458c",
+  "id": "31380e26-430b-435b-b9af-f54644da242d",
   "prevId": "539f6e64-d5a7-4ec5-99a3-38bf96a2a66b",
   "version": "7",
   "dialect": "postgresql",
@@ -392,12 +392,6 @@
         "context_tokens": {
           "name": "context_tokens",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "native_delegation": {
-          "name": "native_delegation",
-          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },
@@ -3657,6 +3651,13 @@
         },
         "paused": {
           "name": "paused",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "desktop_app": {
+          "name": "desktop_app",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
