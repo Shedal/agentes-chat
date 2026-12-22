@@ -16,7 +16,7 @@ import {
 } from "@agenteschat/adapters";
 import { MACHINE_PROTOCOL_VERSION, NATIVE_DELEGATION_PROTOCOL } from "@agenteschat/adapters/machine-protocol";
 import { and, eq, schema } from "@agenteschat/db";
-import { MODEL_CATALOG } from "@agenteschat/providers";
+import { clearLearnedModels, MODEL_CATALOG, setLearnedModels } from "@agenteschat/providers";
 import { CODING_PLANS, claudeCodeModel, learnPlanModels, planOf } from "@agenteschat/providers/plans";
 import {
   ConflictError,
@@ -83,6 +83,13 @@ describe("brain settings", () => {
       "Sonnet 5.5",
       "Haiku 5.5",
     ]);
+    // A Claude family Claude Code has no alias for (one offered to verified organizations only) is never offered.
+    const prices = { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 };
+    setLearnedModels({
+      "claude-mythos-9": { provider: "anthropic", label: "Claude Mythos 9", prices, serverSideFallback: false },
+    });
+    expect(brainModelOptions("claude_code").some((o) => o.value === "claude-mythos-9")).toBe(false);
+    clearLearnedModels();
     // Fable runs under Claude Code's own alias, and a full id is kept as its alias.
     expect(normalizeBrainModel("claude_code", "fable")).toBe("fable");
     expect(normalizeBrainModel("claude_code", "claude-fable-5-2")).toBe("fable");
