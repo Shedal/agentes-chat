@@ -427,7 +427,7 @@ app-server exit during a supervised turn reports an error without replaying work
 The agent's More options screen on web and phone stores a nullable preference for Claude Code and Codex. The agent's
 owner or a workspace admin can change it, and the brain audit records it. Reset restores Codex's Off default and
 Claude Code's existing tool-profile behavior. The workspace's right hand does not offer this setting. A runner
-older than protocol 124 cannot enforce an explicit Off choice, so the engine refuses to send that turn to it.
+older than protocol 125 cannot enforce an explicit Off choice, so the engine refuses to send that turn to it.
 
 Claude Code uses the existing profile's Agent and Task tools. Turning the switch off omits them, workflows and
 skills that can fork other agents. Any open CLI process is reopened under the new launch policy. Codex resumes its

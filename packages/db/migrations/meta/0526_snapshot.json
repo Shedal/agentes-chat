@@ -1,6 +1,6 @@
 {
-  "id": "ed6e98c4-3947-4fc9-9662-9b551c02cd67",
-  "prevId": "37b203bb-53c0-4897-9631-a51642d0159c",
+  "id": "37c0852a-3a06-40a7-9c5f-a876df98a52c",
+  "prevId": "3835b725-7f85-41f0-b6b7-12a419b75526",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -21390,6 +21390,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "elsewhere": {
+          "name": "elsewhere",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",

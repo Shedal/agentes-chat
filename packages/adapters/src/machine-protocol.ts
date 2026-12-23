@@ -8,9 +8,9 @@ import type { PageLayout, PageLayoutRequest, PageSnapshot } from "./page-layout"
  */
 
 /** Bumped on breaking changes; the server refuses runners older than `MIN_RUNNER_PROTOCOL`. */
-export const MACHINE_PROTOCOL_VERSION = 124;
+export const MACHINE_PROTOCOL_VERSION = 125;
 /** Runners that enforce the per-agent native subagent preference. */
-export const NATIVE_DELEGATION_PROTOCOL = 124;
+export const NATIVE_DELEGATION_PROTOCOL = 125;
 export const MIN_RUNNER_PROTOCOL = 1;
 /** From this protocol on, requests carry `agent` and each agent works in its own folder. */
 export const AGENT_FOLDERS_PROTOCOL = 2;
