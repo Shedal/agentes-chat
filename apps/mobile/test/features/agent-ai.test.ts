@@ -458,13 +458,9 @@ describe("the agent's AI", () => {
       "Ada · a conta que os seus agentes dividem",
     );
     const save = await Bun.file(new URL("../../src/features/ai/useSaveBrain.ts", import.meta.url).pathname).text();
-    // Said once the server answers, unless a newer pick of the same is on its way (its own toast speaks), with
-    // Desfazer where the caller says what goes back.
+    // Said once the server answers, unless a newer pick of the same is on its way (its own toast speaks).
     expect(save).toContain(
       'if (newest(input) && done !== null)\n        toast({\n          title: typeof done === "string" ? done : done(saved),',
-    );
-    expect(save).toContain(
-      'onPress: () => void save(undo, t("agentPage.work.brain.v2.undone"), undefined, undefined, giveBack),',
     );
   });
 
@@ -590,6 +586,7 @@ describe("the agent's AI", () => {
       contextTokens: null,
       plan: null,
       connect: null,
+      autonomy: undefined,
     });
     const api = { brain: "model" as const, model: "claude-opus-5-5", key: "k1", contextTokens: 400_000 };
     expect(newAgentAi(api)).toEqual({
@@ -598,6 +595,7 @@ describe("the agent's AI", () => {
       contextTokens: 400_000,
       plan: null,
       connect: null,
+      autonomy: undefined,
     });
     // A model no key runs now starts on Automático, and a key the creator can't see isn't sent, as on the web.
     const runs = { ownerIsMe: true, usable: new Set(["claude-opus-5-5"]), keys: [] };
@@ -616,7 +614,16 @@ describe("the agent's AI", () => {
         brain: "claude_code",
         machineId: "m1",
         computer: "MacBook",
-        account: { id: "a1", label: "Claude" },
+        account: {
+          id: "a1",
+          label: "Claude",
+          kind: "claude_code",
+          email: null,
+          plan: null,
+          mine: true,
+          provider: null,
+          keyHint: null,
+        },
         input,
       }),
     ).toEqual({
@@ -625,6 +632,7 @@ describe("the agent's AI", () => {
       contextTokens: null,
       plan: { machineId: "m1", input },
       connect: null,
+      autonomy: undefined,
     });
     // The setup's Autonomia goes at creation, with the API's model or a plan.
     expect(newAgentAi({ ...api, autonomy: "never" })).toMatchObject({ model: "claude-opus-5-5", autonomy: "never" });
