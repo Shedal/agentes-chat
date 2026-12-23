@@ -375,6 +375,11 @@
       "desc": "Rozpoczynanie i zatrzymywanie nagrania rozmowy. Wszyscy w rozmowie dostają powiadomienie, a wideo zostaje zapisane w konwersacji.",
       "short": "nagrywać rozmowy"
     },
+    "bring_agents_out": {
+      "title": "Wysyłanie Lodi na spotkania zewnętrzne",
+      "desc": "Wysyłanie Lodi na spotkanie w Google Meet lub Teams, gdzie słyszą Lodi osoby z zewnątrz.",
+      "short": "wysyłanie Lodi na spotkania zewnętrzne"
+    },
     "mention_everyone": {
       "title": "Wzmianka o wszystkich",
       "desc": "Pisanie @wszyscy, żeby powiadomić wszystkich na kanale, osoby i agentów.",
@@ -4642,6 +4647,7 @@
     "back": "{{agent}} wraca {{when}}",
     "backPlan": "{{agent}} wraca, gdy plan się odnowi",
     "backBudget": "{{agent}} wraca, gdy budżet się odnowi",
+    "waits": "{{agent}} czeka",
     "resuming": "{{agent}} wznawia pracę",
     "shared_one": "{{agents}} korzysta z tego samego planu {{plan}}. Rozmowy obu trafiają do tej samej kolejki.",
     "shared_few": "{{agents}} korzystają z tego samego planu {{plan}}. Wszystkie ich rozmowy trafiają do tej samej kolejki.",
@@ -5061,7 +5067,8 @@
       "schedule": "harmonogram",
       "active": "stan",
       "access": "to, co może robić samodzielnie",
-      "report": "kiedy publikuje"
+      "report": "kiedy publikuje",
+      "model": "model"
     },
     "someFields": "niektóre pola",
     "someone": "ktoś",
@@ -5461,6 +5468,7 @@
     "label": "Wiadomość od {{author}} w #{{name}}",
     "threadLabel": "Wiadomość od {{author}} w wątku na #{{name}}",
     "dmLabel": "Wiadomość od {{author}} w wiadomości bezpośredniej z {{name}}",
+    "conversationLabel": "Wiadomość od {{author}} w rozmowie o {{name}}",
     "noAccess": "Wiadomość bez dostępu"
   },
   "linkPills": {
@@ -6186,6 +6194,9 @@
     },
     "waitingFor": "Czeka na: {{name}}",
     "waitingAdmin": "Czeka na administratora",
+    "askerOnly": "Decydować może tylko: {{name}}. Agent używa dostępu osoby, która poprosiła",
+    "askForMe": "Poproś mnie",
+    "askForMeBody": "@{{handle}} poproś mnie o decyzję w sprawie „{{title}}”",
     "reasonLine": "Powód: {{reason}}",
     "origin": {
       "routine": "Prośba od rutyny „{{name}}”, gdy nikt nie patrzył",
@@ -6729,6 +6740,7 @@
       "planLent": "<b>{{name}}</b> połączył(a) twój plan {{plan}} z agentem <b>{{agent}}</b>",
       "planServes": "Twój {{plan}} obsługuje teraz cały workspace",
       "planModelDropped": "{{model}} zniknął z {{plan}}. <b>{{name}}</b> używa {{runs}}, dopóki nie wybierzesz innego modelu.",
+      "audienceNarrowed": "Teraz tylko ty możesz rozmawiać z <b>{{name}}</b>: plan innej osoby został odłączony, a twój odpowiada tylko tobie.",
       "routineWaitingPlan": "<b>{{name}}</b> czeka na odnowienie limitu planu, by uruchomić rutynę",
       "planResetUnknown": "{{plan}} nie podaje, kiedy odnowi się limit. Praca <b>{{name}}</b> nadal czeka.",
       "catchUpClosed_one": "<b>{{name}}</b> wrócił i pominął {{count}} rozmowę, która nie wymagała odpowiedzi",
@@ -10602,7 +10614,12 @@
         "always": "Nawet gdy nie ma nic nowego",
         "when_new": "Cisza, gdy nie ma nic nowego"
       },
-      "ownActions": "Robi sama"
+      "ownActions": "Robi sama",
+      "model": "Model"
+    },
+    "model": {
+      "agents": "Taki sam jak {{name}}",
+      "hint": "Używają go tylko uruchomienia tej rutyny. Lżejszy model zużywa mniej i wystarcza do prostych sprawdzeń."
     },
     "ownActions": {
       "hint": "Każde uruchomienie robi to w twoich połączonych aplikacjach bez pytania, a także inne zwykłe zmiany. Inne wysyłki, usunięcia, płatności i zaproszenia najpierw proszą osobę o zgodę. Jeśli agent zawsze pyta, wszystko prosi o zgodę. Jeśli nigdy nie pyta, nic nie prosi.",
@@ -19198,6 +19215,21 @@
         "off": "Nagrywanie rozmów nie jest tu włączone."
       }
     },
+    "meeting": {
+      "forbidden": "Twoja rola nie może wysyłać Lodi na spotkania zewnętrzne. Admin może na to pozwolić w sekcji Role.",
+      "off": "Lodi nie może tu jeszcze dołączać do spotkań zewnętrznych.",
+      "platformOff": "Lodi nie może teraz wejść na spotkanie tego rodzaju. Spróbuj ponownie później.",
+      "alreadyThere": "Lodi już jest na tym spotkaniu.",
+      "otherWorkspace": "Lodi już jest na tym spotkaniu, wysłany z innej przestrzeni roboczej. Podsumowanie dostanie osoba, która go wysłała.",
+      "notFromHere": "Lodi nie może dołączyć do tego spotkania z tej przestrzeni roboczej. Utwórz nowy link do spotkania i wyślij ten nowy.",
+      "busy": "Wszystkie miejsca Lodi są teraz zajęte. Spróbuj ponownie za kilka minut.",
+      "workspaceFull": "Lodi jest już na tylu spotkaniach, ile ta przestrzeń robocza może mieć naraz. Zakończ jedno, aby wysłać Lodi tutaj.",
+      "callLive": "Lodi jest już zajęty w tej rozmowie. Zakończ tamto spotkanie albo wyślij link na innym kanale.",
+      "dailyLimit": "Lodi poprosił dziś o dołączenie do zbyt wielu spotkań w tej przestrzeni roboczej. Spróbuj ponownie jutro.",
+      "voiceCapped": "Ta przestrzeń robocza wykorzystała swój czas głosu na ten miesiąc.",
+      "linkGone": "Wyślij link do spotkania jeszcze raz.",
+      "notSender": "Ponownie poprosić może tylko osoba, która wysłała Lodi na to spotkanie."
+    },
     "surface": {
       "off": "Łączenie aplikacji czatu zostało wyłączone. Odśwież stronę, aby zobaczyć aktualne ustawienia.",
       "notAllowed": "Łączenie aplikacji czatu nie jest jeszcze dostępne dla twojego konta. Do tego czasu korzystaj z aplikacji tutaj.",
@@ -22098,10 +22130,8 @@
       "renews": "odnawia się {{when}}",
       "added": "{{when}}: +{{value}}"
     },
-    "others": "Inne konta",
     "parts": "Kto dotąd z niego korzystał",
     "otherAgents": "inni agenci",
-    "idle": "Teraz bez agentów",
     "usedBy": "korzysta: {{names}}",
     "usedByCount_one": "korzysta: {{count}} agent",
     "usedByCount_few": "korzysta: {{count}} agentów",
@@ -22112,12 +22142,6 @@
     "apiSpent": "{{spent}} z {{budget}}",
     "apiPace": "~{{value}} na koniec miesiąca",
     "apiPaceShort": "przekroczy budżet: {{day}}",
-    "total": {
-      "month": "tokenów za {{month}}",
-      "last7": "tokenów w ostatnich 7 dniach",
-      "last30": "tokenów w ostatnich 30 dniach",
-      "lastMonth": "tokenów za {{month}}"
-    },
     "responses_one": "{{n}} odpowiedź",
     "responses_few": "{{n}} odpowiedzi",
     "responses_many": "{{n}} odpowiedzi",
@@ -22133,16 +22157,10 @@
       "last30": "niż w 30 poprzednich dniach",
       "lastMonth": "niż za {{month}}"
     },
-    "cost": {
-      "mixed": "{{total}} w cenach API: {{billed}} opłacono kluczem, resztę pokrywają plany.",
-      "billed": "Przez klucz API pobrano {{billed}}.",
-      "plans": "{{total}} w cenach API, pokryte przez plany."
-    },
     "days": {
       "label": "Tokeny według dnia i modelu",
       "byAccount": "Tokeny według dnia i konta",
-      "average": "średnio w dzień roboczy · {{value}}",
-      "ahead": "pozostałe dni, w dzisiejszym tempie",
+      "byAgent": "Tokeny według dnia i agenta",
       "today": "dziś",
       "soFar": "do tej pory"
     },
@@ -22161,15 +22179,107 @@
     "kinds": {
       "label": "Tokeny według rodzaju",
       "input": "Wejście",
-      "inputHint": "to, co modele przeczytały od nowa",
       "cacheRead": "Odczytane z cache",
-      "cacheReadHint": "{{percent}} wszystkiego, co przeczytały",
       "cacheWrite": "Zapisane w cache",
-      "cacheWriteHint": "do ponownego użycia później",
-      "output": "Wyjście",
-      "outputHint": "to, co modele napisały"
+      "output": "Wyjście"
+    },
+    "soFar": "{{month}} do tej pory",
+    "tokensIn": "tokenów, {{responses}}",
+    "tokensOnly": "tokenów",
+    "shareOf": "{{percent}} zużycia zespołu",
+    "shareOfAccount": "{{percent}} zużycia tego konta",
+    "renewsOnly": "Odnowi się dopiero {{day}}.",
+    "by": {
+      "label": "Pokaż według",
+      "agents": "Agenci",
+      "models": "Modele",
+      "accounts": "Konta"
+    },
+    "first": {
+      "title": "Pierwszy dzień",
+      "note": "Każdy kwadrat to {{tokens}} tokenów. Każdego dnia miesiąc zyskuje kolumnę."
+    },
+    "facts": {
+      "label": "W liczbach",
+      "record": "Rekordowy dzień",
+      "night": "Od północy do 7:00",
+      "each": "Na odpowiedź",
+      "tokens": "{{n}} tokenów",
+      "price": "Cena w API",
+      "billed": "Naliczone przez API",
+      "keys": "{{billed}} zapłacone kluczem"
+    },
+    "when": {
+      "title": "Kiedy pracuje zespół",
+      "titleOf": "Kiedy pracuje {{name}}",
+      "line": "Szczyt: {{peak}}. {{percent}} odpowiedzi pojawia się poza godzinami pracy.",
+      "label": "Odpowiedzi według dnia tygodnia i godziny"
+    },
+    "inside": {
+      "title": "Co jest w tokenach",
+      "saved": "Według cen API cache oszczędził około {{usd}}.",
+      "cached": "{{percent}} tego, co przeczytały modele, pochodziło z cache."
     },
     "empty": "Brak użycia AI w tym okresie."
+  },
+  "usageShare": {
+    "title": "Udostępnij",
+    "picture": "Obraz",
+    "pictures": {
+      "city": "Miasto",
+      "team": "Zespół",
+      "night": "Nocna zmiana",
+      "receipt": "Paragon"
+    },
+    "format": "Format",
+    "formats": {
+      "post": "Post",
+      "story": "Relacja",
+      "wide": "Poziomo"
+    },
+    "light": "Światło",
+    "day": "Dzień",
+    "dark": "Noc",
+    "workspace": "Nazwa przestrzeni roboczej",
+    "names": "Nazwy agentów",
+    "cost": "Kwota w dolarach",
+    "toChat": "Wyślij do rozmowy",
+    "search": "Szukaj rozmów",
+    "sent": "Obraz wysłany.",
+    "failed": "Nie udało się utworzyć obrazu. Spróbuj ponownie.",
+    "recap": "Podsumowanie",
+    "shareThis": "Udostępnij ten obraz",
+    "previous": "Poprzedni",
+    "next": "Następny",
+    "pause": "Wstrzymaj",
+    "play": "Odtwórz"
+  },
+  "usagePoster": {
+    "unit": "tokenów na rachunku naszego zespołu AI",
+    "line_one": "{{responses}} w {{count}} dzień",
+    "line_few": "{{responses}} w {{count}} dni",
+    "line_many": "{{responses}} w {{count}} dni",
+    "line_other": "{{responses}} w {{count}} dnia",
+    "lead": "{{name}} ciągnie cały zespół.",
+    "leadAnonymous": "Jeden agent ciągnie cały zespół.",
+    "leadLine": "{{n}} z {{total}} odpowiedzi zespołu",
+    "agent": "Agent {{n}}",
+    "others": "Pozostali",
+    "night_one": "odpowiedź, gdy spaliśmy.",
+    "night_few": "odpowiedzi, gdy spaliśmy.",
+    "night_many": "odpowiedzi, gdy spaliśmy.",
+    "night_other": "odpowiedzi, gdy spaliśmy.",
+    "receipt": {
+      "title": "PARAGON",
+      "bill": "Rachunek naszego zespołu AI.",
+      "agent": "AGENT",
+      "responses": "ODP.",
+      "tokens": "TOKENY",
+      "night": "W nocy",
+      "sleep": "Godziny snu",
+      "total": "SUMA",
+      "thanks": "dziękujemy i zapraszamy"
+    }
   },
   "peopleUsage": {
     "tabs": {
@@ -23033,6 +23143,11 @@
         "settingReplyStyle": "Dostosowano sposób odpowiadania",
         "settingVoice": "Zmienił swój głos",
         "sharingScreen": "Zmienił udostępnianie ekranu w rozmowie",
+        "joiningMeeting": "Poszedł na spotkanie zewnętrzne",
+        "leavingMeeting": "Opuścił spotkanie zewnętrzne",
+        "speakingInMeeting": "Zabrał głos na zewnętrznym spotkaniu",
+        "showingInMeeting": "Zmienił to, co widzi spotkanie zewnętrzne",
+        "answeringMeetingAsk": "Przekazał odpowiedź na spotkanie zewnętrzne",
         "invitingToCall": "Zaprosił kogoś do rozmowy",
         "settingCommitLine": "Dostosowano linię agentów w commitach",
         "sendingFeedback": "Poproszono o wysłanie opinii",
@@ -23168,6 +23283,11 @@
       "settingReplyStyle": "dostosowywanie sposobu odpowiadania",
       "settingVoice": "zmienia swój głos",
       "sharingScreen": "zmienia udostępnianie ekranu w rozmowie",
+      "joiningMeeting": "idzie na spotkanie zewnętrzne",
+      "leavingMeeting": "opuszcza spotkanie zewnętrzne",
+      "speakingInMeeting": "zabiera głos na zewnętrznym spotkaniu",
+      "showingInMeeting": "zmienia to, co widzi spotkanie zewnętrzne",
+      "answeringMeetingAsk": "przekazuje odpowiedź na spotkanie zewnętrzne",
       "invitingToCall": "zaprasza kogoś do rozmowy",
       "settingCommitLine": "dostosowywanie linii agentów w commitach",
       "sendingFeedback": "przygotowywanie opinii",
@@ -23241,6 +23361,8 @@
       "no_reply_not_needed": "Twoje wiadomości na #{{channel}} nie dostały dziś odpowiedzi. Wyglądały na niewymagające agenta, więc {{agent}} nie odpowiedział. Wspomnij {{agent}}, aby dostać odpowiedź.",
       "call_recap": "Podsumowanie rozmowy: {{name}}",
       "call_recording": "Nagranie rozmowy: {{name}}",
+      "call_meeting": "{{name}}: spotkanie zewnętrzne",
+      "meeting_invite": "{{name}}: zaproszenie na spotkanie",
       "call_voice_capped": "Czas głosu na ten miesiąc się skończył. Agenci w tej rozmowie nadal słuchają, robią notatki i odpowiadają tutaj na czacie. Głos wróci {{date}}.",
       "routine_declined": "Dobrze, tym razem jej nie uruchomię. Uruchomi się znowu {{when}}.",
       "routine_declinedNoNext": "Dobrze, tym razem jej nie uruchomię.",
@@ -23396,6 +23518,7 @@
       "surfaceAnswerAgain": "Nie udało mi się odpowiedzieć na twoją wcześniejszą wiadomość. Wyślij ją jeszcze raz, a odpowiem tutaj.",
       "surfaceSecretSaved": "Zapisano {{title}} w Vault. Wartość nie przeszła przez ten czat.",
       "surfaceConnected": "Połączono {{name}}. Nic z tego, co tam wpisano, nie przeszło przez ten czat.",
+      "surfaceMeeting": "{{line}}",
       "done": "Gotowe.",
       "no_reply": "AI zakończyło swoją turę bez napisania odpowiedzi. To, co zmieniło, jest poniżej. Poproś ponownie o odpowiedź.",
       "no_reply_limit": "AI osiągnęło limit wyjścia przed napisaniem odpowiedzi. To, co zmieniło, jest poniżej. Poproś ponownie o odpowiedź.",
@@ -26001,6 +26124,8 @@
     "noPreview": "Pobierz plik, aby otworzyć go na urządzeniu.",
     "permission": "Każdy może otworzyć „{{name}}” bez logowania przez {{minutes}} min. Liczba plików · {{total}}",
     "permissionPeriod": "{{duration}} · Każdy może otworzyć „{{name}}” bez logowania. Liczba plików · {{total}}",
+    "permissionOne": "Każdy może otworzyć „{{name}}” bez logowania przez {{minutes}} min.",
+    "permissionPeriodOne": "{{duration}} · Każdy może otworzyć „{{name}}” bez logowania.",
     "replace": "Obecny link zostanie zastąpiony."
   },
   "share": {
@@ -28515,6 +28640,7 @@
     "invitePeople": "Osoby",
     "inviteAgents": "Agenci",
     "inviteJoins": "Jeszcze nie w tym kanale",
+    "inviteIn": "Już w rozmowie",
     "ringing": "Dzwoni",
     "inProgress": "Trwa rozmowa",
     "nobody": "Nikt nie jest w rozmowie",
@@ -28591,6 +28717,11 @@
       "more_other": "Jeszcze {{count}} osoby w rozmowie"
     },
     "raiseHand": "Podnieś rękę",
+    "control": {
+      "shared": "Masz kontrolę. Wszyscy w rozmowie widzą ten ekran.",
+      "alone": "Masz kontrolę. Tylko ty widzisz ten ekran.",
+      "takenOver": "{{person}} ma teraz kontrolę nad komputerem: {{agent}}"
+    },
     "popOut": "Otwórz w oknie",
     "backToApp": "Wróć do aplikacji",
     "captionPending": "Zapisywanie tego, co mówisz",
@@ -28611,9 +28742,21 @@
       "unpinName": "Odepnij {{name}}",
       "muteForAll": "Wycisz dla wszystkich",
       "mutedForYou": "Wyciszone dla ciebie",
+      "stopScreen": "Zakończ udostępnianie ekranu: {{name}}",
       "poorLink": "Słabe połączenie",
+      "weakLink": "{{name}}: słabe połączenie",
       "cameraStuck": "Inni nie widzą twojej kamery",
       "remove": "Usuń z rozmowy"
+    },
+    "ai": {
+      "notYou": "Nie może ci odpowiedzieć",
+      "gettingReady": "Przygotowuje się",
+      "failing": "AI nie odpowiada",
+      "gettingReadyLine": "Komputer agenta {{name}} się przygotowuje. Zapytaj ponownie za chwilę.",
+      "failingLine": "AI agenta {{name}} nie odpowiedziała na czas. Zapytaj ponownie za chwilę.",
+      "fixOwner": "Może to naprawić {{owner}} albo administrator.",
+      "fixAdmins": "Może to naprawić tylko administrator.",
+      "details": "{{status}}. Dlaczego {{name}} nie odpowiada"
     },
     "joiningSoon": "{{name}} zaraz dołączy",
     "capped": "Czas głosu na ten miesiąc się skończył. {{name}} dalej słucha, robi notatki i odpowiada na czacie. Głos wróci {{date}}.",
@@ -28680,7 +28823,20 @@
       "question": "{{question}} Możesz odpowiedzieć na czacie.",
       "approval": "Potrzebuję twojej zgody na czacie, zanim pójdę dalej.",
       "input": "Potrzebuję czegoś od ciebie na czacie, zanim pójdę dalej.",
-      "failed": "Nie udało mi się tego dokończyć. Poproś mnie jeszcze raz za chwilę."
+      "failed": "Nie udało mi się tego dokończyć. Poproś mnie jeszcze raz za chwilę.",
+      "noAi": "Nie mam teraz AI, z którą mogę pracować, więc jeszcze tego nie zrobię. Czat pokazuje, czego brakuje.",
+      "inTurn": "Najpierw kończę coś innego. To zrobię zaraz potem.",
+      "wait": {
+        "plan": "Mój plan osiągnął limit. Zrobię to, gdy tylko się odnowi.",
+        "planAt": "Mój plan osiągnął limit. Odnowienie: {{when}}, wtedy to zrobię.",
+        "budgetAt": "Skończył mi się budżet na ten miesiąc. Zrobię to {{when}}, gdy się odnowi.",
+        "computer": "Mój komputer jest teraz niedostępny. Zrobię to, gdy tylko wróci.",
+        "provider": "AI, z której korzystam, teraz nie odpowiada. Zrobię to, gdy tylko wróci."
+      }
+    },
+    "outside": {
+      "hello": "Cześć, tu {{name}}, AI. Wysyła mnie {{sender}}. Słucham tego spotkania i piszę z niego podsumowanie, które dostanie {{sender}}. Nie odzywam się, chyba że mnie zawołacie: powiedzcie „{{name}}” i zapytajcie. Żeby mnie odesłać, powiedzcie „{{name}}, wyjdź ze spotkania”.",
+      "helloNoSender": "Cześć, tu {{name}}, AI. Słucham tego spotkania i piszę z niego podsumowanie dla osoby, która mnie wysłała. Nie odzywam się, chyba że mnie zawołacie: powiedzcie „{{name}}” i zapytajcie. Żeby mnie odesłać, powiedzcie „{{name}}, wyjdź ze spotkania”."
     },
     "record": "Nagraj",
     "stopRecording": "Zatrzymaj nagrywanie",
@@ -28716,6 +28872,83 @@
       "storage": "Miejsce na pliki tego workspace odrzuciło wideo.",
       "other": "Nie udało się zapisać wideo."
     }
+  },
+  "callMeeting": {
+    "starting": "Lodi jest w drodze",
+    "waiting": "Lodi prosi o wpuszczenie. Gospodarz musi wpuścić Lodi.",
+    "admitMeet": "W Meet otwórz listę osób. Lodi AI jest w grupie możliwych zagrożeń: naciśnij ⋮ obok i zezwól na wejście.",
+    "admitTeams": "W Teams wpuść Lodi AI z poczekalni. Sprawdź też listę podejrzanych uczestników.",
+    "in": "Lodi jest na spotkaniu",
+    "sees": "Spotkanie widzi: <b>{{what}}</b>",
+    "screenOf": "Ekran: {{name}}",
+    "aFile": "plik",
+    "stopShowing": "Przestań pokazywać",
+    "asked": "Ktoś na spotkaniu poprosił: „{{words}}”",
+    "doIt": "Zrób to",
+    "notNow": "Nie teraz",
+    "answerAsk": "Odpowiedz „Zrób to” albo „Nie teraz”.",
+    "askLong": "To jest za długie, żeby zrobić to jednym naciśnięciem. Napisz do Lodi, co ma zrobić.",
+    "openIt": "Otwórz",
+    "askAgain": "Poproś ponownie",
+    "anotherLink": "Wyślij inny link",
+    "seeRecap": "Zobacz podsumowanie",
+    "copySetting": "Kopiuj nazwę ustawienia",
+    "otherWorks": "Link do {{platform}} zadziała.",
+    "ended": {
+      "not_admitted": "Nikt nie wpuścił Lodi",
+      "refused_by_host": "Gospodarz odmówił",
+      "refused_by_platform": "{{platform}} odrzucił Lodi, zanim gospodarz cokolwiek zobaczył",
+      "sign_in_needed": "To spotkanie wpuszcza tylko zalogowane osoby, więc Lodi nie mógł dołączyć",
+      "check_needed": "To spotkanie poprosiło o weryfikację, którą może przejść tylko człowiek, więc Lodi wyszedł",
+      "bots_blocked": "Ta firma nie wpuszcza gości AI. Jej administrator Teams może to zmienić.",
+      "removed": "Lodi został usunięty",
+      "meeting_ended": "Spotkanie się zakończyło",
+      "asked_to_leave": "Lodi został poproszony o wyjście",
+      "alone": "Wszyscy wyszli, więc Lodi też",
+      "quiet": "Przez dłuższy czas nikt nie mówił, więc Lodi wyszedł",
+      "time_limit": "Lodi wyszedł po 3 godzinach",
+      "lost": "Lodi stracił połączenie",
+      "page_changed": "Lodi nie może teraz wejść do {{platform}}. Zajmujemy się tym.",
+      "left": "Lodi wyszedł ze spotkania",
+      "canceled": "Anulowano, zanim Lodi wszedł",
+      "other": "Lodi nie jest już na spotkaniu"
+    },
+    "outside": "Spotkanie zewnętrzne",
+    "busy": "Lodi jest stąd na spotkaniu zewnętrznym",
+    "view": {
+      "camera": "{{name}} · AI · słucha",
+      "editing": "{{name}} edytuje",
+      "busy": "{{name}} zajmuje się czymś innym"
+    }
+  },
+  "meetingInvite": {
+    "untitled": "Spotkanie bez tytułu",
+    "asked": {
+      "organizer": "Masz w kalendarzu <b>{{title}}</b>, {{when}}. Lodi ma zaproszenie od Ciebie.",
+      "guest": "Lodi ma zaproszenie na <b>{{title}}</b>, {{when}}, organizator: {{organizer}}."
+    },
+    "repeats": "Twoja odpowiedź dotyczy tego spotkania i każdego powtórzenia.",
+    "going": "Będę tam, {{when}}.",
+    "goingRepeats": "Będę tam, {{when}} i przy każdym powtórzeniu.",
+    "goingAlways": "Będę tam, {{when}} i na kolejnych spotkaniach, które organizujesz.",
+    "soon": "Dołączam do <b>{{title}}</b> o {{time}}.",
+    "declined": "Nie pójdę.",
+    "declinedRepeats": "Nie pójdę na to spotkanie ani na żadne jego powtórzenie.",
+    "skipped": "Nie dołączę.",
+    "changed": "Zmienił się link lub organizator, więc pytam ponownie.",
+    "off": "Spotkanie <b>{{title}}</b> jest odwołane, więc nie pójdę.",
+    "failed": "Nie udało mi się dołączyć do <b>{{title}}</b>.",
+    "failedHere": "Coś poszło nie tak po mojej stronie. Wyślij mi tutaj link do spotkania, a dołączę.",
+    "past": "Spotkanie <b>{{title}}</b> się skończyło.",
+    "answer": {
+      "yes": "Tak",
+      "no": "Nie",
+      "always": "Zawsze dołączaj do spotkań, które organizuję",
+      "undo": "Cofnij",
+      "skip": "Pomiń",
+      "ask_first": "Najpierw mnie zapytaj"
+    },
+    "asksNext": "Zapytam Cię przed kolejnymi."
   },
   "callRecap": {
     "title": "Koniec: {{title}}",

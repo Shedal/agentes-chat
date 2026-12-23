@@ -314,6 +314,10 @@
   --shape: var(--screen-shape, 1280 / 900);
   --band: var(--space-8);
 }
+/* Take control or Hand back in the band. */
+.call-stage__strip > .call-tile-slot[data-main][data-sharing][data-act] {
+  --band: calc(var(--space-6) * 2);
+}
 
 /* It scrolls sideways, so it runs out over the stage's padding to its edges, its own padding keeping the first tile on
    the stage's line. */
@@ -333,10 +337,36 @@
 .call-stage__strip::-webkit-scrollbar {
   display: none;
 }
+/* More tiles past an edge: they fade out over the strip's own padding, which leaves the ones that fit whole. Not the
+   mask other rows have, which would cut the main tile too: it is in this list, drawn outside its box. */
+.call-stage__strip[data-fade-start="true"]::before,
+.call-stage__strip[data-fade-end="true"]::after {
+  --edge: calc(-1 * var(--space-4));
+  content: "";
+  position: sticky;
+  z-index: var(--z-lifted);
+  flex: none;
+  width: var(--space-4);
+  pointer-events: none;
+}
+.call-stage__strip[data-fade-start="true"]::before {
+  inset-inline-start: var(--edge);
+  margin-inline: var(--edge) calc(-1 * var(--space-2));
+  background: linear-gradient(to right, var(--bg), transparent);
+}
+.call-stage__strip[data-fade-end="true"]::after {
+  inset-inline-end: var(--edge);
+  margin-inline: calc(-1 * var(--space-2)) var(--edge);
+  background: linear-gradient(to left, var(--bg), transparent);
+}
 
 .call-stage__strip > .call-tile-slot {
   flex: none;
   width: var(--strip-tile-w);
+  /* Its own height, not `aspect-ratio`'s: WebKit keeps the one the grid gave a tile that stays as the box turns into
+     the strip, however narrow the tile gets. */
+  height: calc(var(--strip-tile-w) * 9 / 16);
+  aspect-ratio: auto;
 }
 
 .call-tile-slot {
@@ -399,6 +429,46 @@
   box-shadow: none;
 }
 
+/* On a small tile a name on the arrow would cover the screen: the arrow alone, smaller. Who is in control is the face in
+   the tile's band. */
+@container (max-width: 279px) {
+  .call-agent-screen :is(.lf-cur__tag, .brw-cur__who, .brw-cur__mark) {
+    display: none;
+  }
+  .call-agent-screen :is(.lf-cur__arrow, .brw-cur__arrow) {
+    scale: 0.6;
+    transform-origin: 0 0;
+  }
+}
+
+/* Its last picture while the window was out of sight, where the live view draws the same one. */
+.call-agent-screen__still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+/* In control: what the clipboard did and a touch screen's Keyboard button, on a plate over the picture's foot. */
+.call-agent-screen .dsk-line {
+  position: absolute;
+  inset: auto auto var(--space-2) 50%;
+  translate: -50% 0;
+  z-index: var(--z-lifted);
+  max-width: calc(100% - 2 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--e2);
+}
+/* Taking control, handing back and a drop: the last picture stays in sight, dimmed and not frosted. */
+.call-agent-screen .brw-dim.is-clear {
+  background: color-mix(in srgb, var(--bg) 30%, transparent);
+  backdrop-filter: none;
+}
+
 /* Half the stage at most, however tall the person dragged it in a bigger window. */
 .call-captions-box {
   position: relative;
@@ -424,11 +494,11 @@
   flex-direction: column;
   gap: var(--space-2);
   /*
-   * About five lines until the person drags it (`PanelGrip`), the newest at the bottom: older ones scroll up, the tiles
-   * and the bar keep their place. Three held barely two lines of a long turn, which then read as a block jumping past.
+   * About five lines from its first one until the person drags it (`PanelGrip`), the newest at the bottom: older ones
+   * scroll up, the tiles and the bar keep their place. Three held barely two lines of a long turn, which then read as a
+   * block jumping past.
    */
-  height: var(--captions-h, auto);
-  max-height: var(--captions-h, calc(var(--space-6) * 5));
+  height: var(--captions-h, calc(var(--space-6) * 5));
   overflow-y: auto;
   overscroll-behavior: contain;
   font-size: var(--text-sm);
@@ -936,7 +1006,7 @@
   width: auto;
 }
 
-.voice-roster__mark:is([data-mark="quiet"], [data-mark="capped"]) {
+.voice-roster__mark:is([data-mark="ai"], [data-mark="quiet"], [data-mark="capped"]) {
   color: var(--warn);
 }
 
@@ -944,12 +1014,46 @@
   display: none;
 }
 
-.call-recap {
+.call-recap,
+.call-meeting {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   max-width: var(--msg-card-w);
   margin-top: var(--space-2);
+}
+
+/* An outside meeting's card: where Lodi is and its clock on one line, then what the host does, what is shown. */
+.call-meeting__state {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.call-meeting
+  :is(.call-meeting__state > p, .call-meeting__line, .call-meeting__how, .call-meeting__shown, .call-meeting__ask > p) {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.call-meeting__how {
+  color: var(--ink2);
+}
+/* Something asked there, whole, with its own two answers: apart from what the meeting itself offers under it. */
+.call-meeting__ask {
+  display: grid;
+  gap: var(--space-2);
+}
+.call-meeting__screen {
+  position: relative;
+  width: min(320px, 100%);
+  aspect-ratio: var(--screen-shape, 1280 / 900);
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--sunken);
+}
+.call-meeting__screen > .call-agent-screen {
+  height: 100%;
 }
 
 /* A recording's card: the recap's width, a 16:9 box held in every state (saving, the video, why it failed). */
@@ -1105,6 +1209,30 @@
   .camera-pick__use {
     align-self: stretch;
   }
+}
+
+/* Why an agent isn't answering (`CallAiDetails`): what a tile's chip says, one sentence, then the one way out. */
+.call-ai__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: min(290px, calc(100vw - 34px));
+  box-sizing: border-box;
+  padding: var(--space-2);
+  font-size: var(--text-base);
+  overflow-wrap: anywhere;
+}
+.call-ai__body > p {
+  margin: 0;
+}
+.call-ai__title {
+  font-weight: 600;
+}
+.call-ai__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-1);
 }
 
 /* Invite: the kit's `MediaRowButton`s, their plates reaching out by their padding so the faces line up with the
