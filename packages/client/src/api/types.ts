@@ -9061,6 +9061,8 @@ export interface NotificationLatest {
   steps?: { done: number; total: number; failedAt?: number };
   /** An agent's question with options. */
   suggestions?: string[];
+  /** An agent's question: the message its run posted just before asking (markdown), what the question refers to. */
+  context?: string;
   /** Approvals. */
   expiresAt?: string;
   /**
@@ -10676,11 +10678,14 @@ export interface DeviceJoinRequest {
 
 export interface PersonalBrowser {
   id: string;
+  /** Empty: named after its computer ("Chrome on Sam's Mac", `browserName`). */
   name: string;
   agentIds: string[];
   paused: boolean;
   online: boolean;
   lastSeenAt: string | null;
+  /** The owner's computer it runs on; null: not known. Absent from an older server. */
+  machineId?: string | null;
 }
 
 /** What a browser's code is made with: the agents it connects for, and whether the desktop app made it. */

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { channelTopic, createFakeVoiceService, type FakeVoiceService, type RealtimeEvent } from "@agenteschat/adapters";
-import { and, eq, schema } from "@agenteschat/db";
+import { and, eq, schema, sql } from "@agenteschat/db";
 import {
   applyVoiceEvents,
   CALL_ASK_GUIDANCE,
@@ -27,10 +27,11 @@ import {
   voiceHandoff,
   workEligible,
 } from "../src";
-import { saidWhole, voiceChat } from "../src/calls/bridge";
+import { callAnswer, saidWhole, voiceChat } from "../src/calls/bridge";
 import { isAgentOnlyNotice } from "../src/notices";
 import { activeRunsIn } from "../src/recovery";
 import { sayNowApplies } from "../src/say-now";
+import { computerAgent, post, scriptedComputerBrain, statusOf } from "./engine-brains-fixtures";
 import { type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -57,7 +58,9 @@ beforeAll(async () => {
           }
         : JSON.stringify(req.messages.at(-1)?.content).includes("send me the link")
           ? { chunks: ["It's in the chat now.\n\nhttps://example.com/report"] }
-          : { chunks: ["Sure."] },
+          : JSON.stringify(req.messages.at(-1)?.content).includes("write the plan here")
+            ? { chunks: ["It's in the chat.\n\n---\n\nFreeze on Tuesday, then the release on Friday."] }
+            : { chunks: ["Sure."] },
   });
 });
 afterAll(() => f.close());
@@ -589,10 +592,134 @@ test("an answer with a link goes to the chat, its spoken lines to the call; a ca
   await endCall(calls, call.id, "empty");
 });
 
+test("words asked for in the chat go there alone, their spoken line to the call; all of it is posted once nobody hears it", async () => {
+  const { room, call } = await callWithAgent("asks-write");
+  const handlers = createJobHandlers({ ...f.jobDeps, calls });
+  const ask = (callId: string) =>
+    voiceHandoff(calls, {
+      callId,
+      agentId: f.agent.id,
+      speaker: `u:${f.owner.id}`,
+      text: "Can you write the plan here?",
+    });
+  const { messageId } = await ask(call.id);
+  await drainOutbox(f.db, handlers);
+  const plan = "Freeze on Tuesday, then the release on Friday.";
+  expect((await chatOf(room.id)).map((m) => m.body)).toEqual([plan]);
+  expect(voice.said.at(-1)).toMatchObject({ callId: call.id, text: "It's in the chat.", unposted: true });
+  // The agent left before its line was said: what it says may be more than "it's there", so it is posted too.
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, messageId));
+  await f.db
+    .update(schema.callParticipants)
+    .set({ state: "left" })
+    .where(and(eq(schema.callParticipants.callId, call.id), eq(schema.callParticipants.agentId, f.agent.id)));
+  const at = { callId: call.id, agentId: f.agent.id, runId: run?.id ?? "" };
+  await sayRunAnswer(calls, { ...at, text: "It's in the chat: two weeks in all." });
+  expect((await chatOf(room.id)).map((m) => m.body)).toEqual([plan, "It's in the chat: two weeks in all."]);
+  await endCall(calls, call.id, "empty");
+
+  const later = await callWithAgent("asks-write-ended");
+  await ask(later.call.id);
+  await endCall(calls, later.call.id, "empty");
+  await drainOutbox(f.db, handlers);
+  expect((await chatOf(later.room.id)).map((m) => m.body)).toEqual([`It's in the chat.\n\n${plan}`]);
+});
+
+test("where an answer goes: the voice, the chat or both", async () => {
+  const { call } = await callWithAgent("asks-where");
+  const goes = (text: string, more: { confidential?: boolean; keep?: boolean } = {}) =>
+    callAnswer(f.db, { callId: call.id, agentId: f.agent.id, text, confidential: false, keep: false, ...more });
+  expect(await goes("It's green.")).toEqual({ say: "It's green.", post: "" });
+  expect(await goes("It's green.\n---")).toEqual({ say: "It's green.", post: "" });
+  expect(await goes("It's green.", { keep: true })).toEqual({ say: null, post: "It's green." });
+  expect(await goes("The link is there.\n\n---\nhttps://example.com", { keep: true })).toEqual({
+    say: "The link is there.",
+    post: "https://example.com",
+  });
+  expect(await goes("It's there.\n---\nThe plan.", { confidential: true })).toEqual({
+    say: null,
+    post: "It's there.\n\nThe plan.",
+  });
+  // Only for the chat, with nothing to say: posted, never held back.
+  expect(await goes("---\nThe plan.")).toEqual({ say: null, post: "The plan." });
+  // A code block's own line of dashes splits nothing.
+  const code = "Here it is:\n\n```yaml\n---\nname: demo\n```";
+  expect(await goes(code)).toEqual({ say: null, post: code });
+  await endCall(calls, call.id, "empty");
+});
+
 test("said whole: plain lines only, nothing confidential", () => {
   expect(saidWhole("Sure, it's done.", {})).toBe(true);
   expect(saidWhole("It's done.\n\nThe build took four minutes.", {})).toBe(true);
   expect(saidWhole("It's done.\n\n- build: ok\n- tests: ok", {})).toBe(false);
   expect(saidWhole("It's done, see https://example.com/build", {})).toBe(false);
   expect(saidWhole("It's done.", { confidential: true })).toBe(false);
+});
+
+test("a computer turn says it works for a live call, long work too, until the call ends; it waits behind nobody's", async () => {
+  const machineId = await computerAgent(f);
+  const { brain, seen } = scriptedComputerBrain(() => [{ type: "done", text: "Done." }]);
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    calls,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  const { room, call } = await callWithAgent("asks-first");
+  const ask = async () => {
+    const { messageId } = await voiceHandoff(calls, {
+      callId: call.id,
+      agentId: f.agent.id,
+      speaker: `u:${f.owner.id}`,
+      text: "Can you open the build page?",
+    });
+    return and(eq(schema.agentRuns.triggerMessageId, messageId), eq(schema.agentRuns.agentId, f.agent.id));
+  };
+  const turnOf = async () => {
+    const before = seen.length;
+    await drainOutbox(f.db, handlers);
+    expect(seen).toHaveLength(before + 1);
+    const { inCall, personWaiting } = seen.at(-1) ?? {};
+    return { inCall, personWaiting };
+  };
+
+  // A person's turn the computer refused for room is first in its line.
+  const waiting = await post(f, "@dev any news?");
+  await f.db.delete(schema.outbox);
+  const line = { roomPeople: true, roomWaitSince: 1, waitingForBrain: { code: "busy", waitId: "w1" } };
+  const refused = eq(schema.agentRuns.triggerMessageId, waiting.id);
+  await f.db
+    .update(schema.agentRuns)
+    .set({ status: "waiting_input", waitingMachineId: machineId, transcript: sql`${JSON.stringify(line)}::jsonb` })
+    .where(refused);
+  await ask();
+  expect(await turnOf()).toEqual({ inCall: true, personWaiting: true });
+  await f.db.update(schema.agentRuns).set({ status: "canceled", waitingMachineId: null }).where(refused);
+  await f.db.delete(schema.outbox);
+
+  // Moved to the background, the call still waits on it.
+  const long = await ask();
+  const [work] = await f.db
+    .insert(schema.agentWorks)
+    .values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      channelId: room.id,
+      anchorMessageId: Bun.randomUUIDv7(),
+      ownThread: true,
+      title: "Build page",
+      status: "live",
+      how: "agent",
+      lastUpdateAt: new Date(),
+    })
+    .returning();
+  await f.db.update(schema.agentRuns).set({ workId: work?.id }).where(long);
+  expect(await turnOf()).toEqual({ inCall: true, personWaiting: true });
+
+  await post(f, "@dev and the tests?");
+  expect(await turnOf()).toEqual({ inCall: undefined, personWaiting: true });
+
+  await ask();
+  await endCall(calls, call.id, "empty");
+  expect((await turnOf()).inCall).toBeUndefined();
 });

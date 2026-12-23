@@ -26,7 +26,6 @@ import {
   LOAD_SAMPLE_MS,
   MACHINE_PROTOCOL_VERSION,
   type MachineAgent,
-  type MachineEgress,
   type MachineOs,
   type MachineReplies,
   type MachineRequest,
@@ -116,6 +115,7 @@ import {
   prepareAgentsInBackground,
 } from "./browser-bind-policy";
 import { BrowserViews } from "./browser-views";
+import { CallPriority } from "./call-priority";
 import {
   CLI_COMMAND,
   CLI_OF_BRAIN,
@@ -565,8 +565,8 @@ export class RunnerDaemon implements RequestObserver {
   private refused: { token: string; reason: ConnectionOutcome["reason"] } | null = null;
   private agents: MachineAgent[] = [];
   private egress = new EgressObservation();
-  /** The address every start page was last written with; undefined after a write that failed. */
-  private startPagesEgress: MachineEgress | null | undefined = null;
+  /** The start pages couldn't be written: the next look at the network tries again. */
+  private startPagesFailed = false;
   private probingEgress = false;
   /** The agent and network last looked through, and the regular looks passed over since (`EGRESS_IDLE_SKIPS`). */
   private egressLook = { through: "", skipped: 0 };
@@ -686,6 +686,7 @@ export class RunnerDaemon implements RequestObserver {
   private readonly permissionNeeds: PermissionNeeds;
   /** System mode under systemd: the agents' holds (ADR 0176), which outlive sessions and this process. */
   private holds: Holds | null = null;
+  private callPriority: CallPriority | null = null;
   /** System mode under systemd: `parked-clis.json`. */
   private parkedClis: ParkedClis | null = null;
   /** An operator's standby is in force (ADR 0176): no link to the server, everything else runs. */
@@ -1289,6 +1290,7 @@ export class RunnerDaemon implements RequestObserver {
     this.session = null;
     if (s) await this.closeSession(s);
     this.holds?.close();
+    this.callPriority?.close();
     await this.phones?.stop();
     this.iphone?.stop();
     this.fixer?.stop();
@@ -1950,6 +1952,7 @@ export class RunnerDaemon implements RequestObserver {
             ) ?? Promise.resolve(),
         });
         this.holds.watch();
+        this.callPriority ??= new CallPriority({ users: () => readAgentUsers(home) });
       }
       if (this.accountUsers) {
         accountBrains = new AccountBrains({
@@ -2007,6 +2010,7 @@ export class RunnerDaemon implements RequestObserver {
       });
       this.phones.start();
     }
+    const callPriority = this.callPriority;
     const context: HandlerContext = {
       workspaceReal,
       ...(this.opts.platform ? { platform: this.opts.platform } : {}),
@@ -2040,6 +2044,7 @@ export class RunnerDaemon implements RequestObserver {
             (await (accountBrains?.reclaim(spare, count) ?? supervisor.reclaimBrains(spare, count))) ||
             supervisor.reclaimBrowsers()
         : async (spare, count) => (await reclaimIdleCli(brains, codexApp, spare, count)) || browser.reclaimIdle(),
+      ...(callPriority ? { callWork: (agentId) => callPriority.hold(agentId) } : {}),
       warmBrain: supervisor
         ? async (spare) => accountBrains?.warm(spare) || supervisor.warmBrain(spare)
         : async (spare) => brains.warm(spare),
@@ -2477,14 +2482,14 @@ export class RunnerDaemon implements RequestObserver {
       if (this.session === session && generation === this.egressGeneration) {
         const egress = this.egress.current;
         if (egress && egress !== before) session.connection.send({ type: "pong", at: this.now(), egress });
-        if (egress !== this.startPagesEgress) this.updateStartPages();
+        if (this.startPagesFailed) this.updateStartPages();
       } else if (this.session && !this.stopped) void this.sampleEgress();
     }
   }
 
   private startPageData(agentId: string): StartPageData {
     const { locale, look, accent } = this.agents.find((a) => a.id === agentId) ?? {};
-    return { locale, look, accent, egress: this.egress.current };
+    return { locale, look, accent };
   }
 
   private updateStartPages() {
@@ -2496,9 +2501,9 @@ export class RunnerDaemon implements RequestObserver {
           if (agent) prepareSystemStartPage(user, agent, this.startPageData(agent.id));
         }
       } else this.session.browser.updateStartPages();
-      this.startPagesEgress = this.egress.current;
+      this.startPagesFailed = false;
     } catch {
-      this.startPagesEgress = undefined;
+      this.startPagesFailed = true;
       this.opts.log("Could not update the browser start page");
     }
   }

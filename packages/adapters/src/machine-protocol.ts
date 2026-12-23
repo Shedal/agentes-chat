@@ -3459,6 +3459,12 @@ export interface BrainTurnRequest {
    */
   personWaiting?: boolean;
   /**
+   * The turn is work asked for in a live call the agent is in: its processes come first among the agents' while it runs
+   * (`CallPriority`), and it never waits for another person's turn to settle. No protocol step: a runner that doesn't
+   * read it runs the turn like any other.
+   */
+  inCall?: boolean;
+  /**
    * The IANA zone the turn's "Now" is in (the person's, else the workspace's, a routine's own): the CLI runs with it as
    * its `TZ`, so its own clock, and the date its system prompt states, match the person's day. The computer's own
    * zone stays as its egress sets it. No protocol step: a runner that doesn't read it keeps the computer's zone.
@@ -4612,6 +4618,8 @@ export interface MachineReplies {
     /** Protocol 52: the page size its browser emulates (`agentes:viewport`) after the command; absent at its own. */
     emulated?: NonNullable<BrowserViewport>;
     tabs?: BrowserTabs;
+    /** Asked on the agent's desktop, its browser runs without a window for now: nobody who watches that desktop sees it. */
+    offDesktop?: true;
   };
   /** `false`: there was no session. */
   "browser.stop": { stopped: boolean };
@@ -4631,6 +4639,7 @@ export interface MachineReplies {
     /** As `browser.act`'s, after the batch. */
     emulated?: NonNullable<BrowserViewport>;
     tabs?: BrowserTabs;
+    offDesktop?: true;
   };
   /** `false`: nothing was started (it runs or starts already, a person has the browser, or no room). */
   "browser.warm": { started: boolean; setup?: BrowserSetup };
