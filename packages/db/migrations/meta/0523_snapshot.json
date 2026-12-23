@@ -1,5 +1,5 @@
 {
-  "id": "f118f6fe-2863-4b52-a9f1-33af888dc69b",
+  "id": "37b203bb-53c0-4897-9631-a51642d0159c",
   "prevId": "d8641aec-7ea4-4e9a-b513-525ba7f1592d",
   "version": "7",
   "dialect": "postgresql",
@@ -392,12 +392,6 @@
         "context_tokens": {
           "name": "context_tokens",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "native_delegation": {
-          "name": "native_delegation",
-          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },
@@ -11695,34 +11689,41 @@
           "method": "btree",
           "with": {}
         },
-        "search_documents_tsv_idx": {
-          "name": "search_documents_tsv_idx",
+        "search_documents_org_id_source_created_at_index": {
+          "name": "search_documents_org_id_source_created_at_index",
           "columns": [
             {
-              "expression": "tsv",
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_created_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "gin",
+          "concurrently": true,
+          "method": "btree",
           "with": {}
         },
-        "search_documents_fold_idx": {
-          "name": "search_documents_fold_idx",
+        "search_documents_org_embedded_idx": {
+          "name": "search_documents_org_embedded_idx",
           "columns": [
             {
-              "expression": "to_tsvector('simple', search_fold(coalesce(title, '') || ' ' || coalesce(body, '')))",
+              "expression": "org_id",
+              "isExpression": false,
               "asc": true,
-              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
+          "where": "\"search_documents\".\"embedding\" is not null",
           "concurrently": true,
-          "method": "gin",
+          "method": "btree",
           "with": {}
         },
         "search_documents_fold_tsv_idx": {
