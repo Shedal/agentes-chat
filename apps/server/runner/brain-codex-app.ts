@@ -1110,7 +1110,6 @@ export class CodexAppServers implements CodexAppRunner {
     exec: () => Promise<void>,
   ): Promise<void> {
     const viaExec = async () => {
-      opts.warm?.(false);
       this.execRuns.set(input.runId, input.account?.id ?? null);
       try {
         await exec();
@@ -1182,7 +1181,8 @@ export class CodexAppServers implements CodexAppRunner {
       this.drop(live);
       live = undefined;
     }
-    opts.warm?.(live !== undefined);
+    const warm = live !== undefined;
+    opts.warm?.(warm);
     if (!live) {
       const agent = input.agentId ?? "";
       const lru = this.alive(agent) >= this.max ? this.lruIdle(agent) : undefined;
@@ -1193,7 +1193,12 @@ export class CodexAppServers implements CodexAppRunner {
       if (!started) return false;
       live = started;
     }
-    const out = await this.onLive(live, input, opts);
+    let refused = false;
+    const emit = (e: CodexBrainEvent) => {
+      if (e.type === "error" && e.code === "not_logged_in") refused = true;
+      opts.emit(e);
+    };
+    const out = await this.onLive(live, input, { ...opts, emit }, warm);
     if (out.died) {
       this.log(`codex app-server for ${input.sessionId.slice(0, 8)} died mid-turn; running it with exec`);
       this.drop(live);
@@ -1206,8 +1211,9 @@ export class CodexAppServers implements CodexAppRunner {
       return true;
     }
     // Canceled, a steered message it never read (Codex might still act on it unheard), or a background
-    // turn (nothing stays alive for it): the process goes.
-    if (out.canceled || out.unread?.length || input.keepAlive === false) this.drop(live);
+    // turn (nothing stays alive for it): the process goes. So does one whose sign-in was refused: it holds that
+    // sign-in in memory, and reads its folder again only for the same ChatGPT account, so a new one needs a new process.
+    if (out.canceled || out.unread?.length || refused || input.keepAlive === false) this.drop(live);
     return true;
   }
 
@@ -1335,7 +1341,12 @@ export class CodexAppServers implements CodexAppRunner {
     return live;
   }
 
-  private async onLive(live: AppLive, input: CodexTurnInput, opts: CodexTurnOptions): Promise<AppOutcome> {
+  private async onLive(
+    live: AppLive,
+    input: CodexTurnInput,
+    opts: CodexTurnOptions,
+    warm: boolean,
+  ): Promise<AppOutcome> {
     live.busy = true;
     if (live.idleTimer) clearTimeout(live.idleTimer);
     live.idleTimer = null;
@@ -1358,6 +1369,8 @@ export class CodexAppServers implements CodexAppRunner {
         live.tools = input.mcp.tools ? new Set(input.mcp.tools.split(" ")) : null;
         const opened = await this.openThread(live, input, opts);
         if (opened !== true) return opened;
+        // Not at the handshake: only its thread starts our MCP bridge and waits for it.
+        if (!warm) opts.mark?.("initMs");
       }
       return await this.runOnThread(live, input, opts);
     } finally {
@@ -1538,6 +1551,7 @@ export class CodexAppServers implements CodexAppRunner {
         client.request("turn/interrupt", { threadId, turnId: id }, STEER_RPC_MS).catch(() => undefined);
       const startTurn = (clientId: string, texts: string[]) => {
         turnId = null;
+        opts.mark?.("sentMs");
         client
           .request<TurnStartResponse>("turn/start", {
             threadId,
@@ -1658,6 +1672,8 @@ export class CodexAppServers implements CodexAppRunner {
           case "item/started":
           case "item/completed": {
             const item = isObj(params.item) ? params.item : {};
+            // The turn's own input and a compaction before it come as items too.
+            if (item.type !== "userMessage" && item.type !== "contextCompaction") opts.mark?.("firstTokenMs");
             if ((item.type === "commandExecution" || item.type === "fileChange") && str(item.id)) {
               if (method === "item/started") items.set(str(item.id), item);
               else items.delete(str(item.id));

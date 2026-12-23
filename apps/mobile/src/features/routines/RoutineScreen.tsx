@@ -2,6 +2,8 @@ import {
   type Routine,
   type RoutineAhead,
   type RoutineRun,
+  useModels,
+  useRoutineModel,
   useRoutineRunCalls,
   useRoutineRuns,
   useRoutines,
@@ -14,6 +16,13 @@ import { formatTokensShort, formatUsd, whenAt } from "@agenteschat/client/lib/fo
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { can } from "@agenteschat/client/lib/permissions";
 import { isGitHubPrEvent } from "@agenteschat/client/lib/routine-github";
+import {
+  AGENTS_MODEL,
+  pickedRoutineModel,
+  routineModelRows,
+  routineModelSeen,
+  routineModelText,
+} from "@agenteschat/client/lib/routine-model";
 import {
   busyOnComputer,
   eventWebhook,
@@ -75,6 +84,7 @@ import {
   useOrgId,
   usePullRefresh,
 } from "../shared/hooks";
+import { pickOne } from "../shared/PickerSheet";
 import { FocusLive, goBack, PushedHeader } from "../shared/parts";
 import { EventWebhookSetup } from "./EventWebhookSetup";
 import {
@@ -100,7 +110,7 @@ import {
   zoneOf,
 } from "./logic";
 import { RoutineRunBars } from "./parts";
-import { RoutineScriptSection, RunScriptLine } from "./RoutineScript";
+import { RoutineHabitPermission, RoutineScriptRecord, RunScriptLine } from "./RoutineScript";
 import { nextLabel } from "./rule";
 import { WebhookCard } from "./WebhookCard";
 
@@ -161,7 +171,7 @@ function Details({ routine: r, refetch }: { routine: Routine; refetch: () => Pro
   const outages = useMachineOutages();
   const pull = usePullRefresh(() => Promise.all([refetch(), runs.refetch()]));
   const agentName = dir.nameOf({ type: "agent", id: r.agentId });
-  const title = routineTitle(r);
+  const title = routineTitle(r, "details");
   const own = splitOwnActions(r.ownActions ?? []);
   const done = isDoneOnce(r);
   const fired = hasFired(r);
@@ -173,7 +183,12 @@ function Details({ routine: r, refetch }: { routine: Routine; refetch: () => Pro
     orgId,
     r.active && r.trigger.type === "schedule" && r.trigger.rule ? r.trigger.rule : null,
   );
-  const nexts = described.data?.ok ? described.data.nextRuns.slice(0, 4) : r.nextRunAt ? [r.nextRunAt] : [];
+  const nexts =
+    r.active && !described.isPlaceholderData && described.data?.ok
+      ? described.data.nextRuns.slice(0, 4)
+      : r.nextRunAt
+        ? [r.nextRunAt]
+        : [];
   // Its one-tap fix, "Take over" only for who may make a routine for its agent (`fixFor`).
   const fix = fixFor(r, dir.agentById.get(r.agentId));
   // "Trocar computador": the outage its run waits on, for whoever manages its agent (the server's `canManage`), where
@@ -240,7 +255,11 @@ function Details({ routine: r, refetch }: { routine: Routine; refetch: () => Pro
         >
           {/* Whose it is and how it stands: the agent's face, the routine's name, the agent and its state. */}
           <View style={styles.head}>
-            <AgentFace agentId={r.agentId} size={36} mode={running ? "run" : isPaused(r) ? "rest" : "idle"} />
+            <AgentFace
+              agentId={r.agentId}
+              size={GROUPED_ROW.lead}
+              mode={running ? "run" : isPaused(r) ? "rest" : "idle"}
+            />
             <View style={styles.grow}>
               <Text variant="title" accessibilityRole="header">
                 {title}
@@ -342,25 +361,6 @@ function Details({ routine: r, refetch }: { routine: Routine; refetch: () => Pro
             )
           ) : null}
 
-          <Section title={t("routines.panel.week")}>
-            <Block>
-              {/* No run this week: the last run's line below says it, no "none" line over it. */}
-              {health ? <Text variant="body">{health.map(say).join(" · ")}</Text> : null}
-              {usageText ? (
-                <Text variant="footnote" tone="muted">
-                  {`${t("routines.panel.usage")}: ${usageText}`}
-                </Text>
-              ) : null}
-              <View style={styles.strip}>
-                {/* With no run this week its runs were older ones: the line beside it says the last. */}
-                {health || running ? <RoutineRunBars routine={r} running={running} /> : null}
-                <Text variant="caption" tone="faint" style={styles.shrink}>
-                  {words.caption(r, at)}
-                </Text>
-              </View>
-            </Block>
-          </Section>
-
           <Section title={t("routines.panel.what", agentGrammar(agentName))}>
             {r.canSeeDetails && r.prompt !== null ? (
               <Block>
@@ -372,8 +372,13 @@ function Details({ routine: r, refetch }: { routine: Routine; refetch: () => Pro
           </Section>
           {r.canSeeDetails && r.prompt !== null ? null : <GroupedFooter>{t("routines.detailsHidden")}</GroupedFooter>}
 
-          {/* Its script (ADR 0317), right under what it does: whether code does it without AI now. */}
-          <RoutineScriptSection routine={r} title={title} agent={agentName} />
+          {/* Its habit (ADR 0317), right under what it does. */}
+          <RoutineHabitPermission
+            routine={r}
+            agent={agentName}
+            disabled={controls.action.isPending}
+            onChange={controls.allowHabits}
+          />
 
           <Section title={t("routines.panel.when")}>
             <Block>
@@ -398,9 +403,9 @@ function Details({ routine: r, refetch }: { routine: Routine; refetch: () => Pro
                 <Text variant="footnote" tone="muted">
                   {t("routines.panel.eventEvery")}
                 </Text>
-              ) : nexts.length > 0 && !done ? (
+              ) : !next && nexts[0] && !done ? (
                 <Text variant="footnote" tone="ink2">
-                  {`${t("routines.form.next")}: ${nextLabel(i18n.language, nexts[0] ?? "", zoneOf(r))}`}
+                  {`${t("routines.form.next")}: ${nextLabel(i18n.language, nexts[0], zoneOf(r))}`}
                 </Text>
               ) : null}
               {next ? (
@@ -540,15 +545,44 @@ function Details({ routine: r, refetch }: { routine: Routine; refetch: () => Pro
             </Section>
           ) : null}
 
-          <Section title={t("routines.panel.report")}>
-            <GroupedRow
-              label={t(`routines.report.${r.report}`)}
-              labelLines={2}
-              hint={{ name: t("common.about", { label: t("routines.panel.report") }), text: t("routines.report.hint") }}
-            />
+          {!widget ? (
+            <Section title={t("routines.panel.report")}>
+              <GroupedRow
+                label={t(`routines.report.${r.report}`)}
+                labelLines={2}
+                hint={{
+                  name: t("common.about", { label: t("routines.panel.report") }),
+                  text: t("routines.report.hint"),
+                }}
+              />
+            </Section>
+          ) : null}
+
+          {routineModelSeen(r) ? <ModelSection routine={r} agent={agentName} controls={controls} /> : null}
+
+          <Section title={t("routines.panel.week")}>
+            <Block>
+              {/* No run this week: the last run's line below says it, no "none" line over it. */}
+              {health ? <Text variant="body">{health.map(say).join(" · ")}</Text> : null}
+              {usageText ? (
+                <Text variant="footnote" tone="muted">
+                  {`${t("routines.panel.usage")}: ${usageText}`}
+                </Text>
+              ) : null}
+              <View style={styles.strip}>
+                {/* With no run this week its runs were older ones: the line beside it says the last. */}
+                {health || running ? <RoutineRunBars routine={r} running={running} /> : null}
+                <Text variant="caption" tone="faint" style={styles.shrink}>
+                  {words.caption(r, at)}
+                </Text>
+              </View>
+            </Block>
           </Section>
 
           <Section title={t("routines.panel.runs")}>
+            {r.scriptsAllowed && r.script ? (
+              <RoutineScriptRecord routine={r} title={title} agent={agentName} controls={controls} />
+            ) : null}
             {runs.isLoading && list.length === 0 ? (
               // Loading: the rows' own shape, never a spinner.
               <SkeletonList rows={2} />
@@ -596,6 +630,54 @@ function Section({
       <GroupedHeader {...(hint ? { hint } : {})}>{title}</GroupedHeader>
       <GroupedList>{children}</GroupedList>
     </>
+  );
+}
+
+/**
+ * The model its runs think with (ADR 0331), a widget's routine's too: its agent's, or one its agent's AI offers. Who may
+ * change the routine picks it in the app's sheet, saved at once; anyone else reads it while it has one of its own.
+ */
+function ModelSection({
+  routine: r,
+  agent,
+  controls,
+}: {
+  routine: Routine;
+  agent: string;
+  controls: ReturnType<typeof useRoutineControls>;
+}) {
+  const { t } = useTranslation();
+  const offered = useRoutineModel(useOrgId(), r.id, r.canManage);
+  const catalog = useModels();
+  const label = t("routines.panel.model");
+  const pick = async () => {
+    const rows = routineModelRows(t, r, agent, offered.data, catalog.data?.models ?? []);
+    const value = rows.find((m) => m.checked)?.value ?? AGENTS_MODEL;
+    const picked = await pickOne({
+      title: label,
+      options: rows.map((m) => ({
+        key: m.value,
+        label: m.label,
+        ...(m.sub ? { sub: m.sub } : {}),
+        ...(m.maker ? { keywords: m.maker } : {}),
+      })),
+      value,
+      search: rows.length > 6,
+      lit: true,
+    });
+    if (picked !== null && picked !== value) controls.setModel(pickedRoutineModel(picked));
+  };
+  return (
+    <Section title={label} hint={{ name: t("common.about", { label }), text: t("routines.model.hint") }}>
+      <GroupedRow
+        icon="brain"
+        label={routineModelText(t, r, agent)}
+        labelLines={2}
+        {...(r.canManage
+          ? { menu: true, disabled: controls.action.isPending || !offered.data, onPress: () => void pick() }
+          : {})}
+      />
+    </Section>
   );
 }
 

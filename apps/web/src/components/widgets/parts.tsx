@@ -1,9 +1,11 @@
 import type { Widget, WidgetKind, WidgetStatus, WidgetWait } from "@agenteschat/client";
 import {
+  customWidgetWords,
   useDesktopStatus,
   useWidgetLacksAi,
   widgetCardStatus,
   widgetFailureText,
+  widgetLastRunText,
   widgetStepActivity,
   widgetWaitFix,
   widgetWaiting,
@@ -26,6 +28,10 @@ import { useConnectAi } from "@/components/connect-ai-context";
 import { useOrg } from "@/components/org-context";
 import { colorOf } from "@/components/Sky";
 import { useDirectory } from "@/hooks/useDirectory";
+import { useCustomHandlers } from "./custom-actions";
+
+/** The open reading always uses the same chart and action layout, regardless of its footprint on the board. */
+export const OPEN_WIDGET_SIZE = { w: 4, h: 4 } as const;
 
 /** The widget's agent as a board shows it: its name and its color (sky when it is gone). */
 export function useWidgetAgent(agentId: string) {
@@ -36,7 +42,10 @@ export function useWidgetAgent(agentId: string) {
   return { agent, name: agent?.name ?? t("channel.unknownAgent"), color: colorOf(agent) };
 }
 
-/** The words a few kinds draw with (`WidgetWords`): a funnel's "12% went on", the ends of the days' key. */
+/**
+ * The words a few kinds draw with (`WidgetWords`): a funnel's "12% went on", the ends of the days' key, a custom
+ * widget's time left and its checklist's count.
+ */
 export function useWidgetWords(): WidgetWords {
   const { t } = useTranslation();
   return useMemo(
@@ -44,7 +53,17 @@ export function useWidgetWords(): WidgetWords {
       went: (pct: string) => t("widgets.kindWords.went", { pct }),
       fewer: t("widgets.kindWords.fewer"),
       more: t("widgets.kindWords.more"),
+      custom: customWidgetWords(t),
     }),
+    [t],
+  );
+}
+
+/** A capped card's words (ADR 0135 §23): "See more", and what it says of the rows past the card's foot. */
+export function useBoardLabels() {
+  const { t } = useTranslation();
+  return useMemo(
+    () => ({ seeMore: t("widgets.seeMore"), hidden: (count: number) => t("widgets.seeMoreHidden", { count }) }),
     [t],
   );
 }
@@ -53,11 +72,23 @@ export function useWidgetWords(): WidgetWords {
  * What a widget's card shows of its agent and its state, on a board and in its panel alike (ADR 0135): the status it
  * draws (an update asked now counts as updating), the agent's face and name for the foot, when its data was
  * read, what the agent is doing while it works, after a failure the agent's word on it with the way out
- * (`useFailureSaid`), and in the foot's place what its update waits on (`WidgetFoot`).
+ * (`useFailureSaid`), and in the foot's place what its update waits on (`WidgetFoot`). Its look and, on a custom
+ * widget, what its buttons do (ADR 0324).
  */
 export function useWidgetCardParts(
   widget: Widget,
-  { now, resolving = false, onResolve }: { now: number; resolving?: boolean; onResolve?: (() => void) | undefined },
+  {
+    now,
+    resolving = false,
+    onResolve,
+    onAllow,
+  }: {
+    now: number;
+    resolving?: boolean;
+    onResolve?: (() => void) | undefined;
+    /** Opens what "Allow" would let its agent use (`AllowWidgetDialog`), in Resolve's place when that is all it lacks. */
+    onAllow?: (() => void) | undefined;
+  },
 ) {
   const { t, i18n } = useTranslation();
   const { name, color } = useWidgetAgent(widget.agentId);
@@ -66,10 +97,13 @@ export function useWidgetCardParts(
   const shown = widgetCardStatus(widget, now);
   // An update asked now: the card works at once (a failure's Resolve too).
   const status: WidgetStatus = resolving && (shown === "ok" || shown === "failed") ? "updating" : shown;
-  const failure = useFailureSaid(widget, name, { failed: !waiting && !resolving, onResolve });
+  const failure = useFailureSaid(widget, name, { failed: !waiting && !resolving, onResolve, onAllow });
+  const custom = useCustomHandlers(widget);
   return {
     name,
     color,
+    look: widget.look ?? null,
+    custom,
     status,
     agent: {
       // At work on it (making or updating it), its face wears its aura.
@@ -82,6 +116,16 @@ export function useWidgetCardParts(
           running={status === "building" || status === "updating"}
         />
       ),
+      portrait: (dark: boolean) => (
+        <AgentAvatar
+          agentId={widget.agentId}
+          name={name}
+          size="fill"
+          framed={false}
+          state="idle"
+          ground={dark ? "dark" : "light"}
+        />
+      ),
       peek: <AgentAvatar agentId={widget.agentId} name={name} size="sm" framed={false} />,
       name,
     },
@@ -89,9 +133,10 @@ export function useWidgetCardParts(
     step: widgetStepActivity(t, widget.step) ?? undefined,
     working: { building: t("widgets.doing.building"), updating: t("widgets.doing.updating") },
     words,
-    footer: waiting ? (
-      <WidgetFoot widget={widget} name={name} now={now} resolving={resolving} onResolve={onResolve} />
-    ) : undefined,
+    footer:
+      waiting || (widget.lastRun && status === "ok") ? (
+        <WidgetFoot widget={widget} name={name} now={now} resolving={resolving} onResolve={onResolve} />
+      ) : undefined,
     failure,
   };
 }
@@ -101,13 +146,18 @@ export function useWidgetCardParts(
  * that it needs an AI), never the reason's paragraph; the reason on hover (never built yet for the lack of an AI, that
  * it builds by itself once there is one, `useBuildOnceAi`; with no way to connect one here, who can) and in the
  * panel's history; beside the balloon, the way out: Connect while its agent has no AI (`useWidgetLacksAi`,
- * `useWidgetAiWay`), never Resolve then; else Resolve (an update asked now) for whoever may. Undefined unless it
- * failed (`failed`: not while a refresh waits or one was just asked).
+ * `useWidgetAiWay`), never Resolve then; Allow when all it lacks is this person's word on a tool (`failure.allow`);
+ * else Resolve (an update asked now) for whoever may. Undefined unless it failed (`failed`: not while a refresh waits
+ * or one was just asked).
  */
 function useFailureSaid(
   widget: Widget,
   name: string,
-  { failed, onResolve }: { failed: boolean; onResolve?: (() => void) | undefined },
+  {
+    failed,
+    onResolve,
+    onAllow,
+  }: { failed: boolean; onResolve?: (() => void) | undefined; onAllow?: (() => void) | undefined },
 ): { line: string; detail: string; action?: ReactNode } | undefined {
   const { t } = useTranslation();
   const { org } = useOrg();
@@ -120,7 +170,8 @@ function useFailureSaid(
   if (way && "locked" in way) words.push(way.locked);
   const line = t(needsAi ? "widgets.failure.saidNoAi" : "widgets.failure.said");
   const detail = words.join(" ");
-  const press = needsAi ? (way && "connect" in way ? way.connect : undefined) : onResolve;
+  const allow = !needsAi && widget.failure?.allow?.length ? onAllow : undefined;
+  const press = needsAi ? (way && "connect" in way ? way.connect : undefined) : (allow ?? onResolve);
   if (!press) return { line, detail };
   return {
     line,
@@ -134,7 +185,7 @@ function useFailureSaid(
           press();
         }}
       >
-        {needsAi ? t("noAi.action") : t("widgets.failure.resolve")}
+        {t(needsAi ? "noAi.action" : allow ? "widgets.failure.allow.action" : "widgets.failure.resolve")}
       </button>
     ),
   };
@@ -239,6 +290,18 @@ export function WidgetFoot({
               {t("usageCard.continue")}
             </button>
           ) : null}
+        </span>
+      </span>
+    );
+  // Its latest slot didn't redo it (still in line, or passed and why): said in place, so a widget that stops updating
+  // never only looks old.
+  const last = resolving ? null : widget.lastRun;
+  if (last && widget.status === "ok")
+    return (
+      <span className="wg__wait ac-iconline" role="status">
+        <Icon name={last.status === "queued" ? "clock" : "pause"} size={14} />
+        <span>
+          {widgetLastRunText(t, last)} · {relativeTime(t, i18n.language, last.at, new Date(now))}
         </span>
       </span>
     );

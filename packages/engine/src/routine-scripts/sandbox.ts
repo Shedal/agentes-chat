@@ -69,6 +69,9 @@ export const SCRIPT_LIMITS = {
   logChars: 300,
 } as const;
 
+/** What another caller may set for itself: a browser script makes many more, far smaller, calls (ADR 0332). */
+export type ScriptLimits = { [K in "calls" | "reportChars"]: number };
+
 /** How a firing of the script ended (ADR 0317 §1; a widget's, its addendum). */
 export type ScriptEnding =
   /** The message the agent would hand off, posted as-is. */
@@ -100,6 +103,8 @@ export type ScriptErrorCode =
   | "script.stopped";
 
 export class ScriptError extends Error {
+  /** The host saw a read fail. A ToolError string from the script itself proves nothing. */
+  readFailed = false;
   /** The tools it called before it failed, in order, and what it logged: for its agent to see what went wrong. */
   calls: string[] = [];
   logs: string[] = [];
@@ -417,6 +422,17 @@ function plainObject(value: unknown): Record<string, unknown> | null {
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 
+/** The slice limit in force: `SCRIPT_LIMITS.sliceMs` unless a test relaxed it. */
+let sliceMs: number = SCRIPT_LIMITS.sliceMs;
+
+/**
+ * Tests only. The slice is wall time, so a loaded test runner's pause (its garbage collector, other jobs on its CPUs)
+ * trips it in a script that does almost nothing: tests that aren't about the slice relax it. No argument restores it.
+ */
+export function setScriptSliceMs(ms: number = SCRIPT_LIMITS.sliceMs) {
+  sliceMs = ms;
+}
+
 /** Checks a script parses as a module with a default export function. Its top level runs, with no tools. */
 export async function checkScript(code: string): Promise<void> {
   if (!code.trim()) throw new ScriptError("script.invalid", "The script is empty.");
@@ -426,7 +442,7 @@ export async function checkScript(code: string): Promise<void> {
   const rt = qjs.newRuntime();
   try {
     rt.setMaxStackSize(SCRIPT_LIMITS.stackBytes);
-    const deadline = performance.now() + SCRIPT_LIMITS.sliceMs;
+    const deadline = performance.now() + sliceMs;
     rt.setInterruptHandler(() => performance.now() > deadline);
     const ctx = rt.newContext();
     try {
@@ -522,11 +538,19 @@ type Outcome = { raw: string } | { thrown: string };
  */
 export async function runScript(
   code: string,
-  input: { state: Record<string, unknown>; times: ScriptTimes; host: ScriptHost; widget?: ScriptWidgetInput },
+  input: {
+    state: Record<string, unknown>;
+    times: ScriptTimes;
+    host: ScriptHost;
+    widget?: ScriptWidgetInput;
+    limits?: ScriptLimits;
+  },
 ): Promise<ScriptRun> {
   const started = Date.now();
+  const limits: ScriptLimits = input.limits ?? SCRIPT_LIMITS;
   const { host } = input;
   const calls: string[] = [];
+  let failedCall = false;
   /** The reads that failed, however they failed (the script may have caught it): a few names, each cut. */
   const refused = new Set<string>();
   const refuse = (read: string) => {
@@ -534,6 +558,7 @@ export async function runScript(
   };
   const logs: string[] = [];
   const failed = (error: ScriptError) => {
+    error.readFailed = failedCall;
     error.calls = [...calls];
     error.logs = [...logs];
     return error;
@@ -577,11 +602,11 @@ export async function runScript(
     // Nothing of the script may run outside a timed entry, nor after the firing was ended.
     if (broke || depth === 0) return true;
     const slice = performance.now() - sliceStart;
-    if (slice > SCRIPT_LIMITS.sliceMs) {
+    if (slice > sliceMs) {
       breakWith(
         new ScriptError(
           "script.limit",
-          `The script worked over ${SCRIPT_LIMITS.sliceMs} ms without a break, which the server can't wait for: do less between its calls.`,
+          `The script worked over ${sliceMs} ms without a break, which the server can't wait for: do less between its calls.`,
         ),
       );
       return true;
@@ -679,9 +704,9 @@ export async function runScript(
               const name = ctx.getString(nameHandle);
               const inputText = ctx.getString(inputHandle);
               return promised(async () => {
-                if (calls.length >= SCRIPT_LIMITS.calls)
+                if (calls.length >= limits.calls)
                   throw breakWith(
-                    new ScriptError("script.limit", `The script called more than ${SCRIPT_LIMITS.calls} tools.`),
+                    new ScriptError("script.limit", `The script called more than ${limits.calls} tools.`),
                   );
                 // A read that failed however it failed (no such tool here, arguments refused, the call itself
                 // thrown, an error answer): the script may catch it, but its silence can't say nothing is new then.
@@ -696,8 +721,14 @@ export async function runScript(
                   try {
                     if (broke) throw broke;
                     const answer = await host.call(name, args, reads.signal);
-                    if (answer.isError) refuse(name);
+                    if (answer.isError) {
+                      failedCall = true;
+                      refuse(name);
+                    }
                     return handedAnswer(answer, ANSWER_CHARS);
+                  } catch (error) {
+                    failedCall = true;
+                    throw error;
                   } finally {
                     release();
                   }
@@ -808,7 +839,7 @@ export async function runScript(
     const settled = await Promise.race([finished, ended]);
     if (broke) throw broke;
     if ("thrown" in settled) throw new ScriptError(failureCode(settled.thrown), settled.thrown);
-    const { ending, state, readSource } = endingOf(settled.raw, Boolean(input.widget));
+    const { ending, state, readSource } = endingOf(settled.raw, Boolean(input.widget), limits.reportChars);
     const failedRead = refused.size > 0;
     return {
       // Its state stays as it came in: what it kept after a failed read may be what it never read.
@@ -864,7 +895,11 @@ const ENDINGS = {
 };
 
 /** The script's ending, read and checked against its limits (a widget's: `update` or `escalate`). */
-function endingOf(raw: string, widget: boolean): Pick<ScriptRun, "ending" | "state" | "readSource"> {
+function endingOf(
+  raw: string,
+  widget: boolean,
+  reportChars: number,
+): Pick<ScriptRun, "ending" | "state" | "readSource"> {
   let parsed: Record<string, unknown>;
   try {
     parsed = plainObject(JSON.parse(raw)) ?? {};
@@ -902,11 +937,8 @@ function endingOf(raw: string, widget: boolean): Pick<ScriptRun, "ending" | "sta
   if (parsed.kind === "report") {
     const message = text(parsed.message).trim();
     if (!message) throw new ScriptError("script.ending", "report() needs the message to post.");
-    if (message.length > SCRIPT_LIMITS.reportChars)
-      throw new ScriptError(
-        "script.ending",
-        `report()'s message is longer than ${SCRIPT_LIMITS.reportChars} characters.`,
-      );
+    if (message.length > reportChars)
+      throw new ScriptError("script.ending", `report()'s message is longer than ${reportChars} characters.`);
     return { ending: { kind: "report", message }, state, readSource };
   }
   if (parsed.kind === "silent") {

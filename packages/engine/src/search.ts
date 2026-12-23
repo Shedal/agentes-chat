@@ -266,17 +266,10 @@ async function loadAgentChannels(db: Database, orgId: string, agentId: string) {
  * DMs it belongs to stay out, so a question in one place can't pull private
  * conversations from another. A routine's room (ADR 0053 §4) is read only by
  * that routine's own runs: never by another routine's run or a conversation's.
- * A routine's run also reads the conversation it reports to, private or a DM,
- * while its creator is still in it (`routineReportChannel`); `files: true` leaves that conversation out, since a
- * routine never holds its creator's files (ADR 0053 §2).
+ * A routine's run also reads the conversation it reports to, private or a DM, its files included, while its creator
+ * is still in it (`routineReportChannel`): everyone who reads its report reads them already (ADR 0053 §2).
  */
-export async function agentSearchChannels(
-  db: Database,
-  orgId: string,
-  agentId: string,
-  currentChannelId: string,
-  { files = false }: { files?: boolean } = {},
-) {
+export async function agentSearchChannels(db: Database, orgId: string, agentId: string, currentChannelId: string) {
   const rows = (await caches.scopes.getOrLoad(`${orgId}:${agentId}:visible-kind`, async () =>
     db
       .select({
@@ -290,7 +283,7 @@ export async function agentSearchChannels(
       .where(and(eq(channelMembers.orgId, orgId), eq(channelMembers.agentId, agentId), isNull(channels.archivedAt))),
   )) as { id: string; visibility: string; kind: string; dmKey: string | null }[];
   const room = rows.find((r) => r.id === currentChannelId && isRoutineRoomKey(r.dmKey));
-  const reports = room?.dmKey && !files ? await routineReportChannel(db, orgId, agentId, room.dmKey) : null;
+  const reports = room?.dmKey ? await routineReportChannel(db, orgId, agentId, room.dmKey) : null;
   return rows
     .filter(
       (r) =>
@@ -541,21 +534,20 @@ export async function searchVisible(
   // A list by date ranks by no vector: no embedding to pay for. A provider that fails or is slow leaves the words.
   const embedded =
     !input.wordsOnly && input.text.trim() && (input.sort ?? "relevance") === "relevance"
-      ? await (input.queryEmbedding?.() ??
-          deps.gateway
-            .embed({
-              orgId: input.orgId,
-              texts: [input.text],
-              inputType: "query",
-              kinds: input.messages ? ["message"] : input.kinds,
-            })
-            .catch(() => null))
-      : null;
+      ? (input.queryEmbedding?.() ??
+        deps.gateway
+          .embed({
+            orgId: input.orgId,
+            texts: [input.text],
+            inputType: "query",
+            kinds: input.messages ? ["message"] : input.kinds,
+          })
+          .catch(() => null))
+      : undefined;
   const index = await deps.search.forOrg(input.orgId);
   return index.query({
     text: input.text,
-    embedding: embedded?.vectors[0] ?? null,
-    embeddingModel: embedded?.model,
+    embedded,
     visibleChannelIds: input.visibleChannelIds,
     visibleIssueScopes: input.visibleIssueScopes,
     visibleFileScopes: input.visibleFileScopes,

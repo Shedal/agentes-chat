@@ -1,11 +1,16 @@
+import type { CallAgentAi } from "@agenteschat/client";
+import { callAiFor, callAiShort, callAiSilent } from "@agenteschat/client/lib/call-ai";
+import { isHandMark } from "@agenteschat/client/lib/call-card";
 import { parseFaceEvent } from "@agenteschat/client/lib/call-faces";
 import { capTiles, raisedHands } from "@agenteschat/client/lib/call-grid";
 import { agentKeepsCallAwake } from "@agenteschat/client/lib/call-idle";
 import { activityOf, type CallMarks, isAtWork, marksOf, NO_MARKS } from "@agenteschat/client/lib/call-room";
-import type { AgentColorName } from "@agenteschat/ui/agent/engine";
+import { workAuraColors } from "@agenteschat/ui/agent/aura";
+import { type AgentColorName, gradientOf } from "@agenteschat/ui/agent/engine";
 import { isCameraReaction } from "@agenteschat/ui/camera/catalog";
 import { callOffices, type OfficeView, officeWalks, type Walk } from "@agenteschat/ui/camera/office";
 import type { RippleMode } from "@agenteschat/ui/sky/ripples";
+import type { TFunction } from "i18next";
 import type { Gaze } from "@/agent/AgentAvatar";
 import { videoClock } from "../files/logic";
 import type {
@@ -34,8 +39,6 @@ export const IDLE_PROMPT_MS = 4 * 60_000;
 export const IDLE_LEAVE_MS = 5 * 60_000;
 /** The server hears this device's activity at most this often. */
 export const ACTIVITY_EVERY_MS = 30_000;
-/** Caption lines kept: the call's recent lines, scrolled back in their box; older ones are in the recap. */
-export const CAPTION_LINES = 50;
 
 export const personIdentity = (userId: string) => `u:${userId}`;
 export const agentIdentity = (agentId: string) => `a:${agentId}`;
@@ -48,6 +51,13 @@ export function identityOf(identity: string): { kind: "person" | "agent"; id: st
 }
 
 export type IdlePhase = "awake" | "prompt" | "leave";
+
+/**
+ * How long joining may take before it fails, with a way to try again: the server's answer, then from the microphone to
+ * the media connected. The requests have no deadline of their own, and a network that lets no media through would
+ * leave the person in a silent call.
+ */
+export const JOIN_LIMIT_MS = 30_000;
 
 /** How this phone's call ended. `moved`: the person joined from another device, which took the seat. */
 export type CallEnd = "left" | "idle" | "ended" | "failed" | "moved" | "removed";
@@ -80,9 +90,14 @@ export interface RoomMember {
   attributes: Readonly<Record<string, string>>;
   /** A raised hand, an agent quieted or showing its screen. */
   marks: CallMarks;
+  /** A person sharing their screen. */
+  screen?: boolean;
+  /** A person whose voice stopped coming: their connection dropped, and is coming back or leaving. */
+  reconnecting?: boolean;
 }
 
-export type TileChip = "thinking" | "working" | "joining" | "ringing" | "sharing";
+/** `ai`: an agent whose AI can't answer this person now (`Tile.ai` says why). */
+export type TileChip = "ai" | "thinking" | "working" | "joining" | "ringing" | "sharing" | "reconnecting";
 
 export interface Tile {
   identity: string;
@@ -91,6 +106,8 @@ export interface Tile {
   me: boolean;
   /** What the tile says under the name: an agent's state, someone still ringing or joining. */
   chip: TileChip | null;
+  /** Why an agent's AI can't answer this person now, with the chip `ai`. */
+  ai: CallAgentAi | null;
   speaking: boolean;
   /** A person with their microphone off. */
   muted: boolean;
@@ -102,19 +119,55 @@ export interface Tile {
   capped: boolean;
   /** A raised hand: when it went up (ms), null while down. */
   hand: number | null;
+  /** Someone else on a weak connection (mine has a notice of its own). */
+  weak: boolean;
   /** An agent someone stopped from speaking: it still listens and answers in the chat. */
   quiet: boolean;
   /** An agent thinking or on a longer job from the call: its face wears its aura. */
   atWork: boolean;
-  /** An agent showing its computer's screen in the call (a tap opens it). */
+  /** Showing a screen in the call: an agent its computer's (a tap opens it), a person theirs. */
   screen: boolean;
+  /** Someone asked for that screen, or shares their own: it goes before one an agent's work opened by itself. */
+  screenAsked: boolean;
+  /** Who is in control of that computer from the call, if anyone. */
+  controlledBy: string | null;
   /** An agent's office group from the server: with others of it on office rooms, they share an office on camera. */
   office: string | null;
 }
 
-/** The marks beside a tile's name, as on the web's tile: microphone off, and a camera that is on (an agent's drawn one once it has joined). */
-export function nameMarks(tile: Tile): { micOff: boolean; cameraOn: boolean } {
-  return { micOff: tile.muted || tile.quiet, cameraOn: tile.camera || (tile.agentCamera && tile.chip !== "joining") };
+/** The marks beside a tile's name, as on the web's tile: microphone off, a weak connection, and a camera that is on (an agent's drawn one once it has joined). */
+export function nameMarks(tile: Tile): { micOff: boolean; weak: boolean; cameraOn: boolean } {
+  return {
+    weak: tile.weak,
+    // Out of voice time keeps its own mark.
+    micOff: tile.muted || tile.quiet || (callAiSilent(tile.ai) && !tile.speaking && !tile.capped),
+    cameraOn: tile.camera || (tile.agentCamera && tile.chip !== "joining"),
+  };
+}
+
+/**
+ * What a tile says under the name: who is in control of the agent's computer, why its AI can't answer, else its state, someone ringing,
+ * still joining or reconnecting. `viewer`: this phone's own identity in the call.
+ */
+export function chipText(
+  t: TFunction,
+  tile: Pick<Tile, "kind" | "chip" | "ai" | "controlledBy">,
+  name: string,
+  viewer: string,
+  personOf: (id: string) => string | undefined,
+  locale?: string,
+): string | null {
+  const by = tile.controlledBy;
+  if (by) {
+    if (personIdentity(by) === viewer) return t("browser.live.inControl");
+    return t("desktop.sub.hidden", { person: personOf(by) || t("channel.unknownPerson") });
+  }
+  if (!tile.chip) return null;
+  if (tile.chip === "ai") return tile.ai && callAiShort(t, tile.ai, locale);
+  if (tile.chip === "joining") return t("mobile.phoneCall.chip.joining", { name });
+  if (tile.chip === "reconnecting") return t("call.reconnecting");
+  if (tile.chip === "sharing" && tile.kind === "person") return t("call.roster.screen");
+  return t(`mobile.phoneCall.chip.${tile.chip}`);
 }
 
 /** What an agent's tile sky draws (`RippleSky`): rings while it speaks, motes while it thinks, the field alone joining. */
@@ -125,13 +178,26 @@ export function rippleModeOf(tile: Tile): RippleMode {
 }
 
 /** Speaking shows as the ring and listening is the rest state: only what the face can't say gets a chip. */
-function agentChip(p: CallParticipant | undefined, member: RoomMember | undefined): TileChip | null {
+function agentChip(
+  p: CallParticipant | undefined,
+  member: RoomMember | undefined,
+  ai: CallAgentAi | null,
+): TileChip | null {
   if (!member || p?.state === "joining") return "joining";
+  if (ai) return "ai";
   const state = activityOf(member.attributes.state);
   if (member.speaking || state === "speaking") return null;
   if (state === "thinking" || state === "working") return state;
   if (member.marks.screen) return "sharing";
   return null;
+}
+
+/** A person still ringing, or in the call with their connection down or their screen shared. */
+function personChip(p: CallParticipant | undefined, member: RoomMember | undefined, me: boolean): TileChip | null {
+  if (me) return null;
+  if (!member) return p?.state === "ringing" ? "ringing" : null;
+  if (member.reconnecting) return "reconnecting";
+  return member.screen ? "sharing" : null;
 }
 
 /**
@@ -151,12 +217,15 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
     if (kind === "person" && !member && !me && p?.state !== "ringing") return;
     seen.add(identity);
     const voice = member?.attributes.voice ?? p?.voice ?? null;
+    const ai = kind === "agent" && member && p?.state !== "joining" ? callAiFor(p?.ai, meId) : null;
+    const screen = Boolean(kind === "agent" ? member?.marks.screen : member?.screen);
     tiles.push({
       identity,
       kind,
       id,
       me,
-      chip: kind === "agent" ? agentChip(p, member) : p?.state === "ringing" && !member && !me ? "ringing" : null,
+      chip: kind === "agent" ? agentChip(p, member, ai) : personChip(p, member, me),
+      ai,
       speaking: Boolean(member?.speaking),
       muted: kind === "person" && Boolean(member) && !member?.mic,
       camera: kind === "person" && Boolean(member?.camera),
@@ -164,9 +233,13 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
       scene: kind === "agent" ? (member?.marks.scene ?? null) : null,
       capped: kind === "agent" && voice === "capped",
       hand: member?.marks.hand ?? null,
+      weak: kind === "person" && !me && Boolean(member?.marks.weak) && !member?.reconnecting,
       quiet: kind === "agent" && Boolean(member?.marks.quiet),
-      atWork: kind === "agent" && Boolean(member) && isAtWork(activityOf(member?.attributes.state)),
-      screen: kind === "agent" && Boolean(member?.marks.screen),
+      atWork:
+        kind === "agent" && Boolean(member) && !callAiSilent(ai) && isAtWork(activityOf(member?.attributes.state)),
+      screen,
+      screenAsked: screen && (kind === "person" || p?.screenAsked === true),
+      controlledBy: (member?.marks.screen && p?.controlledBy) || null,
       office: kind === "agent" ? (p?.office ?? null) : null,
     });
   };
@@ -188,23 +261,29 @@ export function tilesOf(call: CallView | undefined, room: readonly RoomMember[],
 export const phoneCallsShape = (calls: unknown): boolean =>
   typeof (calls as { addAgent?: unknown } | null | undefined)?.addAgent === "function";
 
-export type TileAction = "hand" | "quiet" | "camera" | "mute" | "silence" | "profile" | "remove";
+export type TileAction = "why" | "hand" | "quiet" | "camera" | "screen" | "mute" | "silence" | "profile" | "remove";
 
 /**
- * What a tile's long press offers, as the web's ⋯ (in its order): my own hand on mine; an agent I may talk to stopped
- * from speaking (or let speak), its camera off or on for everyone (once it is in), muted for me, its profile and out of
- * the call; a person muted for me, and for owners
- * and admins their microphone off for everyone (while it is on) and out of the call (the phone has no person's
- * profile to open).
+ * What a tile's long press offers, as the web's ⋯ (in its order): my own hand on mine; why an agent's AI can't answer (a
+ * tile showing its screen opens that on a tap); an agent I may talk to stopped
+ * from speaking (or let speak), its camera off or on for everyone (once it is in), the screen it shows off for everyone,
+ * muted for me, its profile and out of the call; a person muted for me, and for owners and admins their microphone off
+ * for everyone (while it is on) and out of the call (the phone has no person's profile to open).
  */
 export function tileActions(
-  tile: Pick<Tile, "kind" | "me" | "muted" | "chip">,
+  tile: Pick<Tile, "kind" | "me" | "muted" | "chip" | "screen">,
   may: { talk: boolean; manage: boolean },
 ): TileAction[] {
   if (tile.me) return ["hand"];
   if (tile.kind === "agent") {
-    const camera: TileAction[] = tile.chip === "joining" ? [] : ["camera"];
-    return may.talk ? ["quiet", ...camera, "silence", "profile", "remove"] : [...camera, "silence", "profile"];
+    const why: TileAction[] = tile.chip === "ai" ? ["why"] : [];
+    const shown: TileAction[] = [
+      ...(tile.chip === "joining" ? [] : (["camera"] as const)),
+      ...(tile.screen ? (["screen"] as const) : []),
+    ];
+    return may.talk
+      ? [...why, "quiet", ...shown, "silence", "profile", "remove"]
+      : [...why, ...shown, "silence", "profile"];
   }
   if (!may.manage) return ["silence"];
   return tile.muted ? ["silence", "remove"] : ["mute", "silence", "remove"];
@@ -220,6 +299,32 @@ export const agentsBusy = (room: readonly RoomMember[]) =>
       identityOf(m.identity)?.kind === "agent" &&
       agentKeepsCallAwake({ activity: activityOf(m.attributes.state), speaking: m.speaking }),
   );
+
+/**
+ * Whose screen takes the main place, from who shares in the order they started (`screenOrder`): the newest one someone
+ * asked for, else the newest.
+ */
+export function mainScreen(order: readonly string[], tiles: readonly Tile[]): Tile | null {
+  const sharing = order.flatMap((who) => tiles.find((x) => x.identity === who && x.screen) ?? []);
+  return sharing.findLast((x) => x.screenAsked) ?? sharing.at(-1) ?? null;
+}
+
+/**
+ * The screens the stage draws: the one in the main place, and one on its way there. A person's takes it at once; an
+ * agent's only once its picture is up (`live`), opening out of sight until then, with whatever had the place before.
+ */
+export function stageScreens(
+  order: readonly string[],
+  tiles: readonly Tile[],
+  live: readonly string[],
+): { main: Tile | null; opening: Tile | null } {
+  const next = mainScreen(order, tiles);
+  const main = mainScreen(
+    order.filter((who) => identityOf(who)?.kind === "person" || live.includes(who)),
+    tiles,
+  );
+  return { main, opening: next === main ? null : next };
+}
 
 /** A phone's stage shows this many tiles at most: past it, the last place is a "+N" tile that opens who is in it. */
 export const STAGE_CAP = 6;
@@ -255,6 +360,30 @@ export const STRIP_FACES = 5;
 export function stripFaces(call: CallView): { shown: { kind: "person" | "agent"; id: string }[]; more: number } {
   const all = call.participants.filter(inCall).map((p) => ({ kind: p.kind, id: p.id }));
   return { shown: all.slice(0, STRIP_FACES), more: Math.max(0, all.length - STRIP_FACES) };
+}
+
+/** I am in this call from another device (a computer, another phone): this phone isn't in it. */
+export const inElsewhere = (call: CallView, meId: string, hereCallId: string | null) =>
+  call.id !== hereCallId && call.participants.some((p) => p.kind === "person" && p.id === meId && inCall(p));
+
+/**
+ * The home's live calls: the ones I'm in on another device first, then the other channels' calls with someone in; never
+ * this phone's, nor a DM's I'm not in (it rang me), nor an outside meeting, which nobody joins.
+ */
+export const HOME_CALLS = 3;
+export function homeCalls(
+  calls: readonly CallView[] | undefined,
+  meId: string,
+  hereCallId: string | null,
+): { call: CallView; elsewhere: boolean }[] {
+  const live = (calls ?? []).filter(
+    (c) => c.state === "live" && !c.meetingId && c.id !== hereCallId && c.participants.some(inCall),
+  );
+  return live
+    .map((call) => ({ call, elsewhere: inElsewhere(call, meId, hereCallId) }))
+    .filter((c) => c.elsewhere || c.call.kind !== "dm")
+    .sort((a, b) => Number(b.elsewhere) - Number(a.elsewhere))
+    .slice(0, HOME_CALLS);
 }
 
 /** The live call in a conversation, if any. */
@@ -374,17 +503,6 @@ export function captionOf(text: string): Caption | null {
   };
 }
 
-export interface CaptionLine extends Caption {
-  at: number;
-}
-
-/** The captions after `caption` arrives: a line replaced by its own id, the newest `CAPTION_LINES` kept. */
-export function captionsAfter(lines: readonly CaptionLine[], caption: Caption, now: number): CaptionLine[] {
-  const next = lines.filter((l) => l.id !== caption.id);
-  if (caption.text.trim()) next.push({ ...caption, at: now });
-  return next.slice(-CAPTION_LINES);
-}
-
 /** A call's running time as a clock: "4:07", "1:02:09". */
 export const callClock = (ms: number) => videoClock(ms / 1000);
 
@@ -461,18 +579,36 @@ export function callRecapOf(meta: unknown): CallRecapCard | null {
     }),
     words: typeof c.words === "number" ? c.words : 0,
     state: c.state === "writing" || c.state === "tasks_made" || c.state === "failed" ? c.state : "posted",
+    ...(c.outside === true ? { outside: true } : {}),
   };
 }
 
 /** "Make tasks" shows while the recap's items have none yet, and only when it has items. */
 export const mayMakeTasks = (card: CallRecapCard) => card.state === "posted" && card.actionItems.length > 0;
 
+/**
+ * A tile's 2-wide edge: the speaker's own tone while speaking (an agent's colour, a person's ink), a raised hand's
+ * tones while a hand is up (an agent's own, a person's amber, as on the web's tile), else the line.
+ */
+export function tileRing(
+  speaking: boolean,
+  hand: boolean,
+  color: AgentColorName | undefined,
+  dark: boolean,
+  colors: { ink: string; line: string },
+): string {
+  if (speaking) return color ? gradientOf(color)[0] : colors.ink;
+  if (!hand) return colors.line;
+  const tones = workAuraColors(color ?? "amber", dark);
+  return dark ? tones.mid : tones.glow;
+}
+
 /** The transcript's lines merged by speaker: one speaker's consecutive pieces read as one paragraph. */
 export function transcriptParagraphs(items: readonly TranscriptItem[]): TranscriptItem[] {
   const out: TranscriptItem[] = [];
   for (const it of [...items].sort((a, b) => a.startMs - b.startMs)) {
     const last = out.at(-1);
-    if (last && last.speaker === it.speaker && it.startMs - last.endMs < 4000)
+    if (last && !isHandMark(last) && !isHandMark(it) && last.speaker === it.speaker && it.startMs - last.endMs < 4000)
       out[out.length - 1] = { ...last, endMs: it.endMs, text: `${last.text} ${it.text}` };
     else out.push({ ...it });
   }
@@ -588,6 +724,30 @@ export function speakingFrom(
   return speaking;
 }
 
+/** What my microphone gave so far, from the connection's stats, and its level now (its peak, 0..1). */
+export interface MicReading {
+  level: number;
+  /** The sound's energy and its length in seconds, both since the microphone opened. */
+  energy: number;
+  seconds: number;
+}
+
+/** My microphone's reading of a connection's stats; null while they don't say. */
+export function micReadingOf(stats: { forEach(cb: (s: Record<string, unknown>) => void): void }): MicReading | null {
+  let out: MicReading | null = null;
+  stats.forEach((s) => {
+    if (s.type !== "media-source" || s.kind !== "audio") return;
+    const { audioLevel: level, totalAudioEnergy: energy, totalSamplesDuration: seconds } = s;
+    if (typeof level === "number" && typeof energy === "number" && typeof seconds === "number")
+      out = { level, energy, seconds };
+  });
+  return out;
+}
+
+/** How loud my microphone was between two readings (RMS, 0..1): none at all when it gave no samples. */
+export const micRmsBetween = (a: MicReading, b: MicReading) =>
+  b.seconds > a.seconds ? Math.sqrt(Math.max(0, b.energy - a.energy) / (b.seconds - a.seconds)) : 0;
+
 /**
  * The room's members from the call's media list: this phone first (with its own microphone and camera), then everyone
  * in the list or publishing in it. An agent's slow state comes from the room's activity events, everyone's marks from the
@@ -600,7 +760,11 @@ export function sfuMembers(o: {
   camera: boolean;
   hand: number | null;
   speaking: ReadonlySet<string>;
+  /** Whose voice comes in broken on this phone. */
+  broken?: ReadonlySet<string>;
   activity: Readonly<Record<string, string>>;
+  /** Whose voice stopped coming. */
+  away?: ReadonlySet<string>;
 }): RoomMember[] {
   const ids = new Set([o.me, ...o.list.members, ...o.list.tracks.map((t) => t.identity)]);
   const on = (identity: string, name: CallTrack["name"]) =>
@@ -616,13 +780,16 @@ export function sfuMembers(o: {
         marks: o.hand === null ? NO_MARKS : { ...NO_MARKS, hand: o.hand },
       };
     const state = o.activity[identity];
+    const marks = marksOf(o.list.marks?.[identity]);
     return {
       identity,
       speaking: o.speaking.has(identity),
       mic: on(identity, "mic"),
       camera: on(identity, "camera"),
+      screen: on(identity, "screen"),
       attributes: state ? { state } : NO_ATTRIBUTES,
-      marks: marksOf(o.list.marks?.[identity]),
+      marks: o.broken?.has(identity) ? { ...marks, weak: true } : marks,
+      ...(o.away?.has(identity) ? { reconnecting: true } : {}),
     };
   });
 }
