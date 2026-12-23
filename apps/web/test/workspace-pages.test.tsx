@@ -79,7 +79,7 @@ describe("Requests in the inbox (ADR 0218)", () => {
 
   test("waiting rows, one open beside them; refusing sends the reason and moves it to the decided requests", async () => {
     const { state } = await go("notifications", waiting());
-    const list = screen().getByRole("region", { name: "Esperando você" });
+    const list = screen().getByRole("region", { name: "Precisa da sua atenção" });
     expect(list.contains(row("ap-merge"))).toBe(true);
     expect(list.contains(row("ap-deploy"))).toBe(true);
     expect(row("ap-merge").textContent).toContain("Ada");
@@ -160,6 +160,7 @@ describe("Requests in the inbox (ADR 0218)", () => {
       },
     ];
     await go("notifications", state);
+    await click(row("ap-trace"));
     const open = card();
     expect(open.querySelector(".ib-read__title")?.textContent).toBe("Ver stack trace do evento");
     expect(open.textContent).not.toContain("custom:");
@@ -776,7 +777,7 @@ describe("Equipe (ADR 0148)", () => {
       within(usage)
         .getByRole("link", { name: /Também nas Configurações/ })
         .getAttribute("href"),
-    ).toBe(`/org/${ORG_ID}/settings/usage`);
+    ).toBe(`/org/${ORG_ID}/settings/usage?tab=people`);
     await settle(4);
     expect(usage.textContent).toContain("Uso por pessoa");
   });
@@ -952,7 +953,7 @@ describe("Equipe (ADR 0148)", () => {
       await pick("Ada");
       await click(within(bar()).getByRole("button", { name: "Mudar IA" }));
       await settle(6);
-      const own = screen().getByRole("dialog", { name: "Mudar o modelo de Ada" });
+      const own = screen().getByRole("dialog", { name: "Quem pensa pela Ada" });
       expect(within(own).getByRole("combobox", { name: "Conta" })).toBeTruthy();
       expect(within(own).queryByRole("button", { name: /^Aplicar/ })).toBeNull();
       await act(async () => fireEvent.keyDown(own, { key: "Escape" }));
@@ -969,7 +970,7 @@ describe("Equipe (ADR 0148)", () => {
       };
       await click(within(await open()).getByRole("menuitem", { name: "Mudar IA" }));
       await settle(6);
-      expect(screen().getByRole("dialog", { name: "Mudar o modelo de Atlas" })).toBeTruthy();
+      expect(screen().getByRole("dialog", { name: "Quem pensa pelo Atlas" })).toBeTruthy();
       await act(async () => fireEvent.keyDown(screen().getByRole("dialog"), { key: "Escape" }));
       await settle(2);
       await click(within(await open()).getByRole("menuitem", { name: "Mudar responsável" }));
