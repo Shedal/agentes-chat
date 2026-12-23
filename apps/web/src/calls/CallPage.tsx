@@ -27,13 +27,16 @@ import { type GripDock, PanelGrip } from "@/components/PanelGrip";
 import { ProfileTrigger } from "@/components/ProfileCard";
 import { useDirectory } from "@/hooks/useDirectory";
 import { nearerEsc } from "@/hooks/useEscClose";
+import { useKeyboardLock } from "@/hooks/useKeyboardLock";
+import { queryVisible } from "@/lib/activity-dom";
 import { lookOf } from "@/lib/look";
 import { usePageTitle } from "@/lib/page-title";
 import { STORAGE_KEYS } from "@/lib/storage";
 import { ChannelPage } from "@/pages/ChannelPage";
 import { useChannelRealtime } from "@/realtime/context";
+import { CallAiDetails, useCallAiWords } from "./CallAi";
 import { useCallState, useCalls } from "./CallProvider";
-import { CallClock, CallStage, useStageMembers } from "./CallStage";
+import { CallClock, CallStage, useDriving, useStageMembers } from "./CallStage";
 import { CallName, useCallName, useTileMenu } from "./CallTile";
 import { ConversationCall } from "./ConversationCall";
 import { useConversationName, useIsDm, useOpenConversation } from "./conversation";
@@ -87,6 +90,7 @@ function CallPerson({
   const menu = useTileMenu(member, name, profile);
   const place = useCallState((s) => raisedHands(s.members).findIndex((m) => m.identity === member.identity) + 1);
   const agent = useDirectory(useOrg().org.id).anyAgent(member.id);
+  const aiWords = useCallAiWords();
   return (
     <li className="call-person ac-mediarow" data-joining={joining || undefined}>
       <span ref={profile} className="ac-mediarow__face">
@@ -101,7 +105,21 @@ function CallPerson({
       </span>
       <span className="ac-mediarow__head">
         <b>{mine ? t("call.you") : <CallName kind={member.kind} id={member.id} />}</b>
-        {member.kind === "agent" && <span className="ac-mediarow__meta">{t("call.page.agent")}</span>}
+        {member.kind === "agent" && (
+          <span className="ac-mediarow__meta">
+            {member.ai && !joining ? (
+              <CallAiDetails agentId={member.id} name={name} ai={member.ai}>
+                {(label) => (
+                  <Button variant="link" wrap aria-label={label} aria-haspopup="dialog">
+                    {member.ai && aiWords(member.ai)}
+                  </Button>
+                )}
+              </CallAiDetails>
+            ) : (
+              t("call.page.agent")
+            )}
+          </span>
+        )}
       </span>
       <span className="ac-mediarow__end">
         {hand &&
@@ -241,10 +259,6 @@ export function CallPage({
   // The conversation's live events while in its call, whatever the column beside it shows: a chat opened later
   // knows what its agents are doing now (a step's card), which no later read can tell it.
   useChannelRealtime(org.id, channelId, inCall);
-  const openConversation = useOpenConversation();
-  useEffect(() => {
-    if (left) openConversation(channelId, undefined, { replace: true });
-  }, [left, channelId, openConversation]);
   const channel = useChannels(org.id).data?.find((c) => c.id === channelId);
   const place = useConversationName()(channelId);
   const dm = useIsDm()(channelId);
@@ -254,16 +268,30 @@ export function CallPage({
   const page = useRef<HTMLElement>(null);
   const [body, setBody] = useState<HTMLDivElement | null>(null);
   const full = useFullScreen(page);
+  const driving = useDriving(channelId) !== null;
+  // Full screen, Esc goes to the computer they are in control of: held, it leaves full screen.
+  useKeyboardLock(full.on && driving);
   const [side, setSide] = useState<Side | null>(() =>
     typeof window !== "undefined" && window.matchMedia?.(SIDE_OPEN).matches ? "chat" : null,
   );
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profileClose, setProfileClose] = useState(0);
   const openProfile = useCallback<AgentPanelOpener>((agentId, tab, item) => {
+    // Unsaved edits in the page open there: it asks about them first, as beside a conversation.
+    if (queryVisible(".call-page__profile [data-dirty]")) return setProfileClose((n) => n + 1);
     // Asked before this page was open: not for it to close.
     setProfileClose(0);
     setProfile((now) => ({ agentId, tab, item, round: (now?.round ?? 0) + 1 }));
   }, []);
+  // Over: the profile beside it closes first, asking about what is unsaved in it, then the page goes.
+  const beside = profile !== null;
+  const openConversation = useOpenConversation();
+  useEffect(() => {
+    if (left) setProfileClose((n) => n + 1);
+  }, [left]);
+  useEffect(() => {
+    if (left && !beside) openConversation(channelId, undefined, { replace: true });
+  }, [left, beside, channelId, openConversation]);
   const markShown = calls?.markShown;
   useEffect(() => markShown?.(channelId), [markShown, channelId]);
   const count = members.length + joining.length;
@@ -386,12 +414,12 @@ export function CallPage({
       <div ref={setBody} className="call-page__body">
         {inCall ? (
           <CallStage channelId={channelId} onMore={() => show("people")} />
-        ) : left ? null : (
+        ) : left && !beside ? null : (
           <div className="call-page__join">
             <ConversationCall channelId={channelId} voice />
           </div>
         )}
-        {inCall && (side || profile) && (
+        {(beside || (inCall && side)) && (
           <aside className="call-page__side" aria-label={t("call.page.beside")}>
             {profile ? (
               <AgentPanel
@@ -445,7 +473,7 @@ export function CallPage({
             )}
           </aside>
         )}
-        {inCall && (side || profile) && body && (
+        {(beside || (inCall && side)) && body && (
           <PanelGrip
             work={body}
             dock={CALL_SIDE_DOCK}

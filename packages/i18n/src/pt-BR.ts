@@ -381,6 +381,11 @@ export const ptBR = {
       desc: "Iniciar e parar a gravação de uma chamada. Todos na chamada são avisados, e o vídeo fica salvo na conversa.",
       short: "gravar chamadas",
     },
+    bring_agents_out: {
+      title: "Mandar o Lodi a reuniões de fora",
+      desc: "Mandar o Lodi a uma reunião do Google Meet ou Teams, onde pessoas de fora o ouvem.",
+      short: "mandar o Lodi a reuniões de fora",
+    },
     /** `@everyone` is this language's word for the mention of everyone (packages/i18n/src/everyone.ts). */
     mention_everyone: {
       title: "Mencionar todos",
@@ -4717,6 +4722,7 @@ export const ptBR = {
     back: "{{agent}} volta {{when}}",
     backPlan: "{{agent}} volta quando o plano renovar",
     backBudget: "{{agent}} volta quando o orçamento renovar",
+    waits: "{{agent}} está esperando",
     resuming: "{{agent}} está retomando",
     shared_one: "{{agents}} usa o mesmo plano do {{plan}}. As conversas dos dois entram na mesma fila.",
     shared_other: "{{agents}} usam o mesmo plano do {{plan}}. As conversas de todos entram na mesma fila.",
@@ -5144,6 +5150,7 @@ export const ptBR = {
       active: "o estado",
       access: "o que pode fazer sozinha",
       report: "quando posta",
+      model: "o modelo",
     },
     someFields: "alguns campos",
     someone: "alguém",
@@ -5565,6 +5572,8 @@ export const ptBR = {
     label: "Mensagem de {{author}} em #{{name}}",
     threadLabel: "Mensagem de {{author}} em uma thread de #{{name}}",
     dmLabel: "Mensagem de {{author}} na DM com {{name}}",
+    /** A file's or a task's conversation, by the file's or the task's title. */
+    conversationLabel: "Mensagem de {{author}} na conversa de {{name}}",
     noAccess: "Mensagem sem acesso",
   },
   linkPills: {
@@ -6264,6 +6273,13 @@ export const ptBR = {
     },
     waitingFor: "Aguardando {{name}}",
     waitingAdmin: "Aguardando um admin",
+    /**
+     * The action uses the access of the person whose message the agent answers (a public link to their file): only
+     * they decide, and someone else asks the agent to ask them instead (`askForMeBody`, posted in the conversation).
+     */
+    askerOnly: "Só {{name}} pode decidir: o agente usa o acesso de quem pediu",
+    askForMe: "Pedir para mim",
+    askForMeBody: "@{{handle}} pede para mim decidir “{{title}}”",
     reasonLine: "Motivo: {{reason}}",
     origin: {
       routine: "Pedido pela rotina «{{name}}» enquanto ninguém acompanhava",
@@ -6781,6 +6797,9 @@ export const ptBR = {
       /** The agent's model left its plan's list (`plan_model_dropped`): `runs` the model it uses now. */
       planModelDropped:
         "O {{model}} saiu do {{plan}}. <b>{{name}}</b> está usando o {{runs}} até você escolher outro modelo.",
+      /** Someone else's plan left the agent (`audience_narrowed`): its owner's own plan answers only them. */
+      audienceNarrowed:
+        "Só você fala com <b>{{name}}</b> agora: o plano de outra pessoa saiu, e o seu só responde a você.",
       routineWaitingPlan: "<b>{{name}}</b> espera o plano renovar para rodar uma rotina",
       planResetUnknown: "O {{plan}} não disse quando o limite renova. O trabalho de <b>{{name}}</b> segue esperando.",
       catchUpClosed_one: "<b>{{name}}</b> retomou e pulou {{count}} conversa que não precisava de resposta",
@@ -10674,6 +10693,12 @@ export const ptBR = {
       /** Under each "Quando posta" answer. */
       reportHint: { always: "Mesmo sem novidade", when_new: "Silêncio quando não há nada novo" },
       ownActions: "Faz sozinha",
+      model: "Modelo",
+    },
+    /** The model its runs think with (ADR 0331): its agent's, or one of its own. */
+    model: {
+      agents: "O mesmo de {{name}}",
+      hint: "Só as execuções desta rotina usam. Um modelo mais leve gasta menos e dá conta de checagens simples.",
     },
     ownActions: {
       hint: "Cada execução faz isso nos seus apps conectados sem pedir, e as outras mudanças comuns também. Outros envios, exclusões, pagamentos e convites pedem aprovação antes. Se o agente sempre pergunta, tudo pede aprovação. Se nunca pergunta, nada pede.",
@@ -18702,6 +18727,23 @@ export const ptBR = {
       targetHasPlan: "Esse workspace já tem um plano. Recarregue para ver seus workspaces como estão agora.",
       targetDeleting: "Esse workspace está sendo apagado. Restaure antes, ou escolha outro.",
     },
+    meeting: {
+      forbidden: "Seu cargo não pode mandar o Lodi para reuniões de fora. Um admin pode permitir em Cargos.",
+      off: "O Lodi ainda não entra em reuniões de fora por aqui.",
+      platformOff: "O Lodi não consegue entrar neste tipo de reunião agora. Tente de novo mais tarde.",
+      alreadyThere: "O Lodi já está nesta reunião.",
+      otherWorkspace: "O Lodi já está nesta reunião, enviado de outro workspace. O resumo vai para quem o enviou.",
+      notFromHere:
+        "O Lodi não pode entrar nesta reunião por este workspace. Crie um novo link de reunião e mande esse.",
+      busy: "Todos os lugares do Lodi estão ocupados agora. Tente de novo em alguns minutos.",
+      workspaceFull:
+        "O Lodi já está em tantas reuniões quantas este workspace pode ter ao mesmo tempo. Encerre uma para mandar o Lodi para cá.",
+      callLive: "O Lodi já está ocupado nesta conversa. Encerre aquela reunião ou mande o link em outro canal.",
+      dailyLimit: "O Lodi pediu para entrar em reuniões demais neste workspace hoje. Tente de novo amanhã.",
+      voiceCapped: "Este workspace já usou o tempo de voz do mês.",
+      linkGone: "Mande o link da reunião de novo.",
+      notSender: "Só quem mandou o Lodi para esta reunião pode pedir de novo.",
+    },
     call: {
       ended: "Esta chamada terminou. Comece outra para conversar de novo.",
       unavailable: "As chamadas não estão ligadas neste workspace agora. Recarregue para ver como ele está agora.",
@@ -21716,13 +21758,10 @@ export const ptBR = {
       /** What a bar of the chart added: its day or week, and how much of the limit it used. */
       added: "{{when}}: +{{value}}",
     },
-    others: "Outras contas",
     /** Who used a window so far, under the chart and an account's bar. */
     parts: "Quem usou até agora",
     /** The part of agents the viewer may not see. */
     otherAgents: "outros agentes",
-    /** The heading over the accounts no agent thinks with now. */
-    idle: "Sem agentes agora",
     usedBy: "usada por {{names}}",
     usedByCount_one: "usada por {{count}} agente",
     usedByCount_other: "usada por {{count}} agentes",
@@ -21732,12 +21771,6 @@ export const ptBR = {
     /** The API's month at this pace, after what it spent. */
     apiPace: "~{{value}} no fim do mês",
     apiPaceShort: "passa do orçamento {{day}}",
-    total: {
-      month: "tokens em {{month}}",
-      last7: "tokens nos últimos 7 dias",
-      last30: "tokens nos últimos 30 dias",
-      lastMonth: "tokens em {{month}}",
-    },
     responses_one: "{{n}} resposta",
     responses_other: "{{n}} respostas",
     change: {
@@ -21751,16 +21784,10 @@ export const ptBR = {
       last30: "que nos 30 dias antes",
       lastMonth: "que em {{month}}",
     },
-    cost: {
-      mixed: "{{total}} pelo preço da API: {{billed}} pagos pela chave, o resto já vem nos planos.",
-      billed: "{{billed}} cobrados pela chave de API.",
-      plans: "{{total}} pelo preço da API, que os planos já cobrem.",
-    },
     days: {
       label: "Tokens por dia e por modelo",
       byAccount: "Tokens por dia e por conta",
-      average: "média de dia útil · {{value}}",
-      ahead: "os dias que faltam, no ritmo de hoje",
+      byAgent: "Tokens por dia e por agente",
       today: "hoje",
       soFar: "até agora",
     },
@@ -21776,15 +21803,108 @@ export const ptBR = {
     kinds: {
       label: "Tokens por tipo",
       input: "Entrada",
-      inputHint: "o que os modelos leram de novo",
       cacheRead: "Lido do cache",
-      cacheReadHint: "{{percent}} de tudo que leram",
       cacheWrite: "Gravado no cache",
-      cacheWriteHint: "para reaproveitar depois",
       output: "Saída",
-      outputHint: "o que os modelos escreveram",
+    },
+    /** Over the period's number while the month goes on: "Dezembro até agora". */
+    soFar: "{{month}} até agora",
+    /** Under the number: the tokens, and the answers they made ("4.812 respostas"). */
+    tokensIn: "tokens em {{responses}}",
+    tokensOnly: "tokens",
+    /** One agent, model or account alone: its part of everything. */
+    shareOf: "{{percent}} do uso do time",
+    shareOfAccount: "{{percent}} do uso desta conta",
+    /** After "… chega ao limite hoje, por volta das 21:00.": the day the plan renews. */
+    renewsOnly: "Só renova {{day}}.",
+    /** What the chart and its list are by. */
+    by: { label: "Ver por", agents: "Agentes", models: "Modelos", accounts: "Contas" },
+    /** The first day a workspace uses AI. */
+    first: {
+      title: "Primeiro dia",
+      note: "Cada quadrado são {{tokens}} tokens. A cada dia o mês ganha uma coluna.",
+    },
+    /** The row of numbers under the chart. */
+    facts: {
+      label: "Em números",
+      record: "Dia recorde",
+      night: "Da meia-noite às 7h",
+      each: "Por resposta",
+      tokens: "{{n}} tokens",
+      price: "Preço na API",
+      billed: "Cobrado na API",
+      /** Beside the price: what the API keys charged of it. */
+      keys: "{{billed}} pagos pela chave",
+    },
+    /** The week by hour. */
+    when: {
+      title: "Quando o time trabalha",
+      titleOf: "Quando {{name}} trabalha",
+      /** `peak`: the busiest hour ("terça-feira, 15:00"). */
+      line: "Pico: {{peak}}. {{percent}} das respostas saem fora do horário comercial.",
+      label: "Respostas por dia da semana e hora",
+    },
+    /** What the tokens were: read from the cache, new, kept for later, written. */
+    inside: {
+      title: "Por dentro dos tokens",
+      saved: "Pelo preço da API, o cache poupou cerca de {{usd}}.",
+      cached: "{{percent}} do que os modelos leram veio do cache.",
     },
     empty: "Nenhum uso de IA nesse período.",
+  },
+  /** The pictures of the usage people share, and the month told as a story (ADR 0296). */
+  usageShare: {
+    title: "Compartilhar",
+    picture: "Imagem",
+    pictures: { city: "Cidade", team: "Time", night: "Madrugada", receipt: "Recibo" },
+    format: "Formato",
+    formats: { post: "Post", story: "Story", wide: "Paisagem" },
+    light: "Luz",
+    day: "Dia",
+    dark: "Noite",
+    workspace: "Nome do workspace",
+    names: "Nome dos agentes",
+    cost: "Valor em dólar",
+    toChat: "Mandar numa conversa",
+    search: "Buscar conversa",
+    sent: "Imagem enviada.",
+    failed: "Não deu para criar a imagem. Tente de novo.",
+    recap: "Retrospectiva",
+    shareThis: "Compartilhar esta",
+    previous: "Anterior",
+    next: "Próxima",
+    pause: "Pausar",
+    play: "Continuar",
+  },
+  /** The words on those pictures. */
+  usagePoster: {
+    /** Under the total, as in "53,6 mi / tokens na conta do nosso time de IA". */
+    unit: "tokens na conta do nosso time de IA",
+    /** `responses`: "4.812 respostas"; `count`: the days. */
+    line_one: "{{responses}} em {{count}} dia",
+    line_other: "{{responses}} em {{count}} dias",
+    /** The agent that used the most. */
+    lead: "{{name}} carregou o time nas costas.",
+    leadAnonymous: "Um agente carregou o time nas costas.",
+    leadLine: "{{n}} das {{total}} respostas do time",
+    /** An agent whose name the person left out. */
+    agent: "Agente {{n}}",
+    others: "Outros",
+    /** Under a large number: the answers given from midnight to 7. */
+    night_one: "resposta enquanto a gente dormia.",
+    night_other: "respostas enquanto a gente dormia.",
+    /** The month as a shop's receipt, in capitals where the paper is. */
+    receipt: {
+      title: "RECIBO",
+      bill: "A conta do nosso time de IA.",
+      agent: "AGENTE",
+      responses: "RESP.",
+      tokens: "TOKENS",
+      night: "Na madrugada",
+      sleep: "Horas de sono",
+      total: "TOTAL",
+      thanks: "obrigado, volte sempre",
+    },
   },
   /** Usage per person (ADR 0141): Orçamento e uso › Pessoas, a person's month, Limites, Seu uso and the at-limit card. */
   peopleUsage: {
@@ -22738,6 +22858,11 @@ export const ptBR = {
         settingReplyStyle: "Ajustou como responde",
         settingVoice: "Mudou a própria voz",
         sharingScreen: "Mudou o compartilhamento de tela na chamada",
+        joiningMeeting: "Foi a uma reunião de fora",
+        leavingMeeting: "Saiu da reunião de fora",
+        speakingInMeeting: "Falou na reunião de fora",
+        showingInMeeting: "Mudou o que a reunião de fora vê",
+        answeringMeetingAsk: "Passou uma resposta à reunião de fora",
         invitingToCall: "Chamou alguém para a chamada",
         settingCommitLine: "Ajustou a linha dos agentes nos commits",
         sendingFeedback: "Pediu para enviar um feedback",
@@ -22873,6 +22998,11 @@ export const ptBR = {
       settingReplyStyle: "ajustando como responde",
       settingVoice: "mudando a própria voz",
       sharingScreen: "mudando o compartilhamento de tela na chamada",
+      joiningMeeting: "indo a uma reunião de fora",
+      leavingMeeting: "saindo da reunião de fora",
+      speakingInMeeting: "falando na reunião de fora",
+      showingInMeeting: "mudando o que a reunião de fora vê",
+      answeringMeetingAsk: "passando uma resposta à reunião de fora",
       invitingToCall: "chamando alguém para a chamada",
       settingCommitLine: "ajustando a linha dos agentes nos commits",
       sendingFeedback: "preparando um feedback",
@@ -22954,6 +23084,8 @@ export const ptBR = {
         "Suas mensagens em #{{channel}} ficaram sem resposta hoje. Pareceram não precisar de um agente, então {{agent}} não respondeu. Mencione {{agent}} para ter uma resposta.",
       call_recap: "Resumo da chamada: {{name}}",
       call_recording: "Gravação da chamada: {{name}}",
+      call_meeting: "{{name}}: reunião de fora",
+      meeting_invite: "{{name}}: convite para uma reunião",
       call_voice_capped:
         "O tempo de voz deste mês acabou. Os agentes nesta chamada continuam ouvindo, anotando e respondendo aqui no chat. A voz volta em {{date}}.",
       routine_declined: "Ok, desta vez não vou rodar. Ela roda de novo {{when}}.",
@@ -23159,6 +23291,7 @@ export const ptBR = {
       surfaceAnswerAgain: "Não consegui responder sua mensagem anterior. Mande de novo e eu respondo aqui.",
       surfaceSecretSaved: "Salvei {{title}} no Cofre. O valor não passou por esta conversa.",
       surfaceConnected: "{{name}} está conectado. Nada do que você digitou lá passou por esta conversa.",
+      surfaceMeeting: "{{line}}",
       done: "Pronto.",
       no_reply:
         "A IA terminou a vez dela sem escrever uma resposta. O que ela mudou está abaixo. Peça de novo a resposta.",
@@ -25863,6 +25996,9 @@ export const ptBR = {
     permission: "Qualquer pessoa poderá abrir “{{name}}” sem login por {{minutes}} min. Arquivos incluídos · {{total}}",
     permissionPeriod:
       "{{duration}} · Qualquer pessoa poderá abrir “{{name}}” sem login. Arquivos incluídos · {{total}}",
+    /** One file: its name says everything the count would. */
+    permissionOne: "Qualquer pessoa poderá abrir “{{name}}” sem login por {{minutes}} min.",
+    permissionPeriodOne: "{{duration}} · Qualquer pessoa poderá abrir “{{name}}” sem login.",
     replace: "Isso substitui o link atual.",
   },
   share: {
@@ -28350,6 +28486,7 @@ export const ptBR = {
     invitePeople: "Pessoas",
     inviteAgents: "Agentes",
     inviteJoins: "Ainda não está neste canal",
+    inviteIn: "Já está na chamada",
     ringing: "Chamando",
     inProgress: "Chamada em andamento",
     nobody: "Ninguém está na chamada",
@@ -28423,6 +28560,11 @@ export const ptBR = {
       more_other: "Mais {{count}} na chamada",
     },
     raiseHand: "Levantar a mão",
+    control: {
+      shared: "Você está no controle. Todos na chamada veem esta tela.",
+      alone: "Você está no controle. Só você vê esta tela.",
+      takenOver: "{{person}} agora controla o computador de {{agent}}",
+    },
     popOut: "Abrir em janela",
     backToApp: "Voltar para o app",
     captionPending: "Anotando o que você diz",
@@ -28443,9 +28585,21 @@ export const ptBR = {
       unpinName: "Desafixar {{name}}",
       muteForAll: "Silenciar para todos",
       mutedForYou: "Silenciado para você",
+      stopScreen: "Parar de compartilhar a tela de {{name}}",
       poorLink: "Conexão instável",
+      weakLink: "A conexão de {{name}} está instável",
       cameraStuck: "Os outros não veem sua câmera",
       remove: "Tirar da chamada",
+    },
+    ai: {
+      notYou: "Não responde a você",
+      gettingReady: "Preparando",
+      failing: "IA sem resposta",
+      gettingReadyLine: "O computador de {{name}} está sendo preparado. Pergunte de novo em instantes.",
+      failingLine: "A IA de {{name}} não respondeu a tempo. Pergunte de novo em instantes.",
+      fixOwner: "{{owner}} ou um admin pode resolver.",
+      fixAdmins: "Só um admin pode resolver.",
+      details: "{{status}}. Por que {{name}} não está respondendo",
     },
     joiningSoon: "{{name}} entra em instantes",
     capped:
@@ -28515,6 +28669,21 @@ export const ptBR = {
       approval: "Preciso do seu OK no chat para continuar.",
       input: "Preciso de algo seu no chat para continuar.",
       failed: "Não consegui terminar isso. Me peça de novo daqui a pouco.",
+      noAi: "Estou sem uma IA para trabalhar agora, então ainda não consigo fazer isso. O chat mostra o que falta.",
+      inTurn: "Estou terminando outra coisa antes. Faço isso logo em seguida.",
+      wait: {
+        plan: "Meu plano chegou ao limite. Faço isso assim que ele renovar.",
+        planAt: "Meu plano chegou ao limite. Faço isso {{when}}, quando ele renovar.",
+        budgetAt: "Meu orçamento do mês acabou. Faço isso {{when}}, quando ele renovar.",
+        computer: "Meu computador não está disponível agora. Faço isso assim que ele voltar.",
+        provider: "A IA que eu uso não está respondendo agora. Faço isso assim que ela voltar.",
+      },
+    },
+    outside: {
+      hello:
+        'Oi, eu sou {{name}}, uma IA, aqui a pedido de {{sender}}. Eu ouço esta reunião e escrevo um resumo dela para {{sender}}. Fico em silêncio, a menos que me chamem: diga "{{name}}" e pergunte. Para eu sair, diga "{{name}}, saia da reunião".',
+      helloNoSender:
+        'Oi, eu sou {{name}}, uma IA. Eu ouço esta reunião e escrevo um resumo dela para quem me enviou. Fico em silêncio, a menos que me chamem: diga "{{name}}" e pergunte. Para eu sair, diga "{{name}}, saia da reunião".',
     },
     record: "Gravar",
     stopRecording: "Parar de gravar",
@@ -28550,6 +28719,84 @@ export const ptBR = {
       storage: "O armazenamento de arquivos deste workspace recusou o vídeo.",
       other: "Não foi possível salvar o vídeo.",
     },
+  },
+  callMeeting: {
+    starting: "O Lodi está a caminho",
+    waiting: "O Lodi está pedindo para entrar. Quem organiza precisa deixar o Lodi entrar.",
+    admitMeet:
+      "No Meet, abra a lista de pessoas. Lodi AI está no grupo de possíveis riscos: toque em ⋮ ao lado dele e permita a entrada.",
+    admitTeams: "No Teams, deixe Lodi AI entrar pela sala de espera. Olhe também na lista de suspeitos.",
+    in: "O Lodi está na reunião",
+    sees: "A reunião está vendo <b>{{what}}</b>",
+    screenOf: "Tela de {{name}}",
+    aFile: "um arquivo",
+    stopShowing: "Parar de mostrar",
+    asked: "Alguém na reunião pediu: “{{words}}”",
+    doIt: "Fazer",
+    notNow: "Agora não",
+    answerAsk: "Responda “Fazer” ou “Agora não”.",
+    askLong: "Este pedido é longo demais para fazer com um toque. Escreva ao Lodi o que você quer que ele faça.",
+    openIt: "Abrir",
+    askAgain: "Pedir de novo",
+    anotherLink: "Mandar outro link",
+    seeRecap: "Ver o resumo",
+    copySetting: "Copiar o nome da opção",
+    otherWorks: "Um link do {{platform}} funciona.",
+    ended: {
+      not_admitted: "Ninguém deixou o Lodi entrar",
+      refused_by_host: "Quem organiza disse não",
+      refused_by_platform: "O {{platform}} recusou o Lodi antes de quem organiza ver qualquer coisa",
+      sign_in_needed: "Esta reunião só aceita quem entrou com uma conta, então o Lodi não conseguiu entrar",
+      check_needed: "Esta reunião pediu uma verificação que só uma pessoa pode fazer, então o Lodi saiu",
+      bots_blocked: "Esta empresa não deixa convidados de IA entrarem. O admin do Teams de lá pode mudar isso.",
+      removed: "O Lodi foi removido",
+      meeting_ended: "A reunião terminou",
+      asked_to_leave: "Pediram para o Lodi sair",
+      alone: "Todo mundo saiu, então o Lodi saiu também",
+      quiet: "Ninguém falou por um tempo, então o Lodi saiu",
+      time_limit: "O Lodi saiu depois de 3 horas",
+      lost: "O Lodi perdeu a conexão",
+      page_changed: "O Lodi não consegue entrar no {{platform}} agora. Já estamos cuidando disso.",
+      left: "O Lodi saiu da reunião",
+      canceled: "Cancelado antes de o Lodi entrar",
+      other: "O Lodi não está mais na reunião",
+    },
+    outside: "Reunião de fora",
+    busy: "O Lodi está em uma reunião de fora, enviado daqui",
+    view: {
+      camera: "{{name}} · IA · ouvindo",
+      editing: "{{name}} está editando",
+      busy: "{{name}} está fazendo outra coisa",
+    },
+  },
+  meetingInvite: {
+    untitled: "Reunião sem título",
+    asked: {
+      organizer: "Você convidou o Lodi para <b>{{title}}</b>, {{when}}.",
+      guest: "O Lodi foi convidado para <b>{{title}}</b>, {{when}}, com organização de {{organizer}}.",
+    },
+    repeats: "Sua resposta vale para esta e para cada vez que ela se repetir.",
+    going: "Estarei lá, {{when}}.",
+    goingRepeats: "Estarei lá, {{when}} e cada vez que ela se repetir.",
+    goingAlways: "Estarei lá, {{when}} e nas próximas reuniões que você organizar.",
+    soon: "Vou entrar em <b>{{title}}</b> às {{time}}.",
+    declined: "Não vou.",
+    declinedRepeats: "Não vou a esta nem a nenhuma vez que ela se repetir.",
+    skipped: "Não vou entrar.",
+    changed: "O link ou o organizador mudou, então estou perguntando de novo.",
+    off: "<b>{{title}}</b> foi cancelada, então não vou.",
+    failed: "Não consegui entrar em <b>{{title}}</b>.",
+    failedHere: "Algo deu errado do meu lado. Me mande o link da reunião aqui e eu entro.",
+    past: "<b>{{title}}</b> já terminou.",
+    answer: {
+      yes: "Sim",
+      no: "Não",
+      always: "Sempre entrar nas reuniões que eu organizo",
+      undo: "Desfazer",
+      skip: "Pular",
+      ask_first: "Perguntar antes",
+    },
+    asksNext: "Vou perguntar antes das próximas.",
   },
   callRecap: {
     title: "{{title}} terminou",

@@ -1,8 +1,15 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { createFakeVoiceService, type FakeVoiceService, userTopic, VoiceServiceError } from "@agenteschat/adapters";
+import {
+  channelTopic,
+  createFakeVoiceService,
+  type FakeVoiceService,
+  userTopic,
+  VoiceServiceError,
+} from "@agenteschat/adapters";
 import { and, eq, schema, sql } from "@agenteschat/db";
 import {
   applyVoiceEvents,
+  type CallAgentAi,
   type CallRecapCard,
   type CallsEngine,
   callMedia,
@@ -39,9 +46,11 @@ import {
   ringTimedOut,
   STALE_END_MS,
   setCallMedia,
+  spokenMessages,
   startOrJoinCall,
   sweepCalls,
   updateAgent,
+  VOICE_TALK_MAX_TOKENS,
   voiceBackOn,
   voiceContext,
   voiceReply,
@@ -75,6 +84,8 @@ beforeAll(async () => {
     rightHand: true,
     reply: (request) => {
       if (request.system === WHO_SYSTEM) return whoReply();
+      if (request.model.endsWith(":strong-model"))
+        return { chunks: ["Right away."], usage: { cacheReadTokens: 700, cacheWriteTokens: 60 } };
       if (!String(request.system).includes("recap of a call")) return { chunks: ["Sure, ", "on it."] };
       recapAsks.push(request.maxTokens);
       recapRead.push({ system: String(request.system), content: String(request.messages.at(-1)?.content ?? "") });
@@ -103,6 +114,10 @@ beforeEach(async () => {
 
 const later = (ms: number) => {
   clock = new Date(clock.getTime() + ms);
+};
+
+const until = async (done: () => boolean) => {
+  for (let i = 0; !done() && i < 100; i++) await new Promise((r) => setTimeout(r, 20));
 };
 
 async function channel(name: string, visibility: "public" | "private" = "public") {
@@ -193,6 +208,22 @@ test("each one's microphone, camera and screen reach the call's view for the sid
   // Out of the call, nothing a device says sticks.
   await callMedia(calls, f.owner.id, f.org.id, call.id, { micOn: true, cameraOn: true, screenOn: true });
   expect(await seen(f.owner.id)).toMatchObject({ micOn: null });
+  await endCall(calls, call.id, "empty");
+});
+
+test("why an agent's AI can't answer reaches the call's view, on agents only", async () => {
+  const room = await channel("standup-ai");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: room.id, agentId: f.agent.id });
+  const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, room.id);
+  await inviteAgent(calls, f.owner.id, f.org.id, call.id, f.agent.id);
+  const seen = async (id: string) =>
+    (await getCall(calls, f.owner.id, f.org.id, call.id)).participants.find((p) => p.id === id);
+  expect((await seen(f.agent.id))?.ai).toBeNull();
+  expect(await seen(f.owner.id)).not.toHaveProperty("ai");
+
+  const ai = { code: "limit", reason: "plan_limit", resetsAt: "2026-12-12T18:00:00.000Z", people: [f.owner.id] };
+  await f.db.update(schema.callParticipants).set({ ai }).where(eq(schema.callParticipants.agentId, f.agent.id));
+  expect((await seen(f.agent.id))?.ai).toEqual(ai as CallAgentAi);
   await endCall(calls, call.id, "empty");
 });
 
@@ -401,7 +432,7 @@ test("someone whose app died as it joined again leaves within a minute, on the m
   await callToken(calls, bia.id, f.org.id, call.id);
   await voice.media(f.org.id, call.id, {
     identity: `u:${bia.id}`,
-    name: "",
+    name: "Bia",
     publish: { audio: true, video: true, screen: true },
     request: { op: "close" },
   });
@@ -1095,6 +1126,10 @@ test("the recap reads every line, cut ones too, with the workspace's names and p
   const [read] = recapRead;
   expect(read?.system).toContain("every distinct problem");
   expect(read?.system).toContain("Something praised, or said to work, is no problem and no item.");
+  // Taken back or said in fun, it is no next step.
+  expect(read?.system).toContain(
+    'Something said and then taken back ("actually, leave it", "não, esquece"), and something said as a joke, is no item and no decision',
+  );
   expect(read?.content).toContain("I looked at the build logs and the slowest step—");
   const [names] = read?.content.split("\n") ?? [];
   expect(names).toStartWith("Names and products: ");
@@ -1271,12 +1306,60 @@ test("the first agent out of voice time gets one line from the right hand, never
   await endCall(calls, call.id, "empty");
 });
 
-test("a call in a DM with an agent brings the agent in", async () => {
+test("a call in a DM with an agent brings the agent in, and the person's join never waits for it", async () => {
   const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id }, { pubsub: f.pubsub });
+  const { addAgent } = voice;
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  voice.addAgent = async (...args) => {
+    await held;
+    return addAgent(...args);
+  };
+  const heard: string[] = [];
+  const off = f.pubsub.subscribe(channelTopic(dm.id), (event) => void heard.push((event as { type: string }).type));
+  const seat = async (callId: string) => (await participants(callId)).find((p) => p.agentId === f.agent.id)?.state;
   const { call } = await startOrJoinCall(calls, f.owner.id, f.org.id, dm.id);
-  expect(call.participants.find((p) => p.kind === "agent")).toMatchObject({ id: f.agent.id, state: "in" });
+  expect(call.participants.find((p) => p.kind === "agent")).toMatchObject({ id: f.agent.id, state: "joining" });
+  expect(voice.agentsIn.get(call.id)?.has(f.agent.id)).toBe(false);
+  const before = heard.length;
+  answer();
+  await until(() => heard.length > before);
+  expect(heard.at(-1)).toBe("call.updated");
+  expect(await seat(call.id)).toBe("in");
   expect(voice.agentsIn.get(call.id)?.has(f.agent.id)).toBe(true);
   await endCall(calls, call.id, "empty");
+
+  // Left before the service answered: its late answer never brings the ended call back.
+  const again = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  let answered = false;
+  voice.addAgent = async () => {
+    await again;
+    answered = true;
+    return { state: "joined", voice: "on", voiceId: "v1" };
+  };
+  const next = await startOrJoinCall(calls, f.owner.id, f.org.id, dm.id);
+  await endCall(calls, next.call.id, "empty");
+  heard.length = 0;
+  answer();
+  await until(() => answered);
+  await new Promise((r) => setTimeout(r, 50));
+  expect(heard).toEqual([]);
+  expect(await seat(next.call.id)).toBe("left");
+
+  // One the service can't take: the person is in all the same, and its tile goes.
+  voice.addAgent = async () => {
+    throw new Error("voice service down");
+  };
+  const alone = await startOrJoinCall(calls, f.owner.id, f.org.id, dm.id);
+  await until(() => heard.includes("call.updated"));
+  expect(heard).toContain("call.updated");
+  expect(await seat(alone.call.id)).toBe("left");
+  await endCall(calls, alone.call.id, "empty");
+  off();
 });
 
 test("the voice service hears how the name reads, and may pick an automatic voice again but never a chosen one", async () => {
@@ -1405,6 +1488,35 @@ test("a call's hearing knows the workspace's names, the ones in the call first, 
   await endCall(calls, call.id, "empty");
 });
 
+test("a call's conversation for its spoken answers: Claude gets a block per line, so each turn opens with the last one's blocks; the words are the same", () => {
+  type Said = Parameters<typeof spokenMessages>[0];
+  const before: Said = [
+    { role: "user", content: "Ada: Hi there." },
+    { role: "assistant", content: "Hello.\n\n  How can I help?\n" },
+    { role: "user", content: "Ada: What went out today?" },
+  ];
+  const more = Array.from({ length: 24 }, (_, i) => `\nBob: Line ${i}.`).join("");
+  const after = before.map((m, i) => (i === 2 ? { ...m, content: m.content + more } : m));
+  const blocks = (messages: Said, lines: boolean) => spokenMessages(messages, lines).flatMap((m) => m.content);
+  const texts = (messages: Said) => blocks(messages, true).map((b) => b.text);
+  const marks = (messages: Said, lines: boolean) =>
+    blocks(messages, lines).flatMap((b, i, all) => (b.cache ? [i - all.length] : []));
+
+  expect(texts(after).slice(0, texts(before).length)).toEqual(texts(before));
+  expect(texts(after).every((t) => t.trim())).toBe(true);
+  // A cache point looks 20 blocks back: the second one starts where the first one's look ends.
+  expect(marks(before, true)).toEqual([-1]);
+  expect(marks(after, true)).toEqual([-21, -1]);
+  // Another provider's model gets each message whole.
+  expect(marks(after, false)).toEqual([-1]);
+  expect(blocks(after, false).map((b) => b.text)).toEqual(after.map((m) => m.content));
+  for (const lines of [true, false])
+    expect(spokenMessages(after, lines).map((m) => m.content.map((b) => b.text).join(""))).toEqual(
+      after.map((m) => m.content),
+    );
+  expect(blocks([{ role: "user", content: "" }], true)).toEqual([{ type: "text", text: "", cache: true }]);
+});
+
 test("the calls' own model: spoken answers and the recap go to the server's endpoint at its prices, nothing else can", async () => {
   const serverModel = {
     endpoint: { style: "anthropic" as const, baseURL: "https://api.example.com" },
@@ -1457,7 +1569,7 @@ test("the calls' own model: spoken answers and the recap go to the server's endp
       messages: [
         { role: "user", content: "Ada: How did the deploy go?" },
         { role: "assistant", content: "It went out at noon." },
-        { role: "user", content: "Ada: And the rollback plan?" },
+        { role: "user", content: "Ada: And the rollback plan?\nBob: It is in the wiki." },
       ],
       notes: "Ada just asked you this out loud.",
     },
@@ -1466,12 +1578,13 @@ test("the calls' own model: spoken answers and the recap go to the server's endp
   expect(f.provider.calls.at(-1)?.request).toMatchObject({
     system: ask.system,
     messages: [
-      { role: "user", content: "Ada: How did the deploy go?" },
-      { role: "assistant", content: "It went out at noon." },
+      { role: "user", content: [{ type: "text", text: "Ada: How did the deploy go?" }] },
+      { role: "assistant", content: [{ type: "text", text: "It went out at noon." }] },
       {
         role: "user",
         content: [
-          { type: "text", text: "Ada: And the rollback plan?", cache: true },
+          { type: "text", text: "Ada: And the rollback plan?" },
+          { type: "text", text: "\nBob: It is in the wiki.", cache: true },
           { type: "text", text: expect.stringMatching(/^Ada just asked you this out loud\.\n\n# Now\n/) },
         ],
       },
@@ -1496,6 +1609,31 @@ test("the calls' own model: spoken answers and the recap go to the server's endp
   expect(voiceRow?.costNanoUsd).toBe((voiceRow?.inputTokens ?? 0) * 100 + (voiceRow?.outputTokens ?? 0) * 400);
   expect(voiceRow?.costNanoUsd).toBeGreaterThan(0);
   expect(reply.costNanoUsd).toBe(voiceRow?.costNanoUsd as number);
+
+  // A talker model of its own: the spoken answers alone, with room to think, every kind of token at its prices.
+  const talkModel = {
+    ...serverModel,
+    model: "strong-model",
+    prices: endpointPricesFromUsd({ input: 2, output: 8, cacheRead: 0.2, cacheWrite: 2.5 }),
+  };
+  const withTalker = { ...withServer, talkModel };
+  const strong = await voiceReply(withTalker, ask, () => {});
+  const talked = f.provider.calls.at(-1);
+  expect([talked?.request.model, talked?.request.maxTokens, talked?.apiKey, talked?.endpoint]).toEqual([
+    "custom:00000000-0000-0000-0000-000000000000:strong-model",
+    VOICE_TALK_MAX_TOKENS,
+    serverModel.apiKey,
+    serverModel.endpoint,
+  ]);
+  expect(sent?.request.maxTokens).toBe(ask.maxTokens);
+  const strongRow = await usageRow(strong.usageRecordId);
+  expect(strongRow).toMatchObject({ kind: "voice", agentId: f.agent.id });
+  expect(strongRow?.costNanoUsd).toBe(
+    (strongRow?.inputTokens ?? 0) * 2000 + (strongRow?.outputTokens ?? 0) * 8000 + 700 * 200 + 60 * 2500,
+  );
+  expect(strong.costNanoUsd).toBe(strongRow?.costNanoUsd as number);
+  await voiceWho(withTalker, await whoInput(call.id)).catch(() => {});
+  expect(f.provider.calls.at(-1)?.request.model).toBe(sentId);
 
   // Unset: the workspace's own small model, as before, and none at all is refused.
   const ownReply = await voiceReply(calls, ask, () => {});
@@ -1544,7 +1682,7 @@ test("the calls' own model: spoken answers and the recap go to the server's endp
     }),
   ).rejects.toThrow();
   expect(f.provider.calls.at(-1)?.request.model).toBe(sentId);
-  expect(f.provider.calls.filter((c) => c.apiKey === serverModel.apiKey)).toHaveLength(3);
+  expect(f.provider.calls.filter((c) => c.apiKey === serverModel.apiKey)).toHaveLength(5);
 });
 
 test("who answers a turn on the calls' reply model by default: a short JSON list, recorded as router usage; slow, failing or hung up is a conflict", async () => {

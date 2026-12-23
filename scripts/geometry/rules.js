@@ -1411,16 +1411,21 @@
       }
     },
     /**
-     * A badge on a face never hangs past the foot of its conversation's row: a long list's rows contain their paint
-     * (`content-visibility: auto`), which cuts what leaves a row's box, as it cut a bubble face's badge under the last
-     * bubble. A row skipped before its first frame has nothing laid out in it yet: nothing a person sees.
+     * A face beside a bubble and its badge never leave their conversation's row, at its foot or over its top: a long
+     * list's rows contain their paint (`content-visibility: auto`), which cuts what leaves a row's box, as it cut a
+     * face's badge under the last bubble and its top while the name alone was the row. A row skipped before its first
+     * frame has nothing laid out in it yet: nothing a person sees.
      */
     rowbadge(out) {
-      for (const badge of document.querySelectorAll(".channel__messages > .ac-msg .ac-avatar__badge")) {
-        if (!seen(badge) || !badge.checkVisibility({ contentVisibilityAuto: true })) continue;
-        const row = badge.closest(".channel__messages > .ac-msg");
-        const px = badge.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom;
-        if (px > 0.5) out.push({ rule: "rowbadge", node: badge, el: sig(badge), box: sig(row), px: +px.toFixed(1) });
+      for (const part of document.querySelectorAll(
+        ".channel__messages > .ac-msg :is(.ac-avatar__badge, .ac-msg__bubble-face)",
+      )) {
+        if (!seen(part) || !part.checkVisibility({ contentVisibilityAuto: true })) continue;
+        const row = part.closest(".channel__messages > .ac-msg");
+        const p = part.getBoundingClientRect();
+        const r = row.getBoundingClientRect();
+        const px = Math.max(p.bottom - r.bottom, r.top - p.top);
+        if (px > 0.5) out.push({ rule: "rowbadge", node: part, el: sig(part), box: sig(row), px: +px.toFixed(1) });
       }
     },
     /**
@@ -2611,6 +2616,24 @@
       }
     },
     /**
+     * Rule 30: what scrolls inside a column whose thumb is clear (`scroll-column` in layout.css) has a clear one too. The
+     * color doesn't inherit there, so a box in neither list of names (layout.css, the kit's components.css) shows its
+     * thumb while the column hides its own.
+     */
+    scrollthumb(out) {
+      const thumb = (el) => style(el).getPropertyValue("--scroll-thumb");
+      const columns = [...document.querySelectorAll("body *")].filter(
+        (el) => style(el).containerName.split(" ").includes("scroll-column") && thumb(el) === "transparent",
+      );
+      const scrolls = (s) =>
+        s.scrollbarWidth !== "none" && [s.overflowX, s.overflowY].some((o) => o === "auto" || o === "scroll");
+      const found = new Map();
+      for (const column of columns)
+        for (const el of column.querySelectorAll("*"))
+          if (scrolls(style(el)) && thumb(el) !== "transparent") found.set(el, column);
+      for (const [el, column] of found) out.push({ rule: "scrollthumb", node: el, el: sig(el), box: sig(column) });
+    },
+    /**
      * A call's tiles stand in rows centred in their box within 1 px, the last one too: fewer tiles than the row above
      * them stand under its middle, never under its start.
      */
@@ -2632,6 +2655,38 @@
           const px = (left + right) / 2 - (b.left + box.clientLeft + box.clientWidth / 2);
           if (Math.abs(px) > 1)
             out.push({ rule: "tilerow", node: tile, el: sig(tile), box: sig(box), px: +px.toFixed(1) });
+        }
+      }
+    },
+    /**
+     * A call's stage holds still. A small tile in its strip has a height of its own: WebKit, which this check can't run,
+     * keeps the grid's height on one sized by `aspect-ratio`. The captions have about five lines' room from their first
+     * one, unless the person dragged them (`--captions-h`), so what is over them never moves as they fill. On the film,
+     * where nobody scrolls, no caption is cut by its box's top. A long name gives way to the mark of who is in control.
+     */
+    callstill(out) {
+      for (const tile of document.querySelectorAll(".call-stage__strip > .call-tile-slot")) {
+        if (seen(tile) && style(tile).aspectRatio !== "auto")
+          out.push({ rule: "callstill", node: tile, el: sig(tile), box: sig(tile.parentElement) });
+      }
+      for (const chip of document.querySelectorAll(".ac-call-tile__foot > .ac-call-tile__chip[data-control]")) {
+        const mark = chip.firstElementChild;
+        if (!mark || !seen(mark)) continue;
+        const px = mark.getBoundingClientRect().right - chip.getBoundingClientRect().right;
+        if (px > 1) out.push({ rule: "callstill", node: chip, el: sig(chip), px: +px.toFixed(1) });
+      }
+      for (const box of document.querySelectorAll(".call-stage .call-captions")) {
+        if (!seen(box)) continue;
+        const b = box.getBoundingClientRect();
+        const stage = box.closest(".call-stage").clientHeight;
+        if (!style(box).getPropertyValue("--captions-h") && stage >= 480 && b.height < 110)
+          out.push({ rule: "callstill", node: box, el: sig(box), px: +b.height.toFixed(1) });
+        if (!box.closest(".rec-view")) continue;
+        for (const line of box.children) {
+          const r = line.getBoundingClientRect();
+          // One with no room left stands in the next column, past the box's side.
+          if (r.left < b.right - 1 && r.top < b.top - 1)
+            out.push({ rule: "callstill", node: line, el: sig(line), box: sig(box), px: +(b.top - r.top).toFixed(1) });
         }
       }
     },
@@ -3560,6 +3615,38 @@
       }
     },
     /**
+     * The docked column's header ends where the conversation's header beside it does, within 0.5px, so the lines under
+     * the two meet, before any script has measured either. Loading, what a conversation's header holds never makes it
+     * taller than a header's own least height, within 1px, or its line moves as the conversation comes.
+     */
+    headmeet(out) {
+      for (const head of document.querySelectorAll(".channel__skeleton > .channel__header:not(.thread-head)")) {
+        const px = seen(head) ? head.getBoundingClientRect().height - (parseFloat(style(head).minHeight) || 0) : 0;
+        if (px > 1) out.push({ rule: "headmeet", node: head, el: sig(head), px: +px.toFixed(1) });
+      }
+      for (const head of document.querySelectorAll(".shell__pages > .members-side > .side-col__head")) {
+        const pages = head.closest(".shell__pages");
+        const page = [...pages.querySelectorAll(":scope > .shell__main > .channel__header")].find(seen);
+        if (!page || !seen(head)) continue;
+        const px = head.getBoundingClientRect().bottom - page.getBoundingClientRect().bottom;
+        if (Math.abs(px) > 0.5)
+          out.push({ rule: "headmeet", node: head, el: sig(head), box: sig(page), px: +px.toFixed(1) });
+      }
+    },
+    /**
+     * Over a phone's whole screen, the least height of the details' header is a page's header there (56), or the height it
+     * sets for itself (`--side-head-h`). Words that wrap may still grow it. Phone widths only (`PHONE_ONLY` in check.ts).
+     */
+    sidehead(out) {
+      if (innerWidth >= 640) return;
+      for (const head of document.querySelectorAll(".side-col__head")) {
+        if (!seen(head)) continue;
+        const own = parseFloat(style(head).getPropertyValue("--side-head-h")) || 56;
+        const px = parseFloat(style(head).minHeight) - own;
+        if (px) out.push({ rule: "sidehead", node: head, el: sig(head), px: +px.toFixed(1) });
+      }
+    },
+    /**
      * Rule 8: an icon button in a header (a `header`, the sidebar's top, a dialog's or a details' head) shows its plate
      * under the pointer and held down, and a toggle (`aria-pressed`) keeps it while on: each looked at off and on,
      * whichever the screen caught. A plate is a painted box, or a painted `::before` or `::after` over the whole box (a
@@ -3671,7 +3758,8 @@
         } catch {}
         return cardPadParts.get(sheet) ?? [];
       });
-      const HOST = ".ac-card,.ac-dialog__body,.ac-details__body,[style*='--card-pad']";
+      const HOST =
+        ".ac-card,.ac-dialog__body,.ac-dialog__list:has(> .ac-setrows--dialog),.ac-details__body,[style*='--card-pad']";
       for (const sel of selectors) {
         let found;
         try {
