@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
-import { applyCallEvent, callKeys, callRingEndedOf, callRingingOf } from "../src/calls";
+import { applyCallEvent, callKeys, callPointerOf, callRingEndedOf, callRingingOf } from "../src/calls";
 import {
   callIdentity,
   callRecapOf,
@@ -34,7 +34,14 @@ import {
   callIdleStart,
 } from "../src/lib/call-idle";
 import { callInvitees } from "../src/lib/call-invite";
-import { CAPTIONS_KEPT, createCallStore, peopleIn, receiveCaption, withCaption } from "../src/lib/call-store";
+import {
+  CAPTIONS_KEPT,
+  captionsFollow,
+  createCallStore,
+  peopleIn,
+  receiveCaption,
+  withCaption,
+} from "../src/lib/call-store";
 
 describe("call idle", () => {
   const alone = callIdlePeople(callIdleStart(0), 1, 0);
@@ -378,6 +385,46 @@ test("a call event carries the whole call: the live list takes it, an ended one 
   ).toBeNull();
 });
 
+test("an agent's computer changes hands in a call: whether this person sees it is asked again, and only then", async () => {
+  const { QueryClient } = await import("@tanstack/react-query");
+  const { keys } = await import("../src");
+  const qc = new QueryClient();
+  const call = (controlledBy?: string | null) => ({
+    id: "c1",
+    channelId: "ch",
+    state: "live",
+    participants: [{ kind: "agent", id: "a1", ...(controlledBy === undefined ? {} : { controlledBy }) }],
+  });
+  const key = keys.agentDesktop("o", "a1");
+  qc.setQueryData(callKeys.live("o"), [call()]);
+  const askedAgain = (controlledBy?: string | null) => {
+    qc.setQueryData(key, {});
+    applyCallEvent(qc, "o", { type: "call.updated", call: call(controlledBy) } as never);
+    return qc.getQueryState(key)?.isInvalidated;
+  };
+  expect([askedAgain(null), askedAgain("ana"), askedAgain("ana"), askedAgain(null)]).toEqual([
+    false,
+    true,
+    false,
+    true,
+  ]);
+});
+
+test("the pointer of the person in control: only for that call and computer, and only a point on it", () => {
+  const event = { type: "call.desktop.pointer", callId: "c1", agentId: "a1", userId: "ana", x: 0.2, y: 1, act: "move" };
+  expect(callPointerOf(event, "c1", "a1")).toEqual({ userId: "ana", x: 0.2, y: 1, act: "move" });
+  expect(callPointerOf({ ...event, shared: true } as never, "c1", "a1", true)).not.toBeNull();
+  const others = [
+    { callId: "c2" },
+    { agentId: "a2" },
+    { shared: true },
+    { x: 2 },
+    { act: "type" },
+    { type: "call.room" },
+  ];
+  for (const other of others) expect(callPointerOf({ ...event, ...other }, "c1", "a1")).toBeNull();
+});
+
 test("an agent finds its voice under the listed voice that sounds the same", async () => {
   const { listedVoiceId } = await import("../src/lib/call-card");
   const voices = [
@@ -437,10 +484,51 @@ describe("call invite", () => {
     expect(out.agents.map((a) => a.id)).toEqual(["zed", "max"]);
   });
 
+  test("who is in the call or on their way comes back as here, with why; I never do", () => {
+    const { here } = callInvitees({
+      me: "me",
+      people: [{ userId: "me" }, { userId: "ana" }, { userId: "bo" }],
+      agents: [{ id: "ora" }, { id: "max" }, { id: "zed" }],
+      members: null,
+      mayAdd: true,
+      participants: [
+        { kind: "person", id: "me", state: "in" },
+        { kind: "person", id: "ana", state: "left" },
+        { kind: "person", id: "bo", state: "ringing" },
+        { kind: "agent", id: "ora", state: "joining" },
+        { kind: "agent", id: "max", state: "joining" },
+      ],
+      present: new Set(["ora"]),
+    });
+    expect(here.people).toEqual([{ userId: "bo", busy: "ringing" }]);
+    expect(here.agents).toEqual([
+      { id: "ora", busy: "in" },
+      { id: "max", busy: "joining" },
+    ]);
+  });
+
   test("a channel's ring says so; a DM's, or one from a server from before, has no kind or says dm", () => {
     const base = { type: "call.ringing", callId: "c1", channelId: "ch1", from: { kind: "person", id: "ana" } };
     expect(callRingingOf({ ...base, kind: "channel" } as { type: string })?.kind).toBe("channel");
     expect(callRingingOf(base)?.kind).toBeUndefined();
     expect(callRingingOf({ ...base, kind: "elsewhere" } as { type: string })?.kind).toBeUndefined();
+  });
+});
+
+describe("the captions' box follows the newest line", () => {
+  const box = (scrollTop: number, scrollHeight = 400) => ({ scrollTop, scrollHeight, clientHeight: 128 });
+  const atEnd = { follows: true, top: 272 };
+
+  test("a nudge up doesn't stop it; scrolling up past a line does, and coming back near the end follows again", () => {
+    expect(captionsFollow(atEnd, box(262)).follows).toBe(true);
+    expect(captionsFollow(atEnd, box(252)).follows).toBe(true);
+    const up = captionsFollow(atEnd, box(212));
+    expect(up.follows).toBe(false);
+    expect(captionsFollow(up, box(230)).follows).toBe(false);
+    expect(captionsFollow(up, box(250)).follows).toBe(true);
+  });
+
+  test("a line that grows while the box is on its way down doesn't stop it halfway", () => {
+    expect(captionsFollow(atEnd, box(290, 460)).follows).toBe(true);
   });
 });

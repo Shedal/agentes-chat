@@ -85,7 +85,7 @@ import { firstVisitOf, teamAnswered } from "../lib/right-hand";
 import { type LodiPrefs, type LodiPrefsPatch, legacyPatch } from "../lib/right-hand-prefs";
 import type { RoutineRunRef } from "../lib/routine-run-line";
 import { usagePauseRefetchMs } from "../lib/routine-view";
-import { zoneOf } from "../lib/routines";
+import { browserTimezone, zoneOf } from "../lib/routines";
 import { withRead } from "../lib/seen";
 import {
   knownToolOrder,
@@ -5135,7 +5135,7 @@ export const useUsageOverview = (
   const api = useApi();
   return useQuery({
     queryKey: keys.usageOverview(orgId, period, account),
-    queryFn: () => api.orgs.usageOverview(orgId, period, account),
+    queryFn: () => api.orgs.usageOverview(orgId, period, account, browserTimezone()),
     ...(refresh ? usageRefresh : {}),
     // Another period or account keeps the last one's numbers on screen until its own come.
     placeholderData: (previous) => previous,
@@ -5841,6 +5841,8 @@ export function cacheMessageActions(
     if (!list.some((m) => m && m.id === messageId)) return data;
     return list.map((m) => (m.id === messageId ? { ...m, actions } : m));
   });
+  // The receipt of a change to an agent's setup: undone or redone there, its card reads it again.
+  if (actions.some((a) => a.kind === "agent.settings_changed")) void refreshProposals(qc, orgId);
 }
 
 /**
@@ -7467,6 +7469,16 @@ export const useRoutineScript = (orgId: string, id: string, enabled = true) => {
   return useQuery({
     queryKey: keys.routineScript(orgId, id),
     queryFn: () => api.routines.script(orgId, id),
+    enabled,
+  });
+};
+
+/** What a routine may think with (ADR 0331), for who may change it. */
+export const useRoutineModel = (orgId: string, id: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.routineModel(orgId, id),
+    queryFn: () => api.routines.model(orgId, id),
     enabled,
   });
 };

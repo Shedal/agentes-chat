@@ -336,6 +336,11 @@
       "desc": "开始和停止通话录制。通话中的每个人都会收到通知，视频会保存在对话中。",
       "short": "录制通话"
     },
+    "bring_agents_out": {
+      "title": "让 Lodi 参加外部会议",
+      "desc": "让 Lodi 参加 Google Meet 或 Teams 会议，外部人员会听到 Lodi 说话。",
+      "short": "让 Lodi 参加外部会议"
+    },
     "mention_everyone": {
       "title": "提及所有人",
       "desc": "用 @所有人 通知频道里的所有人，包括成员和智能体。",
@@ -4141,6 +4146,7 @@
     "back": "{{agent}} {{when}}回来",
     "backPlan": "{{agent}} 会在套餐重置后回来",
     "backBudget": "{{agent}} 会在预算更新后回来",
+    "waits": "{{agent}} 正在等待",
     "resuming": "{{agent}} 正在继续",
     "shared_other": "{{agents}} 也在用同一个 {{plan}} 套餐。所有对话都进入同一个队列。",
     "about": "关于队列",
@@ -4539,7 +4545,8 @@
       "schedule": "时间安排",
       "active": "状态",
       "access": "可自行执行的操作",
-      "report": "发布时机"
+      "report": "发布时机",
+      "model": "模型"
     },
     "someFields": "部分字段",
     "someone": "某人",
@@ -4923,6 +4930,7 @@
     "label": "{{author}} 在 #{{name}} 的消息",
     "threadLabel": "{{author}} 在 #{{name}} 话题中的消息",
     "dmLabel": "{{author}} 在与 {{name}} 的私信中的消息",
+    "conversationLabel": "{{author}} 在 {{name}} 的对话中的消息",
     "noAccess": "无权查看的消息"
   },
   "linkPills": {
@@ -5552,6 +5560,9 @@
     },
     "waitingFor": "等待 {{name}}",
     "waitingAdmin": "等待管理员",
+    "askerOnly": "只有 {{name}} 能决定：智能体使用的是发起人的访问权限",
+    "askForMe": "改为问我",
+    "askForMeBody": "@{{handle}} 请改为让我来决定“{{title}}”",
     "reasonLine": "原因：{{reason}}",
     "origin": {
       "routine": "由例行工作“{{name}}”在无人值守时发起",
@@ -5989,6 +6000,7 @@
       "planLent": "<b>{{name}}</b> 把你的 {{plan}} 套餐连接到了 <b>{{agent}}</b>",
       "planServes": "你的 {{plan}} 现在服务整个 workspace",
       "planModelDropped": "{{model}} 已从 {{plan}} 下架。在你选择其他模型之前，<b>{{name}}</b> 会使用 {{runs}}。",
+      "audienceNarrowed": "现在只有你能和 <b>{{name}}</b> 对话：其他人的套餐已移除，你自己的套餐只回应你。",
       "routineWaitingPlan": "<b>{{name}}</b> 正在等待套餐额度重置后运行例行工作",
       "planResetUnknown": "{{plan}} 没有说明额度何时重置。<b>{{name}}</b> 的工作仍在等待。",
       "catchUpClosed_other": "<b>{{name}}</b> 已恢复，并跳过了 {{count}} 个无需回复的对话",
@@ -9594,7 +9606,12 @@
         "always": "即使没有新内容",
         "when_new": "没有新内容时保持安静"
       },
-      "ownActions": "自动执行"
+      "ownActions": "自动执行",
+      "model": "模型"
+    },
+    "model": {
+      "agents": "与 {{name}} 相同",
+      "hint": "仅这项例行工作的运行使用。较轻的模型消耗更少，足以完成简单检查。"
     },
     "ownActions": {
       "hint": "每次运行都会在你已连接的应用中直接执行这些操作和其他普通更改，无需询问。其他发送、删除、付款和邀请会先请人审批。智能体设为“始终询问”时，一切都需审批。设为“从不询问”时，都不需审批。",
@@ -17374,6 +17391,21 @@
         "off": "此处未开启通话录制。"
       }
     },
+    "meeting": {
+      "forbidden": "你的角色不能让 Lodi 参加外部会议。管理员可以在角色中允许。",
+      "off": "Lodi 在这里还不能参加外部会议。",
+      "platformOff": "Lodi 现在无法进入这类会议。请稍后再试。",
+      "alreadyThere": "Lodi 已经在这个会议中了。",
+      "otherWorkspace": "Lodi 已经从另一个工作区加入了这个会议。总结会发给让它参加的人。",
+      "notFromHere": "Lodi 无法从这个工作区加入这个会议。请新建一个会议链接并发送新的链接。",
+      "busy": "Lodi 的名额现在都用完了。请几分钟后再试。",
+      "workspaceFull": "Lodi 参加的会议已达到此工作区可同时参加的上限。请先结束一个，再让 Lodi 过来。",
+      "callLive": "Lodi 已经在这个对话中忙着了。请结束那个会议，或在另一个频道发送链接。",
+      "dailyLimit": "Lodi 今天为此工作区请求加入的会议太多了。请明天再试。",
+      "voiceCapped": "此工作区本月的语音时长已用完。",
+      "linkGone": "请重新发送会议链接。",
+      "notSender": "只有让 Lodi 参加这个会议的人才能再次请求。"
+    },
     "surface": {
       "off": "聊天应用关联已关闭。刷新页面即可查看当前设置。",
       "notAllowed": "你的账号暂时还不能关联聊天应用。在开放之前，请继续在这里使用应用。",
@@ -20163,10 +20195,8 @@
       "renews": "{{when}}重置",
       "added": "{{when}}：+{{value}}"
     },
-    "others": "其他账号",
     "parts": "目前为止谁在用",
     "otherAgents": "其他智能体",
-    "idle": "目前没有智能体",
     "usedBy": "{{names}}在用",
     "usedByCount_other": "{{count}} 个智能体在用",
     "api": "API 密钥",
@@ -20174,12 +20204,6 @@
     "apiSpent": "{{budget}}中已用{{spent}}",
     "apiPace": "月底约 {{value}}",
     "apiPaceShort": "{{day}}超出预算",
-    "total": {
-      "month": "Token（{{month}}）",
-      "last7": "Token（最近7天）",
-      "last30": "Token（最近30天）",
-      "lastMonth": "Token（{{month}}）"
-    },
     "responses_other": "{{n}}条回复",
     "change": {
       "more": "{{than}}多{{percent}}",
@@ -20192,17 +20216,10 @@
       "last30": "比前30天",
       "lastMonth": "比{{month}}"
     },
-    "cost": {
-      "catalog": "{{total}}，含目录费率估算。",
-      "mixed": "按 API 价格计算为{{total}}：其中{{billed}}通过密钥支付，其余已包含在套餐中。",
-      "billed": "通过 API 密钥扣费{{billed}}。",
-      "plans": "按 API 价格计算为{{total}}，由套餐覆盖。"
-    },
     "days": {
       "label": "按日期和模型的 Token",
       "byAccount": "按日期和账号的 Token",
-      "average": "工作日平均 · {{value}}",
-      "ahead": "剩下的天数，按今天的速度",
+      "byAgent": "按日期和智能体的 Token",
       "today": "今天",
       "soFar": "目前为止"
     },
@@ -20215,15 +20232,101 @@
     "kinds": {
       "label": "按类型的 Token",
       "input": "输入",
-      "inputHint": "模型新读取的内容",
       "cacheRead": "从缓存读取",
-      "cacheReadHint": "占全部读取的{{percent}}",
       "cacheWrite": "写入缓存",
-      "cacheWriteHint": "以便之后再用",
-      "output": "输出",
-      "outputHint": "模型写出的内容"
+      "output": "输出"
+    },
+    "soFar": "{{month}}至今",
+    "tokensIn": "Token，共{{responses}}",
+    "tokensOnly": "Token",
+    "shareOf": "占团队用量的 {{percent}}",
+    "shareOfAccount": "占此账号用量的 {{percent}}",
+    "renewsOnly": "{{day}}才会重置。",
+    "by": {
+      "label": "查看方式",
+      "agents": "智能体",
+      "models": "模型",
+      "accounts": "账号"
+    },
+    "first": {
+      "title": "第一天",
+      "note": "每个方块代表 {{tokens}} 个 Token。每过一天，这个月就多一列。"
+    },
+    "facts": {
+      "label": "数据一览",
+      "record": "最高纪录日",
+      "night": "零点到早上 7 点",
+      "each": "每条回复",
+      "tokens": "{{n}} 个 Token",
+      "price": "API 价格",
+      "billed": "API 收费",
+      "keys": "其中 {{billed}} 通过密钥支付"
+    },
+    "when": {
+      "title": "团队什么时候工作",
+      "titleOf": "{{name}} 什么时候工作",
+      "line": "高峰：{{peak}}。{{percent}} 的回复在下班时间发出。",
+      "label": "按星期和小时统计的回复"
+    },
+    "inside": {
+      "title": "Token 里有什么",
+      "saved": "按 API 价格计算，缓存省下了约 {{usd}}。",
+      "cached": "模型读取的内容有 {{percent}} 来自缓存。"
     },
     "empty": "这段时间没有使用 AI。"
+  },
+  "usageShare": {
+    "title": "分享",
+    "picture": "图片",
+    "pictures": {
+      "city": "城市",
+      "team": "团队",
+      "night": "夜班",
+      "receipt": "小票"
+    },
+    "format": "格式",
+    "formats": {
+      "post": "帖子",
+      "story": "快拍",
+      "wide": "横图"
+    },
+    "light": "光线",
+    "day": "白天",
+    "dark": "夜晚",
+    "workspace": "工作区名称",
+    "names": "智能体名称",
+    "cost": "美元金额",
+    "toChat": "发送到对话",
+    "search": "搜索对话",
+    "sent": "图片已发送。",
+    "failed": "无法生成图片。请重试。",
+    "recap": "回顾",
+    "shareThis": "分享这张",
+    "previous": "上一张",
+    "next": "下一张",
+    "pause": "暂停",
+    "play": "播放"
+  },
+  "usagePoster": {
+    "unit": "个 Token，记在我们 AI 团队账上",
+    "line_other": "{{count}} 天内{{responses}}",
+    "lead": "{{name}} 撑起了整个团队。",
+    "leadAnonymous": "一个智能体撑起了整个团队。",
+    "leadLine": "团队 {{total}} 条回复中的 {{n}} 条",
+    "agent": "智能体 {{n}}",
+    "others": "其他",
+    "night_other": "条回复，在我们睡觉的时候。",
+    "receipt": {
+      "title": "小票",
+      "bill": "我们 AI 团队的账单。",
+      "agent": "智能体",
+      "responses": "回复",
+      "tokens": "TOKEN",
+      "night": "深夜回复",
+      "sleep": "睡眠小时数",
+      "total": "合计",
+      "thanks": "谢谢，欢迎再来"
+    }
   },
   "peopleUsage": {
     "tabs": {
@@ -21038,6 +21141,11 @@
         "settingReplyStyle": "调整了回复方式",
         "settingVoice": "换了声音",
         "sharingScreen": "更改了通话中的屏幕共享",
+        "joiningMeeting": "去参加了外部会议",
+        "leavingMeeting": "离开了外部会议",
+        "speakingInMeeting": "在外部会议中发言了",
+        "showingInMeeting": "更改了外部会议看到的内容",
+        "answeringMeetingAsk": "向外部会议转达了答复",
         "invitingToCall": "邀请他人加入了通话",
         "settingCommitLine": "调整了提交中的智能体署名行",
         "sendingFeedback": "请求发送反馈",
@@ -21173,6 +21281,11 @@
       "settingReplyStyle": "调整回复方式",
       "settingVoice": "正在换声音",
       "sharingScreen": "正在更改通话中的屏幕共享",
+      "joiningMeeting": "正在去参加外部会议",
+      "leavingMeeting": "正在离开外部会议",
+      "speakingInMeeting": "正在外部会议中发言",
+      "showingInMeeting": "正在更改外部会议看到的内容",
+      "answeringMeetingAsk": "正在向外部会议转达答复",
       "invitingToCall": "正在邀请他人加入通话",
       "settingCommitLine": "调整提交中的智能体署名行",
       "sendingFeedback": "准备反馈",
@@ -21243,6 +21356,8 @@
       "no_reply_not_needed": "你今天在 #{{channel}} 发的消息没有得到回复。这些消息看起来不需要智能体，所以 {{agent}} 没有回复。提及 {{agent}} 即可获得回复。",
       "call_recap": "通话回顾：{{name}}",
       "call_recording": "通话录制：{{name}}",
+      "call_meeting": "{{name}}：外部会议",
+      "meeting_invite": "{{name}}：会议邀请",
       "call_voice_capped": "本月的语音时间已用完。此通话中的智能体会继续倾听、记录，并在这里的聊天中回复。语音将于 {{date}} 恢复。",
       "routine_declined": "好的，这次我不运行。下次运行时间：{{when}}。",
       "routine_declinedNoNext": "好的，这次我不运行。",
@@ -21398,6 +21513,7 @@
       "surfaceAnswerAgain": "我没能回复你之前的消息。再发一次，我就在这里回复。",
       "surfaceSecretSaved": "已将 {{title}} 保存到 Vault。这个值从未经过此对话。",
       "surfaceConnected": "{{name}} 已连接。你在那里输入的内容都没有经过这个聊天。",
+      "surfaceMeeting": "{{line}}",
       "done": "完成。",
       "no_reply": "AI 结束了这一轮，但没有写回复。它所做的更改在下方。请再次向它要回复。",
       "no_reply_limit": "AI 在写回复前就达到了输出上限。它所做的更改在下方。请再次向它要回复。",
@@ -23903,6 +24019,8 @@
     "noPreview": "请下载文件以在设备上打开。",
     "permission": "任何人均可在 {{minutes}} 分钟内免登录打开“{{name}}”。包含文件 · {{total}} 个",
     "permissionPeriod": "{{duration}} · 任何人均可免登录打开“{{name}}”。包含文件 · {{total}} 个",
+    "permissionOne": "任何人均可在 {{minutes}} 分钟内免登录打开“{{name}}”。",
+    "permissionPeriodOne": "{{duration}} · 任何人均可免登录打开“{{name}}”。",
     "replace": "这会替换现有链接。"
   },
   "share": {
@@ -26316,6 +26434,7 @@
     "invitePeople": "成员",
     "inviteAgents": "智能体",
     "inviteJoins": "还不在这个频道",
+    "inviteIn": "已在通话中",
     "ringing": "正在呼叫",
     "inProgress": "通话进行中",
     "nobody": "通话中没有人",
@@ -26386,6 +26505,11 @@
       "more_other": "通话中还有 {{count}} 人"
     },
     "raiseHand": "举手",
+    "control": {
+      "shared": "由你控制。通话中的每个人都能看到这个屏幕。",
+      "alone": "由你控制。只有你能看到这个屏幕。",
+      "takenOver": "{{person}} 现在正在控制 {{agent}} 的电脑"
+    },
     "popOut": "在窗口中打开",
     "backToApp": "返回应用",
     "captionPending": "正在记录你说的话",
@@ -26406,9 +26530,21 @@
       "unpinName": "取消固定 {{name}}",
       "muteForAll": "为所有人静音",
       "mutedForYou": "已为你静音",
+      "stopScreen": "停止共享{{name}}的屏幕",
       "poorLink": "连接不稳定",
+      "weakLink": "{{name}}的连接不稳定",
       "cameraStuck": "其他人看不到你的摄像头",
       "remove": "移出通话"
+    },
+    "ai": {
+      "notYou": "无法回答你",
+      "gettingReady": "准备中",
+      "failing": "AI 无响应",
+      "gettingReadyLine": "{{name}} 的电脑正在准备。请稍后再问一次。",
+      "failingLine": "{{name}} 的 AI 没有及时回答。请稍后再问一次。",
+      "fixOwner": "{{owner}}或管理员可以解决。",
+      "fixAdmins": "只有管理员可以解决。",
+      "details": "{{status}}。{{name}} 为什么没有回答"
     },
     "joiningSoon": "{{name}} 马上加入",
     "capped": "本月的语音时长已用完。{{name}} 会继续听、做笔记，并在聊天中回复。语音将于 {{date}} 恢复。",
@@ -26475,7 +26611,20 @@
       "question": "{{question}} 你可以在聊天里回答。",
       "approval": "继续之前，我需要你在聊天里批准。",
       "input": "继续之前，我需要你在聊天里提供一些东西。",
-      "failed": "我没能完成这件事。请稍后再让我试一次。"
+      "failed": "我没能完成这件事。请稍后再让我试一次。",
+      "noAi": "我现在没有可用的 AI，所以还做不了这件事。聊天里会显示缺少什么。",
+      "inTurn": "我先完成手头的另一件事，接着马上做这个。",
+      "wait": {
+        "plan": "我的套餐已达限额。重置后我会马上做。",
+        "planAt": "我的套餐已达限额。{{when}}重置后我会做。",
+        "budgetAt": "我本月的预算用完了。{{when}}更新后我会做。",
+        "computer": "我的电脑现在不可用。恢复后我会马上做。",
+        "provider": "我使用的 AI 现在没有响应。恢复后我会马上做。"
+      }
+    },
+    "outside": {
+      "hello": "大家好，我是 AI {{name}}，应 {{sender}} 的请求来参加。我会听这场会议，并为 {{sender}} 写一份总结。除非有人叫我，否则我不会说话：说“{{name}}”，然后提问。要让我离开，请说“{{name}}，离开会议”。",
+      "helloNoSender": "大家好，我是 AI {{name}}。我会听这场会议，并为派我来的人写一份总结。除非有人叫我，否则我不会说话：说“{{name}}”，然后提问。要让我离开，请说“{{name}}，离开会议”。"
     },
     "record": "录制",
     "stopRecording": "停止录制",
@@ -26511,6 +26660,83 @@
       "storage": "这个工作区的文件存储拒绝了这个视频。",
       "other": "视频无法保存。"
     }
+  },
+  "callMeeting": {
+    "starting": "Lodi 正在路上",
+    "waiting": "Lodi 正在请求加入。主持人需要让 Lodi 进来。",
+    "admitMeet": "在 Meet 中打开人员列表。Lodi AI 在可能有风险的分组里：点按旁边的 ⋮，然后允许加入。",
+    "admitTeams": "在 Teams 中，从大厅让 Lodi AI 进来。也看看可疑参与者的列表。",
+    "in": "Lodi 在会议中",
+    "sees": "会议中显示的是 <b>{{what}}</b>",
+    "screenOf": "{{name}} 的屏幕",
+    "aFile": "一个文件",
+    "stopShowing": "停止显示",
+    "asked": "会议中有人提出：“{{words}}”",
+    "doIt": "执行",
+    "notNow": "暂不",
+    "answerAsk": "请回复“执行”或“暂不”。",
+    "askLong": "内容太长，无法一键执行。请写信息告诉 Lodi 你想做什么。",
+    "openIt": "打开",
+    "askAgain": "再次请求",
+    "anotherLink": "发送另一个链接",
+    "seeRecap": "查看总结",
+    "copySetting": "复制设置名称",
+    "otherWorks": "{{platform}} 的链接可以用。",
+    "ended": {
+      "not_admitted": "没有人让 Lodi 进来",
+      "refused_by_host": "主持人拒绝了",
+      "refused_by_platform": "主持人还没看到任何内容，{{platform}} 就拒绝了 Lodi",
+      "sign_in_needed": "这个会议只允许已登录的人加入，所以 Lodi 没能进去",
+      "check_needed": "这个会议要求做只有真人才能完成的验证，所以 Lodi 离开了",
+      "bots_blocked": "这家公司不允许 AI 访客加入。他们的 Teams 管理员可以更改。",
+      "removed": "Lodi 被移出了会议",
+      "meeting_ended": "会议已结束",
+      "asked_to_leave": "有人请 Lodi 离开",
+      "alone": "大家都离开了，所以 Lodi 也离开了",
+      "quiet": "有一段时间没有人说话，所以 Lodi 离开了",
+      "time_limit": "Lodi 在 3 小时后离开了",
+      "lost": "Lodi 的连接断开了",
+      "page_changed": "Lodi 现在无法进入 {{platform}}。我们正在处理。",
+      "left": "Lodi 离开了会议",
+      "canceled": "在 Lodi 进去之前已取消",
+      "other": "Lodi 已不在会议中"
+    },
+    "outside": "外部会议",
+    "busy": "Lodi 正在参加从这里加入的外部会议",
+    "view": {
+      "camera": "{{name}} · AI · 正在聆听",
+      "editing": "{{name}} 正在编辑",
+      "busy": "{{name}} 正在忙别的事"
+    }
+  },
+  "meetingInvite": {
+    "untitled": "无标题会议",
+    "asked": {
+      "organizer": "你邀请了 Lodi 参加 <b>{{title}}</b>，{{when}}。",
+      "guest": "Lodi 受邀参加 <b>{{title}}</b>，{{when}}，组织者是 {{organizer}}。"
+    },
+    "repeats": "你的回答适用于本次以及之后每次重复的会议。",
+    "going": "我会参加，{{when}}。",
+    "goingRepeats": "我会参加，{{when}}，以及之后每次重复的会议。",
+    "goingAlways": "我会参加，{{when}}，以及之后由你组织的会议。",
+    "soon": "我将在 {{time}} 加入 <b>{{title}}</b>。",
+    "declined": "我不会参加。",
+    "declinedRepeats": "本次以及之后每次重复的会议，我都不会参加。",
+    "skipped": "我这次不加入。",
+    "changed": "链接或组织者变了，所以我再问一次。",
+    "off": "<b>{{title}}</b> 已取消，所以我不会参加。",
+    "failed": "我没能加入 <b>{{title}}</b>。",
+    "failedHere": "我这边出了点问题。把会议链接发到这里，我就会加入。",
+    "past": "<b>{{title}}</b> 已结束。",
+    "answer": {
+      "yes": "是",
+      "no": "否",
+      "always": "始终加入我组织的会议",
+      "undo": "撤销",
+      "skip": "跳过",
+      "ask_first": "先问我"
+    },
+    "asksNext": "以后的会议我会先问你。"
   },
   "callRecap": {
     "title": "{{title}} 已结束",
