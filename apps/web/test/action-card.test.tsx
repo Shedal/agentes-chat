@@ -3,10 +3,11 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { Agent, Message } from "@agenteschat/client";
+import type { Actor, Agent, Message } from "@agenteschat/client";
+import { ptBR } from "@agenteschat/i18n";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { setNavigateAway } from "@/lib/navigate";
-import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, meWithRole, NOW, ORG_ID, seedState } from "./fake-api";
+import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, meWithRole, NOW, ORG_ID, seedState, withChatPrefs } from "./fake-api";
 import { hintOf } from "./hint";
 import { renderApp, screen, settle } from "./render";
 
@@ -50,7 +51,7 @@ const withBrain = (state: State, agentId: string, kind: NonNullable<Agent["brain
 };
 
 describe("an agent's Connect card", () => {
-  test("in place of its text: the step for the agents it names, the agent's line; one agent's own Who thinks opens on that step, Connect for several", async () => {
+  test("in place of its text: the step for the agents it names, the agent's line; Connect opens on that plan's steps, for one agent as for several", async () => {
     const state = seedState();
     // A plan thinks only for its owner's agents (ADR 0059 §3): Walter connects his for his own.
     for (const a of state.agents) a.ownerUserId = "u-walter";
@@ -62,19 +63,18 @@ describe("an agent's Connect card", () => {
     const ada = cardRow("Conectar o plano do Claude para Ada");
     expect(ada.textContent).toContain("Você pediu para a Ada usar o seu plano.");
     expect(ada.textContent).not.toContain("server text");
-    // One agent named: her own "Who thinks", on Claude's sign-in, never Connect's dialog.
+    // The sky says whom it is for: Ada alone, then the two of them.
+    const faces = (box: HTMLElement) => box.querySelectorAll(".team-scene__agent").length;
     await click(within(ada).getByRole("button", { name: "Conectar" }), 10);
-    expect(dialog("Conectar uma IA para a Ada")).toBeNull();
-    const plan = dialog("Adicionar conta do Claude") as HTMLElement;
-    expect(plan.querySelector(".bd-foot")).not.toBeNull();
-    await click(within(plan).getByRole("button", { name: "Fechar" }));
-    // Two: a choice between them, the first one named chosen.
+    const one = dialog("Seu plano do Claude") as HTMLElement;
+    expect(faces(one)).toBe(1);
+    await click(within(one).getByRole("button", { name: "Fechar" }));
     await click(
       within(cardRow("Conectar o plano do Claude para Atlas e Ada")).getByRole("button", { name: "Conectar" }),
+      10,
     );
-    const both = dialog("Conectar uma IA") as HTMLElement;
-    expect(within(both).getByRole("region", { name: "Seu plano do Claude" })).toBeTruthy();
-    expect(within(both).getByRole("combobox", { name: "Agentes que usam este plano" }).textContent).toContain("Atlas");
+    const both = dialog("Seu plano do Claude") as HTMLElement;
+    expect(faces(both)).toBe(2);
   });
 
   test("an organization's key: no agent named, Add account on its key with its maker picked; it stays a button", async () => {
@@ -219,65 +219,25 @@ describe("an agent's card to connect an app or an MCP server, and to invite peop
   });
 });
 
-describe("a stretch's pause card (ADR 0089)", () => {
-  /** The card a stretch's limit posts as Atlas in #eng, for the agents it holds. */
-  const pause = (id: string, actionCard: Record<string, unknown>, minute = 0): Message => ({
-    ...card(id, {}, minute),
-    body: "Ada and Atlas stopped to check with you: server text",
-    meta: {
-      bodyCode: `stretch_paused_${actionCard.reason}`,
-      actionCard: {
-        kind: "stretch_paused",
-        stretchId: "s-1",
-        state: "paused",
-        forUserId: "u-joao",
-        held: [],
-        continuedByUserId: null,
-        continuedAt: null,
-        ...actionCard,
+describe("an older pause card (ADR 0089)", () => {
+  test("a plain past line in my language, with no Continuar", async () => {
+    const state = seedState();
+    state.messages.push({
+      ...card("p-runs", {}),
+      body: "Ada and Atlas stopped to check with you: server text",
+      meta: {
+        bodyCode: "stretch_paused_runs",
+        bodyParams: { agents: "Ada, Atlas", count: 2 },
+        actionCard: { kind: "stretch_paused", stretchId: "s-1", state: "paused", reason: "runs", limit: 50 },
       },
-    },
-  });
-
-  test("who stopped and why, in place of its text; Continuar lets them go on", async () => {
-    const state = seedState();
-    state.messages.push(pause("p-runs", { reason: "runs", limit: 50, agentIds: [ADA_ID, ATLAS_ID] }));
+    });
     await open(state);
-    const row = cardRow("Ada e Atlas pararam para checar com você antes de continuar");
+    const row = screen()
+      .getAllByRole("article")
+      .find((a) => a.textContent?.includes("pararam para checar com você antes de continuar")) as HTMLElement;
+    expect(row).toBeTruthy();
     expect(row.textContent).not.toContain("server text");
-    expect(row.textContent).not.toContain("passos");
-    await click(within(row).getByRole("button", { name: "Continuar" }));
-    expect(state.calls.some((c) => c.method === "chat.answerNow" && c.args[1] === "p-runs")).toBe(true);
-  });
-
-  test("an agent's budget share in money for who can see costs; once continued, one quiet line and no button", async () => {
-    const state = seedState();
-    state.messages.push(
-      pause("p-spend", { reason: "spend", limit: 20, agentIds: [ADA_ID] }),
-      pause(
-        "p-done",
-        {
-          reason: "runs",
-          limit: 10,
-          agentIds: [ATLAS_ID],
-          state: "continued",
-          continuedByUserId: "u-walter",
-          continuedAt: NOW.toISOString(),
-        },
-        1,
-      ),
-    );
-    await open(state);
-    // Ada's own budget is US$\u00a040: 20% of it.
-    const spend = cardRow("Ada parou para checar com você · usou US$\u00a08 (20% do orçamento do mês)");
-    expect(within(spend).getByRole("button", { name: "Continuar" })).toBeTruthy();
-    const done = cardRow("Você deixou continuar");
-    // The card folds: who let them go on and when, the pause itself only as the line's name.
-    expect(done.querySelector(".rq-open")).toBeNull();
-    expect(
-      within(done).getByRole("group", { name: "Atlas parou para checar com você antes de continuar" }),
-    ).toBeTruthy();
-    expect(within(done).queryByRole("button", { name: "Continuar" })).toBeNull();
+    expect(within(row).queryByRole("button", { name: "Continuar" })).toBeNull();
   });
 });
 
@@ -917,7 +877,10 @@ describe("an agent's card to install or update a skill", () => {
     await open(state);
     await click(within(cardRow("Instalar uma skill")).getByRole("button", { name: "Instalar" }), 8);
     const install = dialog("Instalar skill") as HTMLElement;
-    expect(install.textContent).toContain("Só quem gerencia agentes adiciona skills da equipe.");
+    const audience = within(within(install).getByRole("radiogroup", { name: "Para quem" }));
+    expect(audience.getByRole("radio", { name: "Pessoal", checked: true })).toBeTruthy();
+    expect(audience.getByRole("radio", { name: "Equipe" }).hasAttribute("disabled")).toBe(true);
+    expect(install.textContent).toContain(ptBR.skills.personal.teamLocked);
     expect(state.calls.filter((c) => c.method === "skills.import").map((c) => c.args[1])).toEqual([
       { url: link, list: true, personal: true },
     ]);
@@ -955,7 +918,11 @@ describe("an agent's card to install or update a skill", () => {
 });
 
 describe("an agent's event proposal", () => {
-  const proposalCard = (status: "pending" | "confirmed" | "dismissed", requesterUserId = "u-walter"): Message => ({
+  const proposalCard = (
+    status: "pending" | "confirmed" | "dismissed",
+    requesterUserId = "u-walter",
+    participants: Actor[] = [{ type: "person", id: "u-joao" }],
+  ): Message => ({
     id: "m-cal",
     channelId: ENG_ID,
     threadId: null,
@@ -974,7 +941,7 @@ describe("an agent's event proposal", () => {
         title: "Revisão do PR",
         start: new Date(NOW.getTime() + 86_400_000).toISOString(),
         end: new Date(NOW.getTime() + 86_400_000 + 1_800_000).toISOString(),
-        participants: [{ type: "person", id: "u-joao" }],
+        participants,
         note: null,
         status,
       },
@@ -1009,6 +976,38 @@ describe("an agent's event proposal", () => {
     expect(confirmed).toEqual(["p-cal"]);
     expect(cardRow("Revisão do PR").textContent).toContain("Evento criado");
     expect(within(cardRow("Revisão do PR")).queryByRole("button", { name: "Confirmar e convidar" })).toBeNull();
+  });
+
+  test("with requests over the composer: it waits there, and its message keeps a stub that says what", async () => {
+    const state = withChatPrefs(seedState(), { dockRequests: true });
+    state.approvals = [];
+    state.messages.push(proposalCard("pending"));
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(5);
+    const card = document.querySelector('.rq[data-ask-kind="event"]') as HTMLElement;
+    expect(card.closest(".rq-dock")).not.toBeNull();
+    const stub = document.querySelector(".rq-stub") as HTMLElement;
+    expect(stub.closest("article")).not.toBeNull();
+    expect(stub.querySelector(".rq-stub__what")?.textContent).toBe("Revisão do PR");
+  });
+
+  test("one that invites nobody: it only confirms, its time alone under the title, and says no invitations went", async () => {
+    const state = seedState();
+    // The reader asked and makes the event: naming nobody else, it invites nobody.
+    state.messages.push(proposalCard("pending", "u-walter", []));
+    const api = createFakeApi(state);
+    api.calendar.confirmProposal = async () => ({}) as never;
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(5);
+    const card = cardRow("Revisão do PR").querySelector('.rq[data-ask-kind="event"]') as HTMLElement;
+    expect([...card.querySelectorAll(".rq__foot button")].map((b) => b.textContent)).toEqual([
+      "Confirmar",
+      "Outro horário",
+    ]);
+    expect(card.querySelector(".rq__where")?.textContent).not.toContain("·");
+    await click(within(cardRow("Revisão do PR")).getByRole("button", { name: "Confirmar" }));
+    expect(cardRow("Revisão do PR").textContent).toContain("Evento criado.");
+    expect(cardRow("Revisão do PR").textContent).not.toContain("convites");
   });
 
   test("someone else's, for a member: it says who confirms, with no buttons", async () => {
