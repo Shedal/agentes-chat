@@ -6786,6 +6786,9 @@ export const ptBR = {
       /** The agent's model left its plan's list (`plan_model_dropped`): `runs` the model it uses now. */
       planModelDropped:
         "O {{model}} saiu do {{plan}}. <b>{{name}}</b> está usando o {{runs}} até você escolher outro modelo.",
+      /** Someone else's plan left the agent (`audience_narrowed`): its owner's own plan answers only them. */
+      audienceNarrowed:
+        "Só você fala com <b>{{name}}</b> agora: o plano de outra pessoa saiu, e o seu só responde a você.",
       routineWaitingPlan: "<b>{{name}}</b> espera o plano renovar para rodar uma rotina",
       planResetUnknown: "O {{plan}} não disse quando o limite renova. O trabalho de <b>{{name}}</b> segue esperando.",
       catchUpClosed_one: "<b>{{name}}</b> retomou e pulou {{count}} conversa que não precisava de resposta",
@@ -22991,6 +22994,7 @@ export const ptBR = {
       call_recap: "Resumo da chamada: {{name}}",
       call_recording: "Gravação da chamada: {{name}}",
       call_meeting: "{{name}}: reunião de fora",
+      meeting_invite: "{{name}}: convite para uma reunião",
       call_voice_capped:
         "O tempo de voz deste mês acabou. Os agentes nesta chamada continuam ouvindo, anotando e respondendo aqui no chat. A voz volta em {{date}}.",
       routine_declined: "Ok, desta vez não vou rodar. Ela roda de novo {{when}}.",
@@ -28656,6 +28660,35 @@ export const ptBR = {
       editing: "{{name}} está editando",
       busy: "{{name}} está fazendo outra coisa",
     },
+  },
+  meetingInvite: {
+    untitled: "Reunião sem título",
+    asked: {
+      organizer: "Você convidou o Lodi para <b>{{title}}</b>, {{when}}.",
+      guest: "O Lodi foi convidado para <b>{{title}}</b>, {{when}}, com organização de {{organizer}}.",
+    },
+    repeats: "Sua resposta vale para esta e para cada vez que ela se repetir.",
+    going: "Estarei lá, {{when}}.",
+    goingRepeats: "Estarei lá, {{when}} e cada vez que ela se repetir.",
+    goingAlways: "Estarei lá, {{when}} e nas próximas reuniões que você organizar.",
+    soon: "Vou entrar em <b>{{title}}</b> às {{time}}.",
+    declined: "Não vou.",
+    declinedRepeats: "Não vou a esta nem a nenhuma vez que ela se repetir.",
+    skipped: "Não vou entrar.",
+    changed: "O link ou o organizador mudou, então estou perguntando de novo.",
+    off: "<b>{{title}}</b> foi cancelada, então não vou.",
+    failed: "Não consegui entrar em <b>{{title}}</b>.",
+    failedHere: "Algo deu errado do meu lado. Me mande o link da reunião aqui e eu entro.",
+    past: "<b>{{title}}</b> já terminou.",
+    answer: {
+      yes: "Sim",
+      no: "Não",
+      always: "Sempre entrar nas reuniões que eu organizo",
+      undo: "Desfazer",
+      skip: "Pular",
+      ask_first: "Perguntar antes",
+    },
+    asksNext: "Vou perguntar antes das próximas.",
   },
   callRecap: {
     title: "{{title}} terminou",

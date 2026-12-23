@@ -6231,6 +6231,7 @@
       "planLent": "<b>{{name}}</b>, {{plan}} planını <b>{{agent}}</b> ajanına bağladı",
       "planServes": "{{plan}} artık tüm workspace'e hizmet ediyor",
       "planModelDropped": "{{model}}, {{plan}} listesinden çıktı. Başka bir model seçene kadar <b>{{name}}</b> {{runs}} kullanıyor.",
+      "audienceNarrowed": "Artık <b>{{name}}</b> ile yalnızca sen konuşabilirsin: başka birinin planı ayrıldı ve senin planın yalnızca sana yanıt veriyor.",
       "routineWaitingPlan": "<b>{{name}}</b> bir rutini çalıştırmak için planının sıfırlanmasını bekliyor",
       "planResetUnknown": "{{plan}} sınırının ne zaman sıfırlanacağını söylemedi. <b>{{name}}</b> ajanının işi hâlâ bekliyor.",
       "catchUpClosed_one": "<b>{{name}}</b> döndü ve yanıt gerektirmeyen {{count}} konuşmayı atladı",
@@ -21835,6 +21836,7 @@
       "call_recap": "Arama özeti: {{name}}",
       "call_recording": "Arama kaydı: {{name}}",
       "call_meeting": "{{name}}: dış toplantı",
+      "meeting_invite": "{{name}}: toplantı daveti",
       "call_voice_capped": "Bu ayın ses süresi doldu. Bu aramadaki ajanlar dinlemeye, not almaya ve burada sohbette yanıt vermeye devam ediyor. Ses {{date}} tarihinde geri gelir.",
       "routine_declined": "Tamam, bu sefer çalıştırmıyorum. Bir sonraki çalışma {{when}}.",
       "routine_declinedNoNext": "Tamam, bu sefer çalıştırmıyorum.",
@@ -27141,6 +27143,35 @@
       "editing": "{{name}} düzenliyor",
       "busy": "{{name}} başka bir işle meşgul"
     }
+  },
+  "meetingInvite": {
+    "untitled": "Başlıksız toplantı",
+    "asked": {
+      "organizer": "Lodi'yi <b>{{title}}</b> toplantısına davet ettiniz, {{when}}.",
+      "guest": "Lodi, <b>{{title}}</b> toplantısına davet edildi, {{when}}, düzenleyen: {{organizer}}."
+    },
+    "repeats": "Yanıtınız bu toplantı ve her tekrarı için geçerlidir.",
+    "going": "Orada olacağım, {{when}}.",
+    "goingRepeats": "Orada olacağım, {{when}} ve her tekrarında.",
+    "goingAlways": "Orada olacağım, {{when}} ve düzenlediğiniz sonraki toplantılarda.",
+    "soon": "Saat {{time}} için <b>{{title}}</b> toplantısına katılıyorum.",
+    "declined": "Gitmeyeceğim.",
+    "declinedRepeats": "Bu toplantıya da tekrarlarına da gitmeyeceğim.",
+    "skipped": "Katılmayacağım.",
+    "changed": "Bağlantı veya düzenleyen değişti, bu yüzden yeniden soruyorum.",
+    "off": "<b>{{title}}</b> iptal oldu, bu yüzden gitmeyeceğim.",
+    "failed": "<b>{{title}}</b> toplantısına katılamadım.",
+    "failedHere": "Benim tarafımda bir sorun oluştu. Toplantının bağlantısını buraya gönderin, katılayım.",
+    "past": "<b>{{title}}</b> sona erdi.",
+    "answer": {
+      "yes": "Evet",
+      "no": "Hayır",
+      "always": "Düzenlediğim toplantılara her zaman katıl",
+      "undo": "Geri al",
+      "skip": "Atla",
+      "ask_first": "Önce bana sor"
+    },
+    "asksNext": "Sonrakilerden önce size soracağım."
   },
   "callRecap": {
     "title": "{{title}} sona erdi",

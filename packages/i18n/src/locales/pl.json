@@ -6734,6 +6734,7 @@
       "planLent": "<b>{{name}}</b> połączył(a) twój plan {{plan}} z agentem <b>{{agent}}</b>",
       "planServes": "Twój {{plan}} obsługuje teraz cały workspace",
       "planModelDropped": "{{model}} zniknął z {{plan}}. <b>{{name}}</b> używa {{runs}}, dopóki nie wybierzesz innego modelu.",
+      "audienceNarrowed": "Teraz tylko ty możesz rozmawiać z <b>{{name}}</b>: plan innej osoby został odłączony, a twój odpowiada tylko tobie.",
       "routineWaitingPlan": "<b>{{name}}</b> czeka na odnowienie limitu planu, by uruchomić rutynę",
       "planResetUnknown": "{{plan}} nie podaje, kiedy odnowi się limit. Praca <b>{{name}}</b> nadal czeka.",
       "catchUpClosed_one": "<b>{{name}}</b> wrócił i pominął {{count}} rozmowę, która nie wymagała odpowiedzi",
@@ -23276,6 +23277,7 @@
       "call_recap": "Podsumowanie rozmowy: {{name}}",
       "call_recording": "Nagranie rozmowy: {{name}}",
       "call_meeting": "{{name}}: spotkanie zewnętrzne",
+      "meeting_invite": "{{name}}: zaproszenie na spotkanie",
       "call_voice_capped": "Czas głosu na ten miesiąc się skończył. Agenci w tej rozmowie nadal słuchają, robią notatki i odpowiadają tutaj na czacie. Głos wróci {{date}}.",
       "routine_declined": "Dobrze, tym razem jej nie uruchomię. Uruchomi się znowu {{when}}.",
       "routine_declinedNoNext": "Dobrze, tym razem jej nie uruchomię.",
@@ -28817,6 +28819,35 @@
       "editing": "{{name}} edytuje",
       "busy": "{{name}} zajmuje się czymś innym"
     }
+  },
+  "meetingInvite": {
+    "untitled": "Spotkanie bez tytułu",
+    "asked": {
+      "organizer": "Masz w kalendarzu <b>{{title}}</b>, {{when}}. Lodi ma zaproszenie od Ciebie.",
+      "guest": "Lodi ma zaproszenie na <b>{{title}}</b>, {{when}}, organizator: {{organizer}}."
+    },
+    "repeats": "Twoja odpowiedź dotyczy tego spotkania i każdego powtórzenia.",
+    "going": "Będę tam, {{when}}.",
+    "goingRepeats": "Będę tam, {{when}} i przy każdym powtórzeniu.",
+    "goingAlways": "Będę tam, {{when}} i na kolejnych spotkaniach, które organizujesz.",
+    "soon": "Dołączam do <b>{{title}}</b> o {{time}}.",
+    "declined": "Nie pójdę.",
+    "declinedRepeats": "Nie pójdę na to spotkanie ani na żadne jego powtórzenie.",
+    "skipped": "Nie dołączę.",
+    "changed": "Zmienił się link lub organizator, więc pytam ponownie.",
+    "off": "Spotkanie <b>{{title}}</b> jest odwołane, więc nie pójdę.",
+    "failed": "Nie udało mi się dołączyć do <b>{{title}}</b>.",
+    "failedHere": "Coś poszło nie tak po mojej stronie. Wyślij mi tutaj link do spotkania, a dołączę.",
+    "past": "Spotkanie <b>{{title}}</b> się skończyło.",
+    "answer": {
+      "yes": "Tak",
+      "no": "Nie",
+      "always": "Zawsze dołączaj do spotkań, które organizuję",
+      "undo": "Cofnij",
+      "skip": "Pomiń",
+      "ask_first": "Najpierw mnie zapytaj"
+    },
+    "asksNext": "Zapytam Cię przed kolejnymi."
   },
   "callRecap": {
     "title": "Koniec: {{title}}",
