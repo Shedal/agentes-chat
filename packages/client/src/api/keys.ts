@@ -25,6 +25,8 @@ export const keys = {
   invitation: (token: string) => ["invitation", token] as const,
   invitationState: (token: string) => ["invitation", token, "state"] as const,
   org: (orgId: string) => ["org", orgId] as const,
+  conversationCoding: (orgId: string, channelId: string) => ["org", orgId, "conversation-coding", channelId] as const,
+  codingTask: (orgId: string, id: string) => ["org", orgId, "coding-task", id] as const,
   /** The workspace's first-screen read (`GET …/boot`, ADR 0268): when it last landed; it writes each list's own key. */
   boot: (orgId: string) => ["org", orgId, "boot"] as const,
   members: (orgId: string) => ["org", orgId, "members"] as const,
@@ -144,6 +146,7 @@ export const keys = {
   dms: (orgId: string) => ["org", orgId, "dms"] as const,
   dmReads: (orgId: string, channelId: string) => ["org", orgId, "dmReads", channelId] as const,
   storage: (orgId: string) => ["org", orgId, "storage"] as const,
+  captcha: (orgId: string) => ["org", orgId, "captcha"] as const,
   artifacts: (orgId: string) => ["org", orgId, "artifacts"] as const,
   sandbox: (orgId: string) => ["org", orgId, "sandbox"] as const,
   sandboxSettings: (orgId: string) => ["org", orgId, "sandbox", "settings"] as const,
@@ -228,6 +231,8 @@ export const keys = {
   routines: (orgId: string) => ["org", orgId, "routines"] as const,
   routineRuns: (orgId: string, id: string) => ["org", orgId, "routines", "runs", id] as const,
   routineHook: (orgId: string, id: string) => ["org", orgId, "routines", "hook", id] as const,
+  routineScript: (orgId: string, id: string) => ["org", orgId, "routines", "script", id] as const,
+  routineModel: (orgId: string, id: string) => ["org", orgId, "routines", "model", id] as const,
   routineRunCalls: (orgId: string, id: string, runId: string) =>
     ["org", orgId, "routines", "runs", id, "calls", runId] as const,
   webhookSetup: (orgId: string, provider: string) => ["org", orgId, "routines", "webhook", provider] as const,
@@ -259,6 +264,8 @@ export const keys = {
   sidebarToolOrder: (orgId: string) => ["org", orgId, "sidebar-tool-order"] as const,
   sidebarView: (orgId: string) => ["org", orgId, "sidebar-view"] as const,
   wiki: (orgId: string) => ["org", orgId, "wiki"] as const,
+  wikiGitSync: (orgId: string) => ["org", orgId, "wiki", "git-sync"] as const,
+  wikiGitConflict: (orgId: string, id: string) => ["org", orgId, "wiki-git-conflict", id] as const,
   wikiTree: (orgId: string) => ["org", orgId, "wiki", "tree"] as const,
   wikiPage: (orgId: string, slug: string) => ["org", orgId, "wiki", "page", slug] as const,
   wikiHistory: (orgId: string, slug: string) => ["org", orgId, "wiki", "history", slug] as const,
@@ -334,6 +341,16 @@ export const keys = {
   widgetSuggestions: (orgId: string, agentId: string) => ["org", orgId, "dashboards", "suggestions", agentId] as const,
   widgetPinnable: (orgId: string) => ["org", orgId, "dashboards", "pinnable"] as const,
 };
+
+/** The lists that say which AI each agent thinks with (`credentials` takes `aiStatus` along): read again once one changes. */
+export const aiLists = (orgId: string) => [
+  keys.agents(orgId),
+  keys.agentPages(orgId),
+  keys.credentials(orgId),
+  keys.aiAccounts(orgId),
+  keys.planUsage(orgId),
+  [...keys.missions(orgId), "eligible"],
+];
 
 /** `keys.me` as the query cache names it, for telling its events apart. */
 export const ME_HASH = hashKey(keys.me);

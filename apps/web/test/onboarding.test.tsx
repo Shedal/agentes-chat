@@ -330,7 +330,7 @@ describe("what the workspace is for, first (ADR 0159)", () => {
     await open(state, "/onboarding", 10);
     const note = () => document.querySelector(".onb-usage")?.textContent;
     expect(note()).toBe(
-      "Para melhorar o app, podemos registrar como você o usa, junto com o seu e-\u2060mail? Nunca o que você escreve. Política de privacidadePermitirNão permitir",
+      "Para melhorar o app, podemos registrar como você o usa, junto com o seu e-\u2060mail? Política de privacidadePermitirNão permitir",
     );
     await click(button("Não permitir"));
     expect(note()).toBe("Registro de uso desativado. · Ativar");
@@ -1257,6 +1257,10 @@ describe("the plan (agentes.chat Cloud, ADR 0079)", () => {
     expect(box().querySelector(".onb-offer__fine")?.textContent).toBe(
       "Agentes sem limite e até 10 pessoas. Cancele em um clique.",
     );
+    // The plan is not the AI: said under it, before the AI step.
+    expect([...box().querySelectorAll(".onb-offer__fine")].at(-1)?.textContent).toBe(
+      "O plano é o computador dos agentes. A IA é sua: Claude, ChatGPT ou uma chave de API, logo depois.",
+    );
     expect(button("Ver todos os planos")).toBeTruthy();
     expect(footNote()).toBe("Agora não");
     expect(footActs()).toEqual([expect.stringMatching(/^Assinar o plano Equipe/)]);
@@ -1619,13 +1623,13 @@ describe("the team's photo, the onboarding's end", () => {
     expect(landed.at(-1)?.arrival).toBe("beta");
   });
 
-  test("the AI left for later: Connect the AI to do, the first delivery waiting, muted, with no working sign", async () => {
+  test("the AI left for later: Connect an AI to do, the first delivery waiting, muted, with no working sign", async () => {
     plans(PLANS);
     await open(noAiYet(settingUp({ billing: true, step: "ai", area: "support" })), "/onboarding", 18);
     expect(heading()).toBe(TEAM_PHOTO);
     expect(photoRows()).toEqual([
       { text: "Plano Equipe ativo (concluído)", done: true, working: false },
-      { text: "2Conectar a IA", done: false, working: false },
+      { text: "2Conectar uma IA", done: false, working: false },
       { text: "3A primeira entrega da Iara", done: false, working: false },
     ]);
     expect(box().querySelector(".onb-next__delivery")?.hasAttribute("data-waiting")).toBe(true);

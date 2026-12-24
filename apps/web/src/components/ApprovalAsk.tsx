@@ -2,10 +2,13 @@ import {
   type Agent,
   type Approval,
   type Member,
+  sendHelpers,
   useAgents,
   useApprovals,
   useApprovalsDeciding,
   useApprovalTrigger,
+  useDecideApproval,
+  usePostMessage,
   useRoles,
   useRoutineZone,
 } from "@agenteschat/client";
@@ -18,7 +21,7 @@ import {
   decidedRuns,
   type LinePlace,
 } from "@agenteschat/client/lib/approval-card";
-import { aheadPhase, approvalEndedAt } from "@agenteschat/client/lib/approval-kind";
+import { aheadPhase, approvalEndedAt, type PlanAsk, planAskOf } from "@agenteschat/client/lib/approval-kind";
 import { approvalOriginShort, approvalWhy, approvalWords } from "@agenteschat/client/lib/approval-origin";
 import {
   type ApprovalWarning,
@@ -39,10 +42,12 @@ import {
   approvalOwnerOf,
   approvalTitle,
   approvalWaitsFor,
+  asksAnotherAsker,
   decisionOutcome,
   requesterDecidesLine,
 } from "@agenteschat/client/lib/approval-words";
-import { daysBetween, formatTime, nextLabel, whenAt } from "@agenteschat/client/lib/format";
+import { errorText } from "@agenteschat/client/lib/errors";
+import { daysBetween, firstName, formatTime, nextLabel, whenAt } from "@agenteschat/client/lib/format";
 import { messagePath } from "@agenteschat/client/lib/message-links";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { Button, cx, Icon, type IconName } from "@agenteschat/ui";
@@ -52,9 +57,11 @@ import { useTranslation } from "react-i18next";
 import { AppLink } from "@/chat/AppLink";
 import { AheadLine, ApprovalGroupMore, ApprovalMore, CancelAhead } from "@/components/ApprovalItem";
 import { hasOwnMark } from "@/components/ConnectorIcon";
+import { DetailsLink } from "@/components/details-link";
 import { useOrg } from "@/components/org-context";
 import { inlineWords, Markdown } from "@/lib/markdown";
 import { softBreaks } from "@/lib/soft-breaks";
+import { useToast } from "@/lib/toast";
 import {
   ApproveAll,
   ApproveButton,
@@ -63,6 +70,7 @@ import {
   ExactAction,
   HeldLine,
   RefuseBox,
+  RefuseButton,
   useApprovalVia,
 } from "@/pages/ApprovalsPage";
 import { type RequestAnswer, RequestCard, RequestMore, RequestResultLine, useExpired } from "./RequestCard";
@@ -87,7 +95,10 @@ export function useApprovalGlance(approval: Approval) {
   const { org } = useOrg();
   const via = useApprovalVia(approval);
   const title = approvalTitle(t, approval);
-  if (approval.tool === "request_public_link") {
+  if (
+    approval.tool === "request_public_link" ||
+    (approval.tool === "request_permission" && approval.status === "pending")
+  ) {
     const where = approvalDetail(approval, { t, title });
     return { title, where, card: { card: where, marked: false }, warning: undefined, risk: undefined, change: null };
   }
@@ -176,6 +187,8 @@ export function ApprovalAsk({
   members,
   who,
   tail,
+  neutral,
+  origin,
   summary = false,
 }: {
   approval: Approval;
@@ -185,11 +198,15 @@ export function ApprovalAsk({
   who?: ReactNode;
   /** After the fuse at the footer's end (the notifications' Remind me later and Done). */
   tail?: ReactNode;
+  /** A docked request from outside the loaded messages. Its link returns to the original card. */
+  origin?: ReactNode;
+  /** I may decide it, but the agent asked someone else. */
+  neutral?: boolean;
   /** One of a summary's cards: the line over them says what they are, so it has no header and no asking line. */
   summary?: boolean;
 }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const deciding = useApprovalsDeciding(org.id, [row.id]);
   // Past its deadline it has expired, even before the server's event says so.
   const expired = useExpired(row.status === "pending" ? row.expiresAt : null);
@@ -200,8 +217,16 @@ export function ApprovalAsk({
   const ownerName = useOwnerName(approval, agent, members);
   const waits = approvalWaitsFor(approval, ownerName);
   const glance = useApprovalGlance(approval);
+  const askForMe = asksAnotherAsker(approval, me.user.id);
+  if (!pending && origin) return null;
   if (!pending) return <ApprovalDecided approval={approval} agent={agent} members={members} summary={summary} />;
-  const details = <ApprovalDetails approval={approval} glance={glance} why={why} members={members} face={!summary} />;
+  const item = { kind: "approval" as const, id: approval.id };
+  // Why only its asker decides waits in the details and on "Pedir para mim"'s tip, never on the card's face.
+  const askerOnly = askForMe ? t("approval.askerOnly", { name: waits }) : null;
+  const details = (
+    <ApprovalDetails approval={approval} glance={glance} why={why} members={members} askerOnly={askerOnly} face />
+  );
+  const ask = planAskOf(approval);
   return (
     <RequestCard
       id={approval.id}
@@ -212,25 +237,47 @@ export function ApprovalAsk({
       label={t("approval.group")}
       mine={approval.canDecide}
       waitingFor={waits ? t("ask.waitingFor", { name: waits }) : t("approval.waitingAdmin")}
+      waitsAct={askForMe ? <AskForMe items={[approval]} agent={agent} waits={waits} /> : undefined}
       heading={{
-        title: glance.title,
+        title: origin ? (
+          <DetailsLink className="wait-review__open" item={item} aria-haspopup="dialog">
+            {glance.title}
+          </DetailsLink>
+        ) : (
+          glance.title
+        ),
         where: glance.card.card ?? undefined,
         mark: glance.card.marked ? <ConnectorMark approval={approval} /> : undefined,
       }}
-      // The reason expands in place; its one warning is in the details and on the approve button's tip.
-      lead={summary ? undefined : (why ?? undefined)}
+      // Keep the reason with the decision, including when the summary supplies the header.
+      lead={why ?? undefined}
       headless={summary}
-      details={details}
+      elsewhere={
+        origin
+          ? {
+              neutral,
+              links: (
+                <div className="wait-review__links">
+                  <DetailsLink className="rq__more" item={item} aria-haspopup="dialog">
+                    {t("approval.seeDetails")} <Icon name="chevronRight" size={14} />
+                  </DetailsLink>
+                  {origin}
+                </div>
+              ),
+            }
+          : undefined
+      }
+      details={origin ? undefined : details}
       body={<AheadLine approval={approval} className="ap-ask__ahead" />}
       actions={
-        !approval.canDecide ? undefined : refusing ? (
+        !approval.canDecide ? undefined : ask ? (
+          <PlanAskActions approval={approval} ask={ask} />
+        ) : refusing ? (
           <RefuseBox approval={approval} agent={agent} onCancel={() => setRefusing(false)} />
         ) : (
           <>
             <ApproveButton approval={approval} tip={glance.risk} />
-            <Button size="sm" onClick={() => setRefusing(true)}>
-              {t("approval.refuse")}
-            </Button>
+            <RefuseButton approval={approval} onRefusing={() => setRefusing(true)} />
             <ApprovalMore approval={approval} agent={agent} />
           </>
         )
@@ -244,6 +291,41 @@ export function ApprovalAsk({
 }
 
 /**
+ * A plan ask's answers (`planAskOf`), in the plan owner's words: answer this person once, always (where the plan's
+ * audience can take one more person: `approveAlways`), everyone, or no.
+ */
+function PlanAskActions({ approval, ask }: { approval: Approval; ask: PlanAsk }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const toast = useToast();
+  const decide = useDecideApproval(org.id);
+  const person = firstName(ask.personName);
+  const go = (decision: "approve" | "refuse", always?: true | "everyone") =>
+    decide.mutate(
+      { id: approval.id, decision, ...(always ? { always } : {}) },
+      { onError: (error) => toast.show(errorText(t, error), "error") },
+    );
+  return (
+    <>
+      <Button size="sm" variant="primary" disabled={decide.isPending} onClick={() => go("approve")}>
+        {t("approval.planAsk.once", { person })}
+      </Button>
+      {approval.approveAlways && (
+        <Button size="sm" disabled={decide.isPending} onClick={() => go("approve", true)}>
+          {t("approval.planAsk.always", { person })}
+        </Button>
+      )}
+      <Button size="sm" disabled={decide.isPending} onClick={() => go("approve", "everyone")}>
+        {t("approval.planAsk.everyone")}
+      </Button>
+      <Button size="sm" variant="ghost" disabled={decide.isPending} onClick={() => go("refuse")}>
+        {t("approval.planAsk.no")}
+      </Button>
+    </>
+  );
+}
+
+/**
  * What "Ver detalhes" opens on a request: the agent's whole why where the card's face doesn't already open it (`face`),
  * the one warning worth saying, the message its run answers, what it will write (an email as it goes out), the exact
  * action, where it came from and who else may decide.
@@ -253,12 +335,15 @@ function ApprovalDetails({
   glance,
   why,
   members,
+  askerOnly = null,
   face = false,
 }: {
   approval: Approval;
   glance: ReturnType<typeof useApprovalGlance>;
   why: string | null;
   members: Map<string, Member>;
+  /** Why someone else decides it: only its asker may, with their own access (`asksAnotherAsker`). */
+  askerOnly?: string | null;
   face?: boolean;
 }) {
   const { t } = useTranslation();
@@ -280,6 +365,7 @@ function ApprovalDetails({
       />
       {origin && <p className="rq__origin">{tt(origin.key, origin.values)}</p>}
       {requester && <p className="rq__origin">{requester}</p>}
+      {askerOnly && <p className="rq__origin">{askerOnly}</p>}
     </>
   );
 }
@@ -546,7 +632,7 @@ export function ApprovalGroupAsk({
   tail?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const { org } = useOrg();
+  const { org, me } = useOrg();
   const deciding = useApprovalsDeciding(
     org.id,
     items.map((a) => a.id),
@@ -578,6 +664,8 @@ export function ApprovalGroupAsk({
   }
   const mine = waiting.some((a) => a.canDecide);
   const waits = approvalGroupWaitsFor(items, ownerName);
+  // Every request still waiting uses the asker's own access and isn't mine: why, and a way to have them asked of me.
+  const askForMe = waiting.every((a) => asksAnotherAsker(a, me.user.id));
   const always = approveAlwaysOn(items);
   const partial = approveAllPartial(t, items, waits);
   const line = approvalLine(items, known);
@@ -594,6 +682,7 @@ export function ApprovalGroupAsk({
       label={t("approval.group")}
       mine={mine}
       waitingFor={waits ? t("ask.waitingFor", { name: waits }) : t("approval.waitingAdmin")}
+      waitsAct={askForMe ? <AskForMe items={waiting} agent={agent} waits={waits} /> : undefined}
       heading={{
         title: t("approval.groupHead", { count: waiting.length, name: agent?.name ?? t("channel.unknownAgent") }),
       }}
@@ -626,9 +715,7 @@ export function ApprovalGroupAsk({
         ) : solo ? (
           <>
             <SoloApprove approval={solo} />
-            <Button size="sm" onClick={() => setRefusing(true)}>
-              {t("approval.refuse")}
-            </Button>
+            <RefuseButton approval={solo} onRefusing={() => setRefusing(true)} />
             <ApprovalMore approval={solo} agent={agent} />
           </>
         ) : undefined
@@ -638,6 +725,73 @@ export function ApprovalGroupAsk({
       what={approvalAskLine(t, mine, waiting.length)}
       locked={deciding}
     />
+  );
+}
+
+/**
+ * Asks the agent in the request's conversation, mentioning it (`body`): "Pedir de novo" on an expired request, "Pedir
+ * para mim" on one only its asker decides.
+ */
+export function AskAgentButton({
+  approval,
+  body,
+  icon,
+  link = false,
+  title,
+  children,
+}: {
+  approval: Approval;
+  body: string;
+  icon?: IconName;
+  /** The card's quiet action: its words alone, at the line's size. */
+  link?: boolean;
+  title?: string;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const { org, me } = useOrg();
+  const toast = useToast();
+  const post = usePostMessage(org.id, approval.channelId, {
+    me: { id: me.user.id },
+    mentioned: () => [approval.agentId],
+    onSent: () => toast.show(t("approvals.againSent"), "info"),
+  });
+  return (
+    <Button
+      size="sm"
+      variant={link ? "link" : undefined}
+      icon={icon}
+      title={title}
+      loading={post.isPending}
+      disabled={post.isPending || post.isSuccess}
+      onClick={(e) => {
+        e.stopPropagation();
+        sendHelpers(post).send(body, approval.threadId);
+      }}
+    >
+      {children}
+    </Button>
+  );
+}
+
+/**
+ * "Pedir para mim", quiet at the end of the waiting line: the agent asks again in the viewer's turn, so the new request
+ * is theirs to decide. Its tip says why only the asker decides this one.
+ */
+function AskForMe({ items, agent, waits }: { items: Approval[]; agent: Agent | undefined; waits: string | undefined }) {
+  const { t } = useTranslation();
+  const [first] = items;
+  if (!agent || !first) return null;
+  const title = items.map((a) => approvalTitle(t, a)).join(", ");
+  return (
+    <AskAgentButton
+      approval={first}
+      link
+      title={t("approval.askerOnly", { name: waits })}
+      body={t("approval.askForMeBody", { handle: agent.handle, title })}
+    >
+      {t("approval.askForMe")}
+    </AskAgentButton>
   );
 }
 
@@ -673,6 +827,11 @@ function GroupItem({
   const glance = useApprovalGlance(approval);
   const [refusing, setRefusing] = useState(false);
   const [open, setOpen] = useState(false);
+  const ownerName = useOwnerName(approval, agent, members);
+  // On a shared card too, why only its asker decides is in its details: a link's tip never shows on a touch screen.
+  const askerOnly = asksAnotherAsker(approval, me.user.id)
+    ? t("approval.askerOnly", { name: approvalWaitsFor(approval, ownerName) })
+    : null;
   const title = glance.title;
   const detail = approvalDetail(approval, { t, title, service: via.name }) || undefined;
   // A connector's mark at the text's size before where it acts, when it has one of its own (else its name says it).
@@ -735,6 +894,7 @@ function GroupItem({
               <span>{inlineWords(detail, "it-d")}</span>
             </small>
           )}
+          {why && <span className="rq__why rq__why--whole">{inlineWords(why, "it-w")}</span>}
         </span>
       </div>
       <RequestMore open={open} onClick={() => setOpen(!open)}>
@@ -742,7 +902,7 @@ function GroupItem({
       </RequestMore>
       {open && (
         <div className="rq__details">
-          <ApprovalDetails approval={approval} glance={glance} why={why} members={members} />
+          <ApprovalDetails approval={approval} glance={glance} why={why} members={members} askerOnly={askerOnly} face />
           <AheadLine approval={approval} className="ap-ask__ahead" />
           {approval.canDecide &&
             (refusing ? (
@@ -750,9 +910,7 @@ function GroupItem({
             ) : (
               <div className="rq__item-acts ac-acts">
                 <ApproveButton approval={approval} tip={glance.risk} />
-                <Button size="sm" onClick={() => setRefusing(true)}>
-                  {t("approval.refuse")}
-                </Button>
+                <RefuseButton approval={approval} onRefusing={() => setRefusing(true)} />
                 <ApprovalMore approval={approval} agent={agent} also={also} always={always} />
               </div>
             ))}

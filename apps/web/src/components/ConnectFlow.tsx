@@ -1,5 +1,6 @@
 import type {
   Agent,
+  CodingProvider,
   ConnectOutcome,
   ConnectorDef,
   CustomConnectStart,
@@ -7,6 +8,7 @@ import type {
   RequestHeader,
 } from "@agenteschat/client";
 import {
+  codingApps,
   useAgents,
   useCatalog,
   useConnections,
@@ -20,6 +22,7 @@ import {
   useStartOAuth,
 } from "@agenteschat/client";
 import { brandLook } from "@agenteschat/client/lib/brand-look";
+import { codingStoreBrand } from "@agenteschat/client/lib/coding-store";
 import { composioConnectText } from "@agenteschat/client/lib/composio";
 import {
   accountUnchecked,
@@ -81,8 +84,9 @@ import {
   Skeleton,
 } from "@agenteschat/ui";
 import { useRouterState } from "@tanstack/react-router";
+import type { TFunction } from "i18next";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { brandCover } from "@/components/BrandArt";
 import { asksWho, ConnectedWho, ConnectorDialog, connectionLook, HeaderNames } from "@/components/ConnectorDialog";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
@@ -95,6 +99,7 @@ import { useOrg } from "@/components/org-context";
 import { KindTag } from "@/components/plugins/plugin-store";
 import { ViaComputer } from "@/components/ViaComputer";
 import { useDirectory } from "@/hooks/useDirectory";
+import { Trans } from "@/i18n/Trans";
 import { inDesktopApp, oauthReturnPath } from "@/lib/desktop";
 import { forgetGithubOrgs, keepGithubOrgs, readGithubOrgs } from "@/lib/github-orgs";
 import { inlineWords } from "@/lib/markdown";
@@ -102,6 +107,24 @@ import { navigateAway } from "@/lib/navigate";
 import { rememberSignIn, takeUnfinishedSignIn } from "@/lib/relay-retry";
 import { useToast } from "@/lib/toast";
 import "./connectors.css";
+
+/** A workspace-only MCP integration can supply its name and directions for finding the server URL. */
+type TeamServer = { name: string; help: string; mark: CodingProvider };
+
+/** A coding connection is shared with the team whether opened from the store or an agent. */
+export function codingConnectFlow(t: TFunction, provider: CodingProvider): FlowState {
+  const app = codingApps[provider];
+  if (app.target !== "mcp") throw new Error("This coding app uses a paired computer");
+  return {
+    step: 0,
+    def: null,
+    teamServer: {
+      mark: provider,
+      name: app.label,
+      help: [t(app.setup), t(app.access)].join(" "),
+    },
+  };
+}
 
 /**
  * Connecting a service asks nothing (ADR 0016 addendum of 2026-12-10): the app takes the common case and goes straight
@@ -128,6 +151,7 @@ export type FlowState =
       url?: string;
       account?: boolean;
       personal?: boolean;
+      teamServer?: TeamServer;
       /** A package requires a separate personal sign-in for the agents named on its card. */
       initialAgentIds?: string[];
       dialog?: boolean;
@@ -186,6 +210,7 @@ export function ConnectFlow({
       mode={flow.mode}
       item={flow.item}
       initialUrl={flow.url}
+      teamServer={flow.teamServer}
       initialAgentIds={flow.initialAgentIds}
       accountOnly={flow.account === true}
       startPersonal={flow.personal}
@@ -333,6 +358,7 @@ function ConnectStep({
   mode,
   item,
   initialUrl,
+  teamServer,
   initialAgentIds,
   accountOnly,
   startPersonal,
@@ -346,6 +372,7 @@ function ConnectStep({
   mode?: "add" | "reconnect";
   item?: ConnectedItem;
   initialUrl?: string;
+  teamServer?: TeamServer;
   initialAgentIds?: string[];
   accountOnly?: boolean;
   startPersonal?: boolean;
@@ -372,7 +399,7 @@ function ConnectStep({
   const installApp = useInstallGitHubApp(org.id);
   const [how, setHow] = useState<"app" | "account">("app");
   const [url, setUrl] = useState(initialUrl ?? "");
-  const [label, setLabel] = useState("");
+  const [label, setLabel] = useState(teamServer?.name ?? "");
   const [apiKey, setApiKey] = useState("");
   /** A git host at an address of one's own (a company's GitLab, a git server): asked for with the key. */
   const [address, setAddress] = useState("");
@@ -425,7 +452,7 @@ function ConnectStep({
   // with the headers (the key's would only ask for one).
   const keyed = keyWay && !(canHeaders && connectsWithoutKey(headers, savedHeaders) && apiKey.trim() === "");
   const serverUrl = fixed ?? (def?.kind === "remote_mcp" ? def.serverUrl : url.trim());
-  const teamOnly = !personalAllowed(def?.id ?? item?.def?.id);
+  const teamOnly = !!teamServer || !personalAllowed(def?.id ?? item?.def?.id);
   const personal =
     !!initialAgentIds || (mode ? Boolean(item?.ownerUserId) : !teamOnly && (scope === "personal" || !admin));
   // Only who may add the team's has a choice: anyone else's is their own.
@@ -635,12 +662,14 @@ function ConnectStep({
     }
   };
 
+  const service = teamServer ? codingStoreBrand(teamServer.mark) : def;
+  const look = item ? connectionLook(item) : brandLook(service?.iconUrl ?? MCP_MARK, service?.brandColor ?? null);
   if (relay) {
     return (
       <ViaComputer
         key={relay.pendingId}
         name={brand || host}
-        look={item ? connectionLook(item) : brandLook(def?.iconUrl ?? MCP_MARK, def?.brandColor ?? null)}
+        look={look}
         start={relay}
         onRestart={throughComputer}
         onNeither={() => {
@@ -788,7 +817,8 @@ function ConnectStep({
   const brandName = def ? connectorName(t, def) : item ? itemName(t, item) : null;
   const tile = (
     <ConnectorIcon
-      def={def ?? item?.def ?? (initialAgentIds ? MCP_ICON : null)}
+      def={service ?? item?.def ?? (initialAgentIds ? MCP_ICON : null)}
+      server={item?.server}
       image={item?.image ?? null}
       label={brandName ?? host}
       size="lg"
@@ -799,13 +829,19 @@ function ConnectStep({
   ) : askUrl ? (
     <FlowTitle
       tile={
-        <span className="connector-icon connector-icon--lg connector-icon--mono" aria-hidden="true">
-          <Icon name="plug" />
-        </span>
+        teamServer ? (
+          tile
+        ) : (
+          <span className="connector-icon connector-icon--lg connector-icon--mono" aria-hidden="true">
+            <Icon name="plug" />
+          </span>
+        )
       }
     >
       <span className="store-namerow">
-        <span>{t("connectorUse.byAddress.title")}</span>
+        <span>
+          {teamServer ? t("connectFlow.connectTitle", { name: teamServer.name }) : t("connectorUse.byAddress.title")}
+        </span>
         <KindTag kind="mcp" />
       </span>
     </FlowTitle>
@@ -819,13 +855,12 @@ function ConnectStep({
   const description = asked
     ? t("connectorUse.asksKey", { host })
     : askUrl
-      ? undefined
+      ? teamServer?.help
       : def && viaComposio
         ? `${connectorDescription(t, def)} ${composioConnectText(t, def)}`
         : def
           ? `${connectorDescription(t, def)}${canOAuth && !appOffered ? ` ${t("connectFlow.oauthHelp", { name: connectorBrand(def) })}` : ""}`
           : fixed;
-  const look = item ? connectionLook(item) : brandLook(def?.iconUrl ?? MCP_MARK, def?.brandColor ?? null);
   const replaceNote = replacing
     ? t(unchecked ? "connectFlow.replaceUnchecked" : "connectFlow.replace")
     : again && unchecked

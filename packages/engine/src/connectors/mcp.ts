@@ -14,7 +14,15 @@ import {
   hearForModel,
 } from "../artifacts";
 import { recordAudit } from "../audit";
-import { appConversationOfRun, fedByInbound, fedByWebhook, fromApp, runAuthorityById, UUID } from "../authority";
+import {
+  appConversationOfRun,
+  fedByInbound,
+  fedByWebhook,
+  fromApp,
+  mailFed,
+  runAuthorityById,
+  UUID,
+} from "../authority";
 import { MODEL_IMAGE_BYTES, sniffModelImage } from "../avatars";
 import { CONFIDENTIAL_META_KEY } from "../confidential";
 import { connectorKeyOf } from "../connector-usage";
@@ -23,13 +31,14 @@ import { openForModel } from "../file-reader";
 import { cutText, formatBytes } from "../format";
 import { type GitHubAppAccess, githubCallAuth, githubListingHeaders } from "../git/github-call";
 import { githubItemOfCall, recordGitHubItem } from "../git/github-events";
+import { enqueueMerge, needsMergeQueue } from "../git/merge-queue";
 import { creditedMessage, runCoAuthors, signatureLine, signedBody } from "../git/signature";
 import type { Judge } from "../judge";
 import { assertPublicHttpsUrl, outboundFetch, type ResolveHost } from "../net-guard";
 import { replyThreadOf } from "../runs";
 import { maskValues } from "../tool-detail";
 import { MAX_RESULT_CHARS } from "../tools/gateway";
-import type { ToolContext, ToolDefinition, ToolSource } from "../tools/types";
+import type { ToolContext, ToolDefinition, ToolSource, UnlistedWhy } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
 import { CONNECTOR_CATALOG, type ConnectorTool, connectorScope, fillTitle } from "./catalog";
 import { sqlArgOf } from "./classify";
@@ -73,6 +82,8 @@ export interface McpTool {
 }
 
 export interface McpCallResult {
+  /** Typed output for adapters that read a server's wire protocol. */
+  structuredContent?: unknown;
   content: string;
   isError: boolean;
   /** The result's `image` blocks the model is shown (`mcpPictures`). */
@@ -283,6 +294,7 @@ export async function mcpSessionOver(transport: Transport): Promise<McpSession> 
       return {
         content: parts.join("\n"),
         isError: res.isError === true,
+        ...(res.structuredContent !== undefined ? { structuredContent: res.structuredContent } : {}),
         ...(pictures.images.length > 0 ? { images: pictures.images } : {}),
         ...(files.files.length > 0 ? { files: files.files } : {}),
         ...(res._meta ? { meta: res._meta } : {}),
@@ -444,6 +456,9 @@ export function tolerantMcpFetch(base: FetchLike = fetch): FetchLike {
   };
 }
 
+/** A GitHub App connection with no installation that gives a token (none bound, all suspended, or no App here). */
+class NoGitHubAppToken extends Error {}
+
 /** Name the model sees for a connector tool: `github_merge_pull_request`. */
 export const exposedToolName = (connector: string, tool: string) =>
   `${connector}_${tool}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
@@ -476,6 +491,10 @@ const LIST_TTL_MS = 60_000;
  * the pinned tools: a server's change still reaches agents with the listing that found it, a slow server holds nobody.
  */
 const COLD_LIST_WAIT_MS = 500;
+/** The longest a claim waits for a listing with nothing to start from: a server that hangs would hold it for its call's whole timeout. */
+const LIST_WAIT_MS = 10_000;
+/** How long a claim waits for a server whose last listing failed: a healthy one needs a few round trips to list. */
+const DOWN_LIST_WAIT_MS = 3_000;
 /** A server whose refresh failed this long after its last listing that worked is taken as down: its tools are hidden. */
 const STALE_MAX_MS = 10 * LIST_TTL_MS;
 
@@ -512,8 +531,8 @@ export function createConnectorToolSource(
   /** `at` is the last try, `listed` the last listing that worked. */
   const cache = new Map<string, ({ at: number; listed: number } & ServerListing) | { at: number; failed: unknown }>();
   const listing = new Map<string, Promise<ServerListing>>();
-  /** Connections this process listed, whatever their key: a changed one lists again instead of reading its pins. */
-  const listedHere = new Set<string>();
+  /** Connections this process listed, by the key last used: a changed one lists again instead of reading its pins. */
+  const listedHere = new Map<string, string>();
   /** How many times a listing found changed tools and worked out a custom server's levels again. */
   let reclassified = 0;
   const github = { fetch: deps.http ?? fetch, apiUrl: "https://api.github.com", ...deps.githubApp?.http };
@@ -545,8 +564,10 @@ export function createConnectorToolSource(
    * refresh failed more than `STALE_MAX_MS` after the last listing that worked, the server is down and its tools are
    * hidden. A connection this process never listed (it restarted) gets its listing when the server answers within
    * `COLD_LIST_WAIT_MS`, else its pinned tools, the version agents last read (`connector_tool_pins`), and its kept
-   * instructions while the listing goes on; only one with no pin (its first listing ever) waits on the network. A failed refresh keeps the last list; a failure with no
-   * usable list is kept for the TTL, so a server that is down isn't asked again on every claim.
+   * instructions while the listing goes on; only one with no pin (its first listing ever) or that changed waits on the
+   * network, for `LIST_WAIT_MS` at most. A failed refresh keeps the last list; a failure with no usable list is kept
+   * for the TTL, so a server that is down isn't asked again on every claim, and past it holds one claim for
+   * `DOWN_LIST_WAIT_MS` at most. A listing that outlasts its wait goes on behind: once it answers, claims have its tools.
    */
   async function serverTools(connection: ConnectorConnection): Promise<ServerListing> {
     // A change to the connection lists again at once; a token refresh isn't one (it leaves `updatedAt` as it was).
@@ -560,13 +581,24 @@ export function createConnectorToolSource(
     }
     if (hit && "failed" in hit && fresh) throw hit.failed;
     // A connection that changed in this process is listed again before it is used: only a restart starts from pins.
-    if (hit || listedHere.has(connection.id)) return refreshTools(connection, key);
-    const pinned = pinnedListing(connection).catch(() => null);
+    const pinned = hit || listedHere.has(connection.id) ? undefined : pinnedListing(connection).catch(() => null);
     const listed = refreshTools(connection, key);
-    const quick = await Promise.race([listed.catch(() => null), Bun.sleep(COLD_LIST_WAIT_MS).then(() => undefined)]);
-    if (quick) return quick;
-    // Slow: the pinned version now, the listing for the next claim. A server that refused has no tools this turn.
-    return (quick === undefined && (await pinned)) || listed;
+    const within = (ms: number) => Promise.race([listed.catch(() => null), Bun.sleep(ms).then(() => undefined)]);
+    if (pinned) {
+      const quick = await within(COLD_LIST_WAIT_MS);
+      if (quick) return quick;
+      // Slow: the pinned version now, the listing for the next claim. A server that refused has no tools this turn.
+      const kept = quick === undefined ? await pinned : null;
+      if (kept) return kept;
+    }
+    // Any `hit` here is a server whose last listing failed (`failed`, or a list kept past `STALE_MAX_MS`).
+    if ((await within(hit ? DOWN_LIST_WAIT_MS : LIST_WAIT_MS)) === undefined) {
+      const failed = hit && "failed" in hit ? hit.failed : new Error("the server took too long to list its tools");
+      // Kept for the TTL: the claims after this one don't wait. The listing goes on, and its result replaces this.
+      if (cache.get(key) === hit) cache.set(key, { at: Date.now(), failed });
+      throw failed;
+    }
+    return listed;
   }
 
   /** The tools agents last read from this connection (its pins) and its kept instructions; null with no pin. */
@@ -592,7 +624,10 @@ export function createConnectorToolSource(
 
   function refreshTools(connection: ConnectorConnection, key: string): Promise<ServerListing> {
     let pending = listing.get(key);
-    listedHere.add(connection.id);
+    const before = listedHere.get(connection.id);
+    // One listing kept per connection: a change's takes the place of the one before it.
+    if (before !== undefined && before !== key) cache.delete(before);
+    listedHere.set(connection.id, key);
     if (!pending) {
       pending = listNow(connection)
         .then(
@@ -623,7 +658,7 @@ export function createConnectorToolSource(
       connection.authType === GITHUB_APP_AUTH
         ? await githubListingHeaders(deps, deps.githubApp, { db: deps.db, orgId: connection.orgId }, connection)
         : undefined;
-    if (auth === null) throw new Error("no installation of the GitHub App to list GitHub's tools with");
+    if (auth === null) throw new NoGitHubAppToken("no installation of the GitHub App to list GitHub's tools with");
     const listed = await withSession(
       connection,
       async (s) => ({ tools: await s.listTools(), instructions: instructionsOf(s) }),
@@ -688,7 +723,7 @@ export function createConnectorToolSource(
       ? "app"
       : fedByWebhook(authority)
         ? "webhook"
-        : fedByInbound(authority)
+        : fedByInbound(authority) || mailFed(authority)
           ? "event"
           : null;
     // The routine every routine-rooted run comes from, fed or not (a hook marked as the team's own drops `fed`, and a
@@ -749,9 +784,13 @@ export function createConnectorToolSource(
   async function customToolsOf(
     connection: ConnectorConnection,
     run: Awaited<ReturnType<typeof usableConnections>>,
+    unlisted: (why: UnlistedWhy) => void,
   ): Promise<ToolDefinition[]> {
     // A sign-in that stopped working (a Composio account too) has no tools until it is reconnected.
-    if (connection.status === "needs_reconnect") return [];
+    if (connection.status === "needs_reconnect") {
+      unlisted("sign_in");
+      return [];
+    }
     let classified = await classifiedTools(deps.db, connection);
     if (classified.length === 0) return [];
     const before = reclassified;
@@ -759,6 +798,7 @@ export function createConnectorToolSource(
     try {
       listed = await serverTools(connection);
     } catch {
+      unlisted("unreachable");
       return [];
     }
     // The listing found changed tools: their levels are the ones worked out from the new version.
@@ -897,10 +937,14 @@ export function createConnectorToolSource(
 
   return {
     name: "connectors",
-    async tools(ctx) {
-      const run = await usableConnections(ctx, await activeConnections(ctx.db, ctx.orgId));
+    async tools(ctx, listed) {
+      const run = await usableConnections(ctx, await activeConnections(ctx.db, ctx.orgId), listed);
       // Every connection lists at once; the result keeps the connections' order.
-      const lists = await Promise.all(run.connections.map((connection) => toolsOf(connection, run)));
+      const lists = await Promise.all(
+        run.connections.map((connection) =>
+          toolsOf(connection, run, (why) => ctx.unlistedConnection?.(connection.id, why)),
+        ),
+      );
       return lists.flat();
     },
   };
@@ -908,12 +952,18 @@ export function createConnectorToolSource(
   async function toolsOf(
     connection: ConnectorConnection,
     run: Awaited<ReturnType<typeof usableConnections>>,
+    unlisted: (why: UnlistedWhy) => void,
   ): Promise<ToolDefinition[]> {
-    if (isCustom(connection)) return customToolsOf(connection, run);
+    if (isCustom(connection)) return customToolsOf(connection, run, unlisted);
     const out: ToolDefinition[] = [];
     const def = CONNECTOR_CATALOG[connection.connector];
-    // A sign-in that stopped working has no tools until Reconectar. A connector of our own has no MCP server.
-    if (!def || def.native || connection.status === "needs_reconnect") return out;
+    // A connector of our own has no MCP server.
+    if (!def || def.native) return out;
+    // A sign-in that stopped working has no tools until Reconectar.
+    if (connection.status === "needs_reconnect") {
+      unlisted("sign_in");
+      return out;
+    }
     const prefix = toolPrefixOfConnection(connection);
     const named = auditLabel(connection);
     let listed: McpTool[];
@@ -921,7 +971,8 @@ export function createConnectorToolSource(
       // Its server's own instructions stay out: our catalog picks its tools and their scopes, and the vendor's notes
       // may speak of tools it leaves out.
       listed = (await serverTools(connection)).tools;
-    } catch {
+    } catch (error) {
+      unlisted(error instanceof NoGitHubAppToken ? "github_app" : "unreachable");
       return out; // an unreachable server hides its tools for this turn
     }
     for (const tool of listed) {
@@ -949,6 +1000,7 @@ export function createConnectorToolSource(
         }),
         execute: async (input, ctx) => {
           let auth: Record<string, string> | undefined;
+          let token: string | null = null;
           let args = input;
           if (def.id === "github") {
             const call = { tool: tool.name, scope: mapped.scope, input };
@@ -961,13 +1013,31 @@ export function createConnectorToolSource(
               };
             }
             auth = how.headers;
-            args = await signed(input, mapped.sign, { ...ctx, token: how.token });
+            token = how.token;
+            args = await signed(input, mapped.sign, { ...ctx, token });
           }
-          const result = await openMcpFiles(
+          let result = await openMcpFiles(
             await withSession(connection, (s) => s.callTool(tool.name, args), auth),
             deps.artifacts?.speech,
             ctx.orgId,
           );
+          // Same approval and scope as the merge it stands for: GitHub refused a direct merge on a branch that
+          // requires a merge queue, so the pull request goes in the queue instead. Not merged yet: no outcome.
+          let queued = false;
+          if (
+            tool.name === "merge_pull_request" &&
+            result.isError &&
+            token &&
+            needsMergeQueue(result.content) &&
+            typeof input.owner === "string" &&
+            typeof input.repo === "string" &&
+            Number.isInteger(Number(input.pullNumber))
+          ) {
+            const pr = { owner: input.owner, repo: input.repo, pullNumber: Number(input.pullNumber) };
+            const got = await enqueueMerge(github, token, pr);
+            result = { content: got.text, isError: got.isError };
+            queued = true;
+          }
           // Where the agent's words went on GitHub: what people answer there comes back to it here.
           const item =
             def.id === "github" && mapped.sign?.field === "body" && !result.isError
@@ -979,7 +1049,7 @@ export function createConnectorToolSource(
             isError: result.isError,
             ...(result.images ? { images: result.images } : {}),
             data: { connector: def.id, tool: tool.name, isError: result.isError },
-            ...(mapped.onSuccess && !result.isError
+            ...(mapped.onSuccess && !result.isError && !queued
               ? {
                   outcome: {
                     kind: mapped.onSuccess.kind,

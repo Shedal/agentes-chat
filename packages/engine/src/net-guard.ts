@@ -25,10 +25,9 @@ export function isBlockedAddress(address: string): boolean {
     const v4 = embeddedIpv4(g);
     if (v4) return isBlockedAddress(v4);
     if (opaqueTranslation(g)) return true;
-    if ((g[0] & 0xfe00) === 0xfc00) return true; // unique local fc00::/7 (incl. fd00:ec2::254)
-    if ((g[0] & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
-    if ((g[0] & 0xff00) === 0xff00) return true; // multicast ff00::/8
-    return false;
+    // Only global unicast 2000::/3 is public; the rest (unique local fc00::/7 with fd00:ec2::254, link-local,
+    // multicast, site-local, discard, the reserved ::/8) is not.
+    return (g[0] & 0xe000) !== 0x2000;
   }
   if (isIP(ip) === 4) {
     const [a = 0, b = 0, c = 0] = ipv4Parts(ip);
@@ -478,6 +477,13 @@ export function publicHttpsFetch(
             res.resume();
             req.destroy();
             reject(new TypeError("A redirect isn't followed for this address"));
+            return;
+          }
+          // Some sites refuse robots with a status of their own (999), which `Response` throws on: thrown in here, it
+          // would reach nobody and the caller would wait forever.
+          if (status < 200 || status > 599) {
+            res.destroy();
+            reject(new TypeError(`${host} answered with status ${status}`));
             return;
           }
           const out = new Headers();

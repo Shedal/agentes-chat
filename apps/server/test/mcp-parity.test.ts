@@ -313,6 +313,12 @@ const COVERED: Record<string, string> = {
   "PUT /issues/:issueId/audience": "work.audience",
   "DELETE /reminders/:reminderId": "work.cancel_reminder",
   "PUT /issues/:issueId/criteria/:criterionId": "work.check_criterion",
+  "POST /calendar/events": "work.event_create",
+  "DELETE /calendar/events/:eventId": "work.event_delete",
+  "PATCH /calendar/events/:eventId": "work.event_update",
+  "POST /calendar/events/:eventId/rsvp": "work.event_respond",
+  "POST /calendar/proposals/:proposalId/confirm": "work.event_confirm",
+  "POST /calendar/proposals/:proposalId/dismiss": "work.event_dismiss",
   "POST /issue-columns": "work.column_create",
   "DELETE /issue-columns/:columnId": "work.column_delete",
   "PATCH /issue-columns/:columnId": "work.column_update",
@@ -389,7 +395,11 @@ const AGENT_PACKAGES = "only the sender can decide on the package in Lodi's prev
 const ANALYTICS = "the person's consent to the app's own analytics, given in the app";
 const APPS_AND_TOKENS = "an app could mint itself more access or outlive its revocation";
 const AT_THE_DEVICE = "needs the person at the screen or the device";
+const WORK_DESTINATION = "the requester chooses where work continues on the progress card in chat (ADR 0121)";
+const WORKSPACE_SWITCH = "the workspace's own CAPTCHA switch and cancellation controls, not a general agent action";
 const BILLING = "payment and plan changes stay on the billing pages; workspace_admin billing_link opens them";
+const CODING =
+  "a connected coding app can read a task, but choosing a destination and directly steering its sessions stay in chat (ADR 0320)";
 const EDITOR_HELP =
   "the editor's own help while typing: agentes.chat's model drafts, or links are checked as they are typed; an app writes the text itself and saves it with the same tools";
 const EMAIL_CODE = "needs a code sent by email to the person";
@@ -407,9 +417,10 @@ const PROVIDER_CONSENT = "the provider's own consent page; the MCP returns the s
 const PUBLIC_LINK = "a person must confirm and manage public Drive access in the app (ADR 0300)";
 const SCREENS = "state of the app's own screens";
 const SEALED = "the secret is sealed in the person's browser";
+const WIKI_GIT_SYNC =
+  "a manager controls publication to the repository and reviews competing versions in the app (ADR 0319)";
 const GAP_AGENT_STEPS = "not in the MCP yet: these agent proposal, memory and run steps";
 const GAP_BROWSER = "not in the MCP yet: starting, restarting or stopping an agent's browser";
-const GAP_CALENDAR = "not in the MCP yet: calendar events";
 const GAP_CODE_SESSIONS = "not in the MCP yet: code sessions";
 const GAP_DASHBOARDS = "not in the MCP yet: dashboards and their widgets";
 const GAP_ENDPOINTS = "not in the MCP yet: a custom endpoint's model list and its copies";
@@ -424,6 +435,15 @@ const GAP_WEBHOOKS = "not in the MCP yet: incoming webhooks (GitHub, Sentry)";
 
 /** Write routes that stay in the app, with why. The `GAP_` ones are owed: the next tool actions to add. */
 const APP_ONLY: Record<string, string> = {
+  // A large file in parts (ADR 0328): bytes on their way from a device. An AI app sends its files with file_upload.
+  "POST /uploads": "bytes from a device, in parts",
+  "POST /uploads/:uploadId/links": "bytes from a device, in parts",
+  "PUT /uploads/:uploadId/parts/:number": "bytes from a device, in parts",
+  "POST /uploads/:uploadId/finish": "bytes from a device, in parts",
+  "DELETE /uploads/:uploadId": "bytes from a device, in parts",
+  "POST /runs/:runId/work-thread": WORK_DESTINATION,
+  "PUT /captcha": WORKSPACE_SWITCH,
+  "POST /captcha/:attemptId/cancel": WORKSPACE_SWITCH,
   // AGENT_PACKAGES
   "POST /agent-packages/:messageId": AGENT_PACKAGES,
   // ANALYTICS
@@ -439,7 +459,14 @@ const APP_ONLY: Record<string, string> = {
   "DELETE /apps/:grantId": APPS_AND_TOKENS,
   "POST /tokens": APPS_AND_TOKENS,
   "DELETE /tokens/:grantId": APPS_AND_TOKENS,
+  // CODING
+  "PUT /agents/:agentId/coding": CODING,
+  "POST /agents/:agentId/coding/projects": CODING,
+  "POST /coding-tasks/:id": CODING,
   // AT_THE_DEVICE
+  // The computer's owner enters the Wire code and controls disconnection in the app (ADR 0323).
+  "POST /maestri": AT_THE_DEVICE,
+  "DELETE /maestri/:id": AT_THE_DEVICE,
   "POST /agents/:agentId/browser/takeover": AT_THE_DEVICE,
   "POST /agents/:agentId/desktop/takeover": AT_THE_DEVICE,
   "POST /api/app/view/approval/decide": AT_THE_DEVICE,
@@ -591,6 +618,12 @@ const APP_ONLY: Record<string, string> = {
   "POST /api/app/view/secret/answer": SEALED,
   "POST /machines/:machineId/account-logins/:loginId/code": SEALED,
   "POST /secret-requests/:requestId/deliver": SEALED,
+  // WIKI_GIT_SYNC
+  "PUT /wiki/git-sync": WIKI_GIT_SYNC,
+  "PATCH /wiki/git-sync": WIKI_GIT_SYNC,
+  "DELETE /wiki/git-sync": WIKI_GIT_SYNC,
+  "POST /wiki/git-sync/run": WIKI_GIT_SYNC,
+  "POST /wiki/git-sync/conflicts/:conflictId": WIKI_GIT_SYNC,
   // GAP_AGENT_STEPS
   "POST /agent-proposals/:messageId/ask": GAP_AGENT_STEPS,
   "POST /agent-proposals/:messageId/routine": GAP_AGENT_STEPS,
@@ -602,13 +635,6 @@ const APP_ONLY: Record<string, string> = {
   "POST /agents/:agentId/browser/open": GAP_BROWSER,
   "POST /agents/:agentId/browser/restart": GAP_BROWSER,
   "POST /agents/:agentId/browser/stop": GAP_BROWSER,
-  // GAP_CALENDAR
-  "POST /calendar/events": GAP_CALENDAR,
-  "DELETE /calendar/events/:eventId": GAP_CALENDAR,
-  "PATCH /calendar/events/:eventId": GAP_CALENDAR,
-  "POST /calendar/events/:eventId/rsvp": GAP_CALENDAR,
-  "POST /calendar/proposals/:proposalId/confirm": GAP_CALENDAR,
-  "POST /calendar/proposals/:proposalId/dismiss": GAP_CALENDAR,
   // GAP_CODE_SESSIONS
   "POST /code-sessions": GAP_CODE_SESSIONS,
   "DELETE /code-sessions/:sessionId": GAP_CODE_SESSIONS,
@@ -640,7 +666,9 @@ const APP_ONLY: Record<string, string> = {
   "PATCH /widgets/:widgetId": GAP_DASHBOARDS,
   "POST /widgets/:widgetId/change": GAP_DASHBOARDS,
   "POST /widgets/:widgetId/confirm": GAP_DASHBOARDS,
+  "POST /widgets/:widgetId/press": GAP_DASHBOARDS,
   "POST /widgets/:widgetId/refresh": GAP_DASHBOARDS,
+  "POST /widgets/:widgetId/allow": GAP_DASHBOARDS,
   // GAP_ENDPOINTS
   "PUT /credentials/:credentialId/models": GAP_ENDPOINTS,
   "POST /credentials/:credentialId/remove-copies": GAP_ENDPOINTS,
@@ -715,14 +743,22 @@ const APP_ONLY: Record<string, string> = {
   "POST /calls/:callId/people": AT_THE_DEVICE,
   "DELETE /calls/:callId/agents/:agentId": AT_THE_DEVICE,
   "POST /calls/:callId/agents/:agentId/quiet": AT_THE_DEVICE,
+  "DELETE /calls/:callId/agents/:agentId/screen": AT_THE_DEVICE,
   "DELETE /calls/:callId/people/:userId": AT_THE_DEVICE,
   "POST /calls/:callId/people/:userId/mute": AT_THE_DEVICE,
   "POST /calls/:callId/recordings": AT_THE_DEVICE,
   "DELETE /calls/:callId/recordings/:recordingId": AT_THE_DEVICE,
+  "POST /channels/:channelId/meetings": AT_THE_DEVICE,
+  "POST /meetings/:meetingId/leave": AT_THE_DEVICE,
+  "POST /meetings/:meetingId/again": AT_THE_DEVICE,
+  "POST /meetings/:meetingId/asks/:askId": AT_THE_DEVICE,
+  "PUT /meetings/:meetingId/file": AT_THE_DEVICE,
+  "POST /meeting-invites/:inviteId": AT_THE_DEVICE,
   "POST /calls/:callId/recap/tasks": GAP_STEP,
   "PUT /first-delivery": GAP_STEP,
   "POST /plugins/:pluginId/restart": GAP_STEP,
   "POST /right-hand/forget-learned": GAP_STEP,
+  "DELETE /routines/:routineId/script": GAP_STEP,
   "POST /secret-requests/:requestId/decline": GAP_STEP,
   "POST /secret-requests/:requestId/share": GAP_STEP,
   "POST /secret-requests/:requestId/vault": GAP_STEP,

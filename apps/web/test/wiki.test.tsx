@@ -342,7 +342,11 @@ describe("the wiki", () => {
 
   test("the page's folder while editing: the folders with a search, a name not there made a folder, saved with the page", async () => {
     const { state } = await go("wiki/deploy");
+    const path = () => document.querySelector(".wiki-top .wiki-crumbs")?.textContent;
+    expect(path()).toBe("Wiki/ Processos");
     await click(screen().getByRole("button", { name: /^Editar/ }));
+    // The folder is under the title now: the bar, which the editor's toolbar sticks to, stays one line.
+    expect(path()).toBe("Wiki");
     const props = document.querySelector(".wiki-props") as HTMLElement;
     const options = () =>
       within(screen().getByRole("listbox", { name: "Pasta (opcional)" }))
@@ -1047,7 +1051,7 @@ describe("Obsidian vaults", () => {
 });
 
 describe("the wiki's header", () => {
-  test("one subtitle line; importing and how the wiki works in its more menu", async () => {
+  test("one subtitle line and the wiki menu keeps import, Git sync and help together", async () => {
     await go("wiki");
     const head = document.querySelector(".ac-pagehead") as HTMLElement;
     expect(head.querySelector(".ac-pagehead__meta")?.textContent).toBe("O que a empresa sabe, em páginas ligadas.");
@@ -1062,6 +1066,6 @@ describe("the wiki's header", () => {
     const items = within(screen().getByRole("menu"))
       .getAllByRole("menuitem")
       .map((i) => i.textContent);
-    expect(items).toEqual(["Importar", "Como a wiki funciona"]);
+    expect(items).toEqual(["Importar", "Sincronização com Git", "Como a wiki funciona"]);
   });
 });

@@ -8,12 +8,12 @@ import { COMPACT_QUERY } from "@/components/NavDrawer";
 import { ADA_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
-/** A phone: match the navigation and calendar panel queries. */
+/** A phone: only the compact query matches (the rest goes to the real `matchMedia`). */
 let restore: (() => void) | null = null;
 function onPhone() {
   const real = window.matchMedia.bind(window);
   window.matchMedia = ((query: string) =>
-    query === COMPACT_QUERY || query === "(max-width: 1099px)"
+    query === COMPACT_QUERY
       ? ({
           matches: true,
           media: query,
@@ -72,7 +72,7 @@ describe("the sidebar on a phone (drawer)", () => {
     await settle(3);
   };
 
-  test("one left swipe on the scrim only closes navigation, the next opens channel details", async () => {
+  test("left swipes close navigation first, then open channel details and keep them open", async () => {
     onPhone();
     await go(`c/${GENERAL_ID}`);
     const details = document.querySelector(".channel__side-toggle") as HTMLElement;
@@ -80,7 +80,10 @@ describe("the sidebar on a phone (drawer)", () => {
     await left(document.querySelector(".shell__scrim") as HTMLElement);
     expect(nav().getAttribute("data-open")).toBe("false");
     expect(details.getAttribute("aria-pressed")).toBe("false");
-    await left(document.querySelector(".shell__work") as HTMLElement);
+    const main = document.querySelector(".shell__work") as HTMLElement;
+    await left(main);
+    expect(details.getAttribute("aria-pressed")).toBe("true");
+    await left(main);
     expect(details.getAttribute("aria-pressed")).toBe("true");
   });
 
@@ -91,26 +94,15 @@ describe("the sidebar on a phone (drawer)", () => {
     expect(document.querySelector(".dm-side-toggle")?.getAttribute("aria-pressed")).toBe("true");
   });
 
-  test("a left swipe opens Calendar details only when closed", async () => {
-    onPhone();
-    await go("calendar?view=day");
-    const toggle = document.querySelector(".cal-page button[data-open-right-swipe]") as HTMLElement;
-    if (toggle.getAttribute("aria-expanded") === "true") await click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    const main = document.querySelector(".shell__work") as HTMLElement;
-    await left(main);
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    await left(main);
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-  });
-
-  test("left swipes leave views without a right sidebar alone", async () => {
-    onPhone();
-    await go("drive");
-    await left(document.querySelector(".shell__work") as HTMLElement);
-    expect(nav().getAttribute("data-open")).toBe("false");
-    expect(document.querySelector(".shell__work [data-open-right-swipe]")).toBeNull();
-  });
+  for (const path of ["calendar?view=week", "drive"]) {
+    test(`left swipes leave ${path} alone without a right sidebar`, async () => {
+      onPhone();
+      await go(path);
+      await left(document.querySelector(".shell__work") as HTMLElement);
+      expect(nav().getAttribute("data-open")).toBe("false");
+      expect(document.querySelector(".shell__work [data-open-right-swipe]")).toBeNull();
+    });
+  }
 
   test("scrolling, short drags, editing, overlays and interrupted gestures keep the drawer closed", async () => {
     onPhone();

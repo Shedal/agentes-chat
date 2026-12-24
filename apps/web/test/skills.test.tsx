@@ -145,7 +145,7 @@ describe("Skills, a page of its own", () => {
     await type(search, "triage");
     expect(shown()).toEqual(["triage"]);
     await type(search, "nada assim");
-    expect(skillsPage().textContent).toContain("Nenhuma skill com “nada assim”.");
+    expect(skillsPage().textContent).toContain("Nada encontrado com “nada assim”.");
   });
 
   test("who manages agents sees others' personal skills by name and person, with Remover only, gone with no toast", async () => {
@@ -249,7 +249,7 @@ describe("Skills, a page of its own", () => {
     expect(strip().textContent).toContain("Ada");
   });
 
-  test("Ensinar algo novo with no AI in the workspace: says so, and Conectar uma IA opens Connect for who will know it", async () => {
+  test("Ensinar algo novo with no AI in the workspace: says so, and Conectar uma IA opens Adicionar IA", async () => {
     const state = seedState();
     const api = createFakeApi(state);
     api.skills.draft = async () => {
@@ -273,7 +273,7 @@ describe("Skills, a page of its own", () => {
     );
     await click(within(dialog()).getByRole("button", { name: "Conectar uma IA" }));
     await settle(8);
-    expect(screen().getByRole("dialog", { name: /Conectar uma IA/ })).toBeTruthy();
+    expect(screen().getByRole("dialog", { name: "Adicionar IA" })).toBeTruthy();
   });
 
   test("a member: their own skills only, written for them; the team's read only", async () => {

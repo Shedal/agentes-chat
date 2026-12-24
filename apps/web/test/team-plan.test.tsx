@@ -79,6 +79,7 @@ const CARD: TeamProposalCard = {
     weekly: routine("A semana do time"),
     approvals: "As respostas da Iara esperam a sua aprovação.",
     invite: ["Bruno"],
+    apps: ["GitHub", "Linear"],
   },
   state: "pending",
   decidedByUserId: null,
@@ -161,6 +162,8 @@ describe("the team card", () => {
     await click(within(card).getByRole("button", { name: "Ver detalhes" }), 2);
     expect(card.textContent).toContain("Tom de voz · como a Acme fala");
     expect(card.textContent).toContain("As respostas da Iara esperam a sua aprovação.");
+    // The connected apps each agent gets as it is made.
+    expect(card.textContent).toContain("GitHub, Linear · consulta e muda");
     expect(card.textContent).toContain("eu conto aqui como foi a semana do time");
     for (const name of ["Criar o time", "Ver como mapa", "Descartar", "Ajustar Iara", "Ajustar Ada"])
       expect(within(card).getByRole("button", { name })).toBeTruthy();
@@ -343,7 +346,15 @@ describe("team templates", () => {
     // The other ways in, under the list.
     for (const name of ["Trazer agentes de outro app", "Criar um agente do zero"])
       expect(within(dialog).getByRole("button", { name }).className).toBe("ac-link");
-    await click(within(dialog).getByRole("button", { name: "Criar o time" }), 12);
+    // Importing opens over the conversation, which stays.
+    await click(within(dialog).getByRole("button", { name: "Trazer agentes de outro app" }), 10);
+    const importing = screen().getByRole("dialog", { name: "Trazer agentes de outro app" });
+    expect(screen().queryByRole("dialog", { name: "Modelos de time" })).toBeNull();
+    await click(within(importing).getAllByRole("button", { name: "Fechar" })[0] as HTMLElement, 6);
+    await click(button("Ver modelos de time"), 10);
+    const again = screen().getByRole("dialog", { name: "Modelos de time" });
+    await click(within(again).getByRole("button", { name: /Clínica ou consultório/ }), 4);
+    await click(within(again).getByRole("button", { name: "Criar o time" }), 12);
     expect(calls(state, "agents.applyTeamTemplate").map((c) => c.args[1])).toEqual(["clinic"]);
     expect(screen().queryByRole("dialog", { name: "Modelos de time" })).toBeNull();
   });

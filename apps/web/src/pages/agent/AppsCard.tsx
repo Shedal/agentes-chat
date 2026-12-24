@@ -10,7 +10,6 @@ import {
   DialogBody,
   DialogFooter,
   EmptyState,
-  Icon,
   Locked,
   LogoMark,
   Menu,
@@ -24,6 +23,7 @@ import {
   LevelRow,
   levelText,
   NoConnectors,
+  PersonalTag,
   ResourceIcon,
   resourceName,
   toolLabel,
@@ -173,17 +173,6 @@ export function AppsCard() {
   );
 }
 
-/** "Pessoal" under a personal app's name: it works only when its person asks. */
-function PersonalTag() {
-  const { t } = useTranslation();
-  return (
-    <span className="level-row__owner ac-iconline">
-      <Icon name="lock" size={14} />
-      <span>{t("vault.tab.personal")}</span>
-    </span>
-  );
-}
-
 /**
  * "Adicionar app": the workspace's apps the agent doesn't use yet, each given at once at its first level, then the store
  * for one the workspace hasn't connected, for who may connect apps.
@@ -232,7 +221,7 @@ function AddApp({
       {free.length > 0 && store && <MenuSeparator />}
       {store && (
         <MenuItem icon="apps" description={t("agentPage.overview.opensStore")} onSelect={() => openStore()}>
-          {t("newAgent.connectOther")}
+          {t("connectors.add")}
         </MenuItem>
       )}
     </Menu>

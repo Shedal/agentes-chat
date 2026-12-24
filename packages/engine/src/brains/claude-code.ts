@@ -125,7 +125,7 @@ export interface ClaudeCodeBrainDeps {
    * system text ("# Your code"). Null or a failure: the turn runs as before.
    */
   prepare?: (turn: BrainTurn, signal: AbortSignal) => Promise<CodeSetup | null>;
-  /** How long a turn may take (default: the hub's, 3 h). */
+  /** How long a turn may take (default: the hub's, `requestTimeoutMs`). */
   timeoutMs?: number;
   /** After the request's result, how long to wait for the stream's last events (default 1.5 s). */
   finalGraceMs?: number;
@@ -573,17 +573,18 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
   return {
     kind: "claude_code",
     // The launch the turn below sends (its folder before `prepare` moves it to a checkout), without its words.
-    async warm(turn: BrainTurn) {
+    async warm(asked: BrainTurn) {
+      const turn = skipRefusedModel("claude_code", asked);
       const session = turn.session;
       if (!session || deps.keepAlive === false) return false;
       const status = await deps.hub.status(session.machineId).catch(() => null);
       if (!status || status.protocol < BRAIN_WARM_PROTOCOL || claudeCodeAvailability(status, turn.account))
         return false;
       try {
-        const [agent, asked] = await Promise.all([deps.agentScope(turn), deps.permissions?.(turn)]);
+        const [agent, allowed] = await Promise.all([deps.agentScope(turn), deps.permissions?.(turn)]);
         // Locked down as its turn is (ADR 0137 §4), the same launch, so the turn takes this process. Every runner that
         // warms (`BRAIN_WARM_PROTOCOL`) locks the CLI down.
-        const held = heldPermissions(askingPermissions(asked, true), status.protocol);
+        const held = heldPermissions(askingPermissions(allowed, true), status.protocol);
         const { permissions } = held;
         const own: Pick<BrainTurnRequest, "personalMcp" | "localMcp"> | null = !held.ownMcp
           ? {}
@@ -699,6 +700,7 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
           ...accountFields(status?.protocol, turn),
           ...contextFields(status?.protocol, turn, "claude_code"),
           ...(turn.personWaiting ? { personWaiting: true } : {}),
+          ...(turn.inCall ? { inCall: true } : {}),
           ...(turn.timeZone ? { timeZone: turn.timeZone } : {}),
           // Each answer the turn finishes before it goes on is its own message (ADR 0112).
           answers: "each",
@@ -770,8 +772,8 @@ export function createClaudeCodeBrain(deps: ClaudeCodeBrainDeps): Brain {
  * Records a computer brain's plan usage (source "plan"): tokens with the
  * run, agent and org, cost zero, billed to the owner's plan. The engine calls
  * it for each `usage` event with `source: "plan"` (the Model Gateway records
- * API usage itself), and the router for a plan that picked who answers
- * (kind `router`, no run).
+ * API usage itself), the router for a plan that picked who answers
+ * (kind `router`, no run), and a call for a spoken answer (kind `voice`, no run).
  */
 export async function recordPlanUsage(
   db: Database,
@@ -779,7 +781,7 @@ export async function recordPlanUsage(
     orgId: string;
     agentId: string;
     runId?: string;
-    kind?: "agent" | "router" | "summary";
+    kind?: "agent" | "router" | "summary" | "voice";
     /** The person behind the run (ADR 0141): the row names them and their month counts the API-equivalent. */
     personId?: string | null;
     /** `claude_code` or `codex`. */

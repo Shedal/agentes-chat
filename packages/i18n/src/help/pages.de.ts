@@ -911,7 +911,7 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
           {
             code: "docker compose stop agentes\ndocker compose exec -T postgres dropdb -U agentes --force agentes\ndocker compose exec -T postgres createdb -U agentes agentes\ndocker compose exec -T postgres pg_restore -U agentes -d agentes --exit-on-error < agentes.dump\ndocker compose start agentes",
           },
-          "Stelle in der Version wieder her, die das Backup gemacht hat, oder in einer neueren.",
+          "Stelle in der Version wieder her, die das Backup gemacht hat, oder in einer neueren. Für fortlaufende Backups, die sich auf jeden beliebigen Zeitpunkt wiederherstellen lassen (`BACKUP_MODE=pitr`, mit WAL-G), siehe die vollständige Anleitung unten.",
         ],
       },
       {
@@ -1085,6 +1085,15 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "skills",
+        heading: "Persönliche Skills und Team-Skills",
+        blocks: [
+          "Jeder kann einen Agenten bitten „Mach daraus einen Skill für das Team“ oder „Speichere diesen Skill nur für mich“. Wenn ihr mehrere Personen seid und du nichts angibst, fragt der Agent vor dem Speichern nach. Wähle **Nur ich** oder **Das ganze Team**.",
+          "Schreib zum Beispiel „Teile meinen Skill wochenbericht mit dem Team“. Einen selbst erstellten Team-Skill kannst du auch wieder persönlich machen. Der Link und die aktuellen Dateien bleiben erhalten. Frühere Versionen und der Nutzungsverlauf werden nicht übernommen.",
+          "Team-Skills sind unter **Skills** für alle sichtbar. Nur wer einen Agenten bearbeiten darf, kann sie für ihn aktivieren. Persönliche Skills nutzt der Agent nur für die Person, der sie gehören.",
+        ],
+      },
+      {
         id: "sectors",
         heading: "Abteilungen",
         blocks: [
@@ -1141,6 +1150,53 @@ export const helpDe: Partial<Record<HelpSlug, HelpDocument>> = {
               "Agenten aus einer anderen App holen oder diesen Workspace mitnehmen: **Einstellungen\u00a0›\u00a0Import und Export**.",
             ],
           },
+        ],
+      },
+    ],
+  },
+  "right-hand": {
+    title: "Lodi, deine rechte Hand",
+    summary:
+      "Ein Assistent für den ganzen Workspace. Er arbeitet für die Person, die mit ihm spricht, mit deren Zugriffen.",
+    sections: [
+      {
+        id: "what",
+        heading: "Was Lodi ist",
+        blocks: [
+          "Jeder Workspace hat Lodi, seine rechte Hand. Lodi richtet mit dir Agenten ein, beantwortet Fragen zum Workspace und erledigt Aufgaben für dich.",
+          "Alle haben ihren eigenen privaten Chat mit Lodi.",
+        ],
+      },
+      {
+        id: "access",
+        heading: "Wessen Zugriffe er nutzt",
+        blocks: [
+          "Lodi handelt mit den Zugriffen der Person, die mit ihm spricht, nie mit mehr. Wenn du einen Kanal, eine App oder eine Datei nicht öffnen kannst, kann Lodi sie auch nicht für dich öffnen.",
+          "Lodi erinnert sich nur an deinen eigenen Chat mit ihm. Was jemand anderes Lodi erzählt, bleibt bei dieser Person.",
+          "Apps und Datenbanken, die ein Admin Lodi gegeben hat, funktionieren für alle, die mit ihm sprechen.",
+        ],
+      },
+      {
+        id: "channels",
+        heading: "In Kanälen und Anrufen",
+        blocks: [
+          "Lodi ist nie Mitglied eines Kanals, und du musst ihn nicht hinzufügen. Erwähne ihn mit seinem @ in einem beliebigen Kanal, und er antwortet dort für die Person, die gefragt hat.",
+          "Du kannst Lodi wie jeden Agenten zu einem Anruf einladen.",
+        ],
+      },
+      {
+        id: "ai",
+        heading: "Die KI, mit der er denkt",
+        blocks: [
+          "In deinem Chat denkt Lodi mit deinem eigenen KI-Abo, wenn du eines verbunden hast. Sonst nutzt er die KI des Workspace.",
+        ],
+      },
+      {
+        id: "name",
+        heading: "Sein Name",
+        blocks: [
+          "Lodi behält seinen Namen und sein @, damit alle ihn in der App und in verknüpften Chats wie WhatsApp auf dieselbe Weise erreichen. Ein Workspace, der ihn schon umbenannt hatte, behält diesen Namen.",
+          "Admins legen auf seiner Seite fest, wer Lodi nutzen darf.",
         ],
       },
     ],

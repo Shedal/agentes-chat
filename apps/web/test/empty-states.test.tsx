@@ -71,7 +71,7 @@ describe("who can't act gets an honest line and no button that fails", () => {
     for (const a of other.agents) a.ownerUserId = "u-joao";
     await go(other, "routines");
     expect(title()).toBe("Veja o que roda sozinho");
-    expect(screen().queryByRole("button", { name: "Nova rotina" })).toBeNull();
+    expect(screen().queryByRole("button", { name: /^(Criar|Nova rotina)$/ })).toBeNull();
   });
 
   test("Drive without upload_files", async () => {
@@ -158,8 +158,7 @@ describe("never empty before the answer, and never on an error", () => {
     api.calendar.range = never;
     await renderApp(`/org/${ORG_ID}/calendar`, { api });
     await settle(6);
-    await click(screen().getByRole("radio", { name: "Agenda" }));
-    expect(empty()).toBeNull();
+    expect(document.querySelector(".cal-none")).toBeNull();
     cleanup();
     const failing = createFakeApi(fresh(), { seed: false });
     failing.calendar.range = async () => {
@@ -167,8 +166,8 @@ describe("never empty before the answer, and never on an error", () => {
     };
     await renderApp(`/org/${ORG_ID}/calendar`, { api: failing });
     await settle(6);
-    await click(screen().getByRole("radio", { name: "Agenda" }));
-    expect(document.body.textContent).not.toContain("Agenda livre");
+    expect(document.querySelector(".cal-none")).toBeNull();
+    expect(document.querySelector(".error-state")).toBeTruthy();
   });
 
   test("an agent's files that didn't load are not an agent with no files", async () => {
@@ -249,25 +248,11 @@ describe("a head button and a shortcut follow the empty state's gate", () => {
     await renderApp(`/org/${ORG_ID}/routines`, { api });
     await settle(8);
     expect(document.body.textContent).toContain("Resumo");
-    expect(screen().queryByRole("button", { name: "Nova rotina" })).toBeNull();
+    expect(screen().queryByRole("button", { name: /^(Criar|Nova rotina)$/ })).toBeNull();
   });
 });
 
 describe("the right words for the right empty", () => {
-  test("a filter that hides the next 30 days says so and clears", async () => {
-    await go(fresh(), "calendar?view=agenda");
-    expect(title()).toBe("Agenda livre nos próximos 30 dias");
-    expect(screen().getAllByRole("button", { name: /Novo evento/ })).toHaveLength(1);
-    await click(screen().getByRole("button", { name: "Filtros" }));
-    await click(screen().getByRole("button", { name: /^Pessoas/ }));
-    await act(async () => fireEvent.keyDown(document.activeElement ?? window, { key: "Escape" }));
-    await settle(2);
-    expect(empty().querySelector(".ac-empty__agent")).toBeNull();
-    expect(empty().textContent).toContain("Nada com esse filtro.");
-    await click(within(empty()).getByRole("button", { name: "Limpar filtros" }));
-    expect(title()).toBe("Agenda livre nos próximos 30 dias");
-  });
-
   test("Arquivadas empty beside a memory that exists: a line, not a first use", async () => {
     const state = fresh();
     state.memories = state.memories.filter((m) => !m.archived);
@@ -286,12 +271,20 @@ describe("the right words for the right empty", () => {
     expect(ptBR.issues.askFirst).toBe("Me ajuda a criar as primeiras tarefas do time.");
   });
 
-  test("a plain member connects a plan for their right hand", async () => {
-    const api = createFakeApi(fresh(["read", "talk_to_agents"]), { seed: false });
-    api.orgs.planUsage = async () => ({ month: "2026-10", money: false, accounts: [], api: [] });
-    await renderApp(`/org/${ORG_ID}/settings/usage?tab=accounts`, { api });
-    await settle(8);
-    expect(within(empty()).getByRole("button", { name: "Adicionar conta" })).toBeDefined();
+  test("a plain member connects a plan for their right hand, with the workspace's key on the page or nothing", async () => {
+    for (const key of [true, false]) {
+      const state = fresh(["read", "talk_to_agents"]);
+      if (!key) state.credentials = [];
+      const api = createFakeApi(state, { seed: false });
+      api.orgs.planUsage = async () => ({ month: "2026-10", money: false, accounts: [], api: [] });
+      await renderApp(`/org/${ORG_ID}/settings/usage?tab=accounts`, { api });
+      await settle(8);
+      // One way in: the page's own button while something is listed, the empty place's while nothing is.
+      expect(screen().getAllByRole("button", { name: "Adicionar IA" })).toHaveLength(1);
+      if (key) expect(document.querySelector(".ac-empty")).toBeNull();
+      else expect(within(empty()).getByRole("button", { name: "Adicionar IA" })).toBeDefined();
+      cleanup();
+    }
   });
 
   test("a channel I only read: no greeting, no chips for a composer that isn't there", async () => {
