@@ -10,6 +10,7 @@ import {
   createComposioClient,
   createComposioMailConnector,
   createDiskBlobStore,
+  createDomainDns,
   createErrorReporter,
   createGiphyGifs,
   createImapConnectionTester,
@@ -510,7 +511,11 @@ async function boot(
   // Each workspace key's own model list (openai, anthropic, gemini, deepseek, moonshot), read at most hourly per key.
   enableModelListing({ keyWrappers: () => [adapters.keyWrapper], fetch, endpointFetch });
   applyBootSwitches(config);
-  setAgentMailServer(adapters.agentMail ?? null, agentMail?.onlyOrgs);
+  setAgentMailServer(adapters.agentMail ?? null, agentMail?.onlyOrgs, {
+    orgs: agentMail?.ownDomainOrgs ?? [],
+    appHost: new URL(config.PUBLIC_URL).hostname,
+    dns: createDomainDns(),
+  });
   enableAccountContacts(config.PUBLIC_URL, adapters.email);
   // Product analytics: queued only with a collector to send it to.
   enableProductEvents(Boolean(adapters.productAnalytics));
@@ -733,7 +738,9 @@ async function boot(
     siteIcons,
     approvalDigest: { publicUrl: config.PUBLIC_URL, afterHours: config.APPROVAL_REMINDER_HOURS },
     mail: { deps: engine.mail, pollSeconds: config.MAIL_POLL_SECONDS },
-    agentMail: Boolean(adapters.agentMail),
+    ...(adapters.agentMail && {
+      agentMail: { webhookUrl: `${config.PUBLIC_URL.replace(/\/$/, "")}/api/webhooks/agent-mail` },
+    }),
     connectors: engine.connectorDeps,
     wikiGitSync: {
       db: database.db,

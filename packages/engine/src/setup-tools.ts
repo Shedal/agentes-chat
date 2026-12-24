@@ -3,6 +3,7 @@ import { and, count, eq, inArray, isNull, or, schema, sql } from "@agenteschat/d
 import { isKnownProvider, PROVIDERS } from "@agenteschat/providers";
 import { ROUTINE_PROMPT_MAX } from "@agenteschat/tokens/routines";
 import { actWithUndo, recordAgentActions, WORKSPACE_ACTION_KIND } from "./agent-actions";
+import { agentMailFor } from "./agent-mail/addresses";
 import {
   AGENT_PROPOSAL_CARD,
   type AgentProposalCard,
@@ -36,7 +37,7 @@ import { askedWords, proposeSettings } from "./context/proposals";
 import type { ContextDeps } from "./context/summaries";
 import { showRows } from "./context/tools";
 import { publishMessageCreated } from "./events";
-import { explainTools } from "./explain-tools";
+import { EXPLAIN_AGENT_TOOL, explainsEmail, explainTools } from "./explain-tools";
 import { agentNamed, editDistance, firstOf } from "./format";
 import { updateChannel } from "./management";
 import { insertMessage, messageView, parseMentionHandles } from "./messages";
@@ -143,7 +144,7 @@ export const APP_PAGES = {
   storage: "File storage",
   notifications: "Their notifications",
   linked_accounts:
-    "Their accounts on outside apps linked to agentes.chat (a chat app, a social network): link, unlink, the workspace that answers there, the unread reminder",
+    "Their accounts on outside apps linked to agentes.chat (a chat app, a social network) and the Google account you know them by in Google Meet: link, unlink, the workspace that answers there, the unread reminder",
   right_hand: "Your own settings (name, AI, budget, who may use you)",
   import: "Importing agents",
   approvals: "Approvals, waiting and decided",
@@ -1294,7 +1295,10 @@ export function createSetupToolSource(deps: {
     // out (it lives in its DM with the person). Only words and that one field: a read that fails keeps the team's.
     tools: async (ctx) => {
       const lodi = isRightHand(await getAgentCached(ctx.db, ctx.orgId, ctx.agentId));
-      const listed = lodi ? rightHand : others;
+      const email = lodi && agentMailFor(ctx.orgId) !== null;
+      const listed = lodi
+        ? rightHand.map((t) => (email && t.name === EXPLAIN_AGENT_TOOL ? explainsEmail(t) : t))
+        : others;
       if (!(await isPersonalWorkspace(ctx.db, ctx.orgId).catch(() => false))) return listed;
       return listed.map((t) => {
         const description =

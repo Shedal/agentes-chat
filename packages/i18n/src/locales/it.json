@@ -3760,6 +3760,22 @@
       "workspace_accent_default": "Riporta il colore di accento dello spazio di lavoro a quello predefinito",
       "usage_limits": "Cambia i limiti mensili di spesa IA delle persone",
       "sandbox_settings": "Modifica la sandbox di codice dello spazio di lavoro",
+      "set_email_domain_add": "Richiedi il dominio <b>{{name}}</b> per le email degli agenti",
+      "set_email_domain_use": "Metti gli indirizzi email degli agenti su <b>{{name}}</b>",
+      "set_email_domain_stop": "Togli gli indirizzi email degli agenti da <b>{{name}}</b>",
+      "set_email_domain_remove": "Rimuovi il dominio <b>{{name}}</b> ed elimina per sempre le sue caselle",
+      "set_agent_email_on": "Attiva l'email di <b>{{agent}}</b>",
+      "set_agent_email_off": "Disattiva l'email di <b>{{agent}}</b>",
+      "set_agent_email_anyone": "Lascia che chiunque scriva a <b>{{agent}}</b> per email",
+      "set_agent_email_team": "Lascia che solo il team scriva a <b>{{agent}}</b> per email",
+      "set_agent_email_list": "Lascia che solo <b>{{list}}</b> scriva a <b>{{agent}}</b> per email",
+      "set_agent_email_listed": "Lascia che solo chi è nella sua lista scriva a <b>{{agent}}</b> per email",
+      "set_workspace_email_all_on": "Attiva l'email di tutti gli agenti",
+      "set_workspace_email_all_off": "Disattiva l'email di tutti gli agenti",
+      "set_workspace_email_some_on": "Attiva l'email di <b>{{agents}}</b>",
+      "set_workspace_email_some_off": "Disattiva l'email di <b>{{agents}}</b>",
+      "set_workspace_email_new_on": "Dai ai nuovi agenti un indirizzo email attivo",
+      "set_workspace_email_new_off": "Lascia disattivata l'email dei nuovi agenti",
       "computer_rename": "Rinomina il computer <b>{{name}}</b>",
       "computer_pause": "Metti in pausa il computer <b>{{name}}</b>",
       "computer_resume": "Riprendi il computer <b>{{name}}</b>",
@@ -4402,7 +4418,251 @@
     "workspaceHelp": "Ogni agente segue questa scelta finché qualcuno non cambia la sua nella pagina dell’agente.",
     "ownAgents_one": "{{count}} agente ha una scelta propria e non cambia.",
     "ownAgents_many": "{{count}} agenti hanno una scelta propria e non cambiano.",
-    "ownAgents_other": "{{count}} agenti hanno una scelta propria e non cambiano."
+    "ownAgents_other": "{{count}} agenti hanno una scelta propria e non cambiano.",
+    "actsAlone": "Gli agenti agiscono senza chiederti l'approvazione. Cambialo in Impostazioni › Generali.",
+    "actsAloneAgent": "{{name}} agisce senza chiederti l'approvazione. Cambialo in Impostazioni › Generali.",
+    "actsAloneOwn": "{{name}} agisce senza chiederti l'approvazione. Cambialo nella pagina dell'agente."
+  },
+  "agentEmail": {
+    "copy": "Copia indirizzo",
+    "copied": "Indirizzo copiato",
+    "settings": "Impostazioni email",
+    "search": "Cerca nelle email",
+    "show": "Mostra",
+    "filter": {
+      "all": "Tutte",
+      "waiting": "In attesa",
+      "held": "Trattenute"
+    },
+    "empty": {
+      "title": "Ancora nessuna email",
+      "text": "Chiunque può scrivere a {{name}} all'indirizzo {{address}}.",
+      "textTeam": "Le persone di {{org}} possono scrivere a {{name}} all'indirizzo {{address}}.",
+      "textList": "Chi hai messo nella lista può scrivere a {{name}} all'indirizzo {{address}}.",
+      "waiting": "Niente aspetta un'approvazione",
+      "held": "Niente è trattenuto",
+      "heldText": "Le email sospette restano qui, e {{name}} non le legge mai."
+    },
+    "nobody": "Nessuno può scrivere a {{name}} finché non metti qualcuno nella lista.",
+    "off": {
+      "title": "L'email di {{name}} è disattivata",
+      "text": "Attivala perché persone e servizi possano scrivere a {{address}}.",
+      "textNew": "Attivala perché persone e servizi possano scrivere a {{name}}.",
+      "turnOn": "Attiva l'email"
+    },
+    "creating": {
+      "title": "Preparazione dell'indirizzo di {{name}}",
+      "text": "Può volerci un po' quando molti agenti ne ricevono uno insieme."
+    },
+    "failed": {
+      "title": "L'indirizzo di {{name}} non è ancora pronto",
+      "text": "Continuiamo a provare. Puoi anche provare ora."
+    },
+    "waitingYou": "Ti aspetta",
+    "notAnswered": "Senza risposta",
+    "notDelivered": "Non consegnata",
+    "runFailed": "Qualcosa è andato storto mentre {{name}} rispondeva.",
+    "ask": "Chiedi a {{name}} di questa email",
+    "askDraft": "Sulle email con {{address}} ({{date}}): ",
+    "waits": "{{name}} ha bisogno della tua risposta per continuare.",
+    "waitsOther": "{{name}} aspetta un'approvazione per continuare.",
+    "seeRequest": "Vedi la richiesta",
+    "pausedNotice": {
+      "bounce": "Per ora gli agenti non possono inviare email: troppe delle loro email sono tornate indietro",
+      "complaint": "Per ora gli agenti non possono inviare email: qualcuno le ha segnate come spam"
+    },
+    "domainNotice": {
+      "broken": "{{name}} non funziona più, quindi le email dei tuoi agenti aspettano",
+      "givenUp": "I record di {{name}} sono mancati per 30 giorni, quindi i tuoi agenti lo hanno lasciato"
+    },
+    "state": {
+      "off": "Disattivata",
+      "creating": "In preparazione",
+      "failed": "Non ancora pronta"
+    },
+    "reason": {
+      "phishing": "Sembra phishing",
+      "orders": "Prova a dare ordini all'agente",
+      "virus": "Contiene un virus",
+      "file": "Contiene un file rischioso",
+      "sender": "Non abbiamo potuto confermare chi l'ha inviata",
+      "unchecked": "Non abbiamo potuto verificare se è sicura",
+      "allowlist": "Non è nella lista dei mittenti ammessi",
+      "unsafe": "Sembra pericolosa",
+      "automatic": "Email automatica",
+      "team": "Solo il tuo team può scrivere a {{name}}",
+      "list": "Non è nella lista di {{name}}",
+      "notAllowed": "In quel momento non poteva scrivere a {{name}}",
+      "archived": "{{name}} era in archivio",
+      "workspace": "Il lavoro di {{name}} era in pausa",
+      "audience": "{{name}} parla solo con alcune persone",
+      "limit": "Troppe email da fuori quel giorno",
+      "sending": "L'invio era in pausa",
+      "undeliverable": "Le risposte a questo indirizzo tornano sempre indietro",
+      "senderLeft": "Chi l'ha inviata ha lasciato {{org}}",
+      "noApproval": "Nessuno ha approvato la risposta in tempo",
+      "notSent": "La risposta approvata non è potuta partire"
+    },
+    "heldBack": "Trattenuta. {{reason}}. {{name}} non la legge mai.",
+    "unanswered": "Senza risposta. {{reason}}.",
+    "back": "Tutte le email",
+    "earlier": "Le email precedenti non sono mostrate.",
+    "to": "a {{people}}",
+    "cc": "cc {{people}}",
+    "approvedBy": "Approvata da {{person}}",
+    "approvedByGone": "Approvata da qualcuno che non c'è più",
+    "answeredItself": "Risposta inviata in autonomia",
+    "sentItself": "Inviata in autonomia",
+    "sent": {
+      "sending": "Invio in corso",
+      "bounced": "Tornata indietro. L'indirizzo non accetta email.",
+      "cameBack": "Tornata indietro. L'indirizzo non ha potuto riceverla questa volta.",
+      "spam": "Segnata come spam da chi l'ha ricevuta.",
+      "failed": "Questa email non è stata inviata.",
+      "addressGone": "Non inviata. L'indirizzo da cui partiva è stato rimosso.",
+      "off": "Non inviata. L'email dell'agente era già spenta.",
+      "archived": "Non inviata. L'agente era già in archivio.",
+      "workspacePaused": "Non inviata. Il lavoro nello spazio era in pausa.",
+      "sendingPaused": "Non inviata. L'invio dello spazio di lavoro era in pausa.",
+      "expired": "Non inviata. Non è riuscita a partire in 24 ore.",
+      "secret": "Non inviata. Conteneva una password o un codice di accesso.",
+      "loop": "Non inviata. Poteva avviare uno scambio senza fine con un'altra macchina.",
+      "redirect": "Non inviata. La risposta andava mandata a un altro indirizzo.",
+      "gone": "Non inviata. L'email a cui risponde non c'è più.",
+      "refused": "Non inviata. Questo indirizzo ha già rifiutato email.",
+      "canceled": "Non inviata. È stata annullata prima.",
+      "service": "Non inviata. Il servizio email ha rinunciato."
+    },
+    "notice": {
+      "plan": "{{name}} non può rispondere a persone esterne al team. Il piano di IA che usa risponde solo ad alcune persone.",
+      "changePlan": "Cambia il piano di IA",
+      "workspacePaused": "Il lavoro di {{name}} è in pausa, quindi le email restano senza risposta."
+    },
+    "health": {
+      "bouncing": "Molte email di {{org}} tornano indietro.",
+      "bouncingText": "Il {{rate}} è tornato indietro negli ultimi 7 giorni. Se ne tornano altre, l'invio va in pausa per tutto lo spazio di lavoro. Controlla gli indirizzi a cui scrivono i tuoi agenti.",
+      "spam": "Qualcuno segna le email di {{org}} come spam.",
+      "spamText": "Lo ha fatto il {{rate}} negli ultimi 7 giorni. Se lo fanno altri, l'invio va in pausa per tutto lo spazio di lavoro.",
+      "paused": "Gli agenti non possono inviare email fino a {{when}}.",
+      "pausedOpen": "Gli agenti non possono inviare email per ora.",
+      "pausedBounce": "Il {{rate}} delle email di {{org}} è tornato indietro negli ultimi 2 giorni, e il limite è {{limit}}. Gli agenti ricevono ancora le email come sempre.",
+      "pausedSpam": "Il {{rate}} di chi ha ricevuto le email di {{org}} le ha segnate come spam, e il limite è {{limit}}. Gli agenti ricevono ancora le email come sempre."
+    },
+    "dialog": {
+      "title": "Email di {{name}}",
+      "address": "Indirizzo email",
+      "who": "Chi può scrivergli",
+      "anyone": "Chiunque",
+      "team": "Le persone di {{org}}",
+      "list": "Solo chi metto nella lista",
+      "listLabel": "Chi è nella lista",
+      "whoHelp": "Lo spam e le email sospette vengono trattenuti prima che {{name}} li legga.",
+      "asks": {
+        "risky": "Risponde in autonomia a chi gli scrive. Ti chiede prima di scrivere a qualcuno di nuovo.",
+        "never": "Scrive a chiunque senza chiedere. Quando è l'email di uno sconosciuto ad avviare il lavoro, ti chiede prima di fare altro oltre alla risposta.",
+        "always": "Ti chiede prima di ogni email."
+      },
+      "strangers": "Le risposte agli sconosciuti possono usare ciò che c'è nelle istruzioni di {{name}} e nella descrizione di {{org}}.",
+      "done": "Fatto"
+    },
+    "addressStays": "L'indirizzo email di {{name}} resta {{address}}.",
+    "workspace": {
+      "domain": "Dominio",
+      "ready": "Pronto",
+      "included": "Funziona subito, niente da configurare",
+      "oldStill": "I vecchi indirizzi qui ricevono ancora",
+      "agents": "Agenti",
+      "newAgents": "I nuovi agenti ricevono un indirizzo",
+      "settingUp": "Preparazione del suo indirizzo",
+      "notReady": "Il suo indirizzo non è ancora pronto",
+      "allOff": {
+        "title": "Disattivare l'email di tutti gli agenti?",
+        "text": "Le nuove email non arriveranno. I loro indirizzi restano riservati.",
+        "confirm": "Disattiva"
+      }
+    },
+    "domain": {
+      "use": "Usa il tuo dominio",
+      "field": "Dominio",
+      "becomes": "{{name}} diventa {{address}}",
+      "subdomain": "Usa un sottodominio, come {{example}}. Le email che hai già non cambiano.",
+      "useSuggestion": "Usa {{domain}}",
+      "line": {
+        "making": "Recupero dei suoi record",
+        "found": "{{found}} record trovati su {{total}}",
+        "conflict": "Un altro server di posta riceve ancora le sue email",
+        "unused": "Pronto, e nessun agente lo usa",
+        "moving_one": "Spostamento di {{count}} agente",
+        "moving_many": "Spostamento di {{count}} agenti",
+        "moving_other": "Spostamento di {{count}} agenti",
+        "used": "Usato per i nuovi indirizzi",
+        "broken": "Manca un record, quindi gli agenti non possono inviare da qui",
+        "lost": "Non funziona più e va aggiunto di nuovo",
+        "expired": "I suoi record non sono stati trovati in tempo",
+        "letGo": "I suoi record sono mancati per 30 giorni, quindi gli agenti lo hanno lasciato"
+      },
+      "waiting": "In attesa",
+      "attention": "Ha bisogno di te",
+      "records": {
+        "title": "Aggiungi questi record per {{domain}}",
+        "text": "Incollali dove gestisci {{zone}}. Continuiamo a controllare, quindi puoi chiudere questa finestra.",
+        "conflictTitle": "Rimuovi l'altro record MX di {{domain}}",
+        "conflictText": "Finché c'è, le email di questo dominio non arrivano ai tuoi agenti. Rimuovilo dove gestisci {{zone}}. Continuiamo a controllare, quindi puoi chiudere questa finestra.",
+        "makingTitle": "Recupero dei record per {{domain}}",
+        "makingText": "Ci vuole circa un minuto. Puoi chiudere questa finestra.",
+        "brokenTitle": "{{domain}} non funziona più",
+        "brokenText": "Rimetti ciò che manca dove gestisci {{zone}}, e gli agenti potranno inviare di nuovo da lì. Le email le ricevono ancora.",
+        "brokenReceiveText": "Correggi il problema dove gestisci {{zone}}. Fino ad allora le nuove email a questo dominio non arrivano e gli agenti non possono inviare da lì.",
+        "type": "Tipo",
+        "name": "Nome",
+        "value": "Valore",
+        "priority": "Priorità {{number}}",
+        "found": "Trovato",
+        "waiting": "In attesa",
+        "missing": "Mancante",
+        "optional": "Facoltativo",
+        "copyName": "Copia il nome {{name}}",
+        "copyValue": "Copia il valore di {{name}}",
+        "copyAll": "Copia tutto",
+        "copied": "Copiato",
+        "check": "Controlla ora",
+        "proof": "Anche qualcun altro ha chiesto questo dominio. Questo record mostra che è tuo.",
+        "conflict": "{{server}} riceve per primo le email di questo dominio. Rimuovi il suo record MX.",
+        "refuses": "Un record MX dice che questo dominio non accetta email. Rimuovilo."
+      },
+      "ready": {
+        "title": "{{domain}} è pronto",
+        "text": "Spostare lì i tuoi agenti? I loro vecchi indirizzi ricevono ancora.",
+        "later": "Non ora",
+        "move": "Sposta i tuoi agenti"
+      },
+      "used": {
+        "text": "I tuoi agenti scrivono da @{{domain}}. I loro vecchi indirizzi ricevono ancora.",
+        "moving_one": "{{count}} agente sta passando a @{{domain}}. Puoi chiudere questa finestra.",
+        "moving_many": "{{count}} agenti stanno passando a @{{domain}}. Puoi chiudere questa finestra.",
+        "moving_other": "{{count}} agenti stanno passando a @{{domain}}. Puoi chiudere questa finestra.",
+        "stop": "Smetti di usarlo",
+        "stopped": "I tuoi agenti stanno tornando a {{domain}}"
+      },
+      "lost": {
+        "title": "{{domain}} non funziona più",
+        "text": "Nessun record può ripristinarlo. Rimuovilo e aggiungilo di nuovo per avere nuovi record. Le email nelle sue caselle vengono eliminate, e ciò che vedi qui resta.",
+        "again": "Rimuovi e aggiungi di nuovo"
+      },
+      "expired": {
+        "title": "{{domain}} non è stato completato",
+        "text": "Non tutti i suoi record sono stati trovati in 3 giorni, quindi abbiamo smesso di controllare. Ricomincia per averne di nuovi.",
+        "letGoTitle": "Abbiamo lasciato {{domain}}",
+        "letGoText": "I suoi record sono mancati per 30 giorni. I tuoi agenti scrivono di nuovo da {{home}}. Ricomincia per avere nuovi record.",
+        "again": "Ricomincia"
+      },
+      "remove": "Rimuovi dominio",
+      "removeTitle": "Rimuovere {{domain}}?",
+      "removeText": "I tuoi agenti tornano a {{home}}, e le caselle del dominio vengono eliminate con le loro email. Ciò che vedi qui resta.",
+      "removeIdle": "Se ha delle caselle, vengono eliminate con le loro email. Ciò che vedi qui resta.",
+      "removeUnused": "Per usarlo più avanti, lo aggiungi di nuovo con nuovi record.",
+      "removed": "{{domain}} è stato rimosso"
+    }
   },
   "brakes": {
     "title": "Lavoro che nessuno ha chiesto",
@@ -4840,6 +5100,22 @@
       "changed_workspace_accent_default": "Lo spazio di lavoro ha di nuovo il colore di accento predefinito",
       "changed_usage_limits": "Ho cambiato i limiti mensili di spesa IA delle persone",
       "changed_sandbox_settings": "Ho modificato la sandbox di codice dello spazio di lavoro",
+      "changed_set_email_domain_add": "Ho aggiunto il dominio <b>{{name}}</b> per le email degli agenti",
+      "changed_set_email_domain_use": "Ho messo gli indirizzi email degli agenti su <b>{{name}}</b>",
+      "changed_set_email_domain_stop": "Ho tolto gli indirizzi email degli agenti da <b>{{name}}</b>",
+      "changed_set_email_domain_remove": "Ho rimosso il dominio <b>{{name}}</b> e le sue caselle",
+      "changed_set_agent_email_on": "Ho attivato l'email di <b>{{agent}}</b>",
+      "changed_set_agent_email_off": "Ho disattivato l'email di <b>{{agent}}</b>",
+      "changed_set_agent_email_anyone": "Ho lasciato che chiunque scriva a <b>{{agent}}</b> per email",
+      "changed_set_agent_email_team": "Ho lasciato che solo il team scriva a <b>{{agent}}</b> per email",
+      "changed_set_agent_email_list": "Ho lasciato che solo <b>{{list}}</b> scriva a <b>{{agent}}</b> per email",
+      "changed_set_agent_email_listed": "Ho lasciato che solo chi è nella sua lista scriva a <b>{{agent}}</b> per email",
+      "changed_set_workspace_email_all_on": "Ho attivato l'email di tutti gli agenti",
+      "changed_set_workspace_email_all_off": "Ho disattivato l'email di tutti gli agenti",
+      "changed_set_workspace_email_some_on": "Ho attivato l'email di <b>{{agents}}</b>",
+      "changed_set_workspace_email_some_off": "Ho disattivato l'email di <b>{{agents}}</b>",
+      "changed_set_workspace_email_new_on": "I nuovi agenti ricevono un indirizzo email attivo",
+      "changed_set_workspace_email_new_off": "L'email dei nuovi agenti parte disattivata",
       "changed_computer_rename": "Ho rinominato il computer <b>{{name}}</b>",
       "changed_computer_pause": "Ho messo in pausa il computer <b>{{name}}</b>",
       "changed_computer_resume": "Ho ripreso il computer <b>{{name}}</b>",
@@ -7354,6 +7630,7 @@
       "access": "App",
       "skills": "Skill",
       "memory": "Memoria",
+      "email": "Email",
       "files": "File",
       "usage": "Utilizzo",
       "activity": "Attività recenti",
@@ -8246,7 +8523,9 @@
         "todoPersonal": "Collega le tue app.",
         "todoDescPersonal": "Email, calendario e file. Leggere non cambia mai nulla.",
         "titlePersonal": "Le tue app",
-        "descPersonal": "Prima quelle che userebbero i tuoi agenti. Leggere non cambia mai nulla, e inviare, eliminare e pagare chiedono la tua approvazione."
+        "descPersonal": "Prima quelle che userebbero i tuoi agenti. Leggere non cambia mai nulla, e inviare, eliminare e pagare chiedono la tua approvazione.",
+        "read": "Leggere non cambia mai nulla.",
+        "readPersonal": "Prima quelle che userebbero i tuoi agenti. Leggere non cambia mai nulla."
       },
       "people": {
         "todo": "Chiama chi lavora con te.",
@@ -9379,11 +9658,11 @@
     },
     "github_actions_run": {
       "label": "Eseguire workflow",
-      "description": "Avviare workflow di GitHub Actions (possono fare deploy). Chiede sempre l'approvazione."
+      "description": "Avviare workflow di GitHub Actions (possono fare deploy). Chiede l'approvazione, a meno che l'agente non chieda mai."
     },
     "github_repo_admin": {
       "label": "Gestire i repository",
-      "description": "Creare repository e proteggere i loro branch con set di regole. Eliminare un repository e creare un set di regole chiedono sempre l'approvazione."
+      "description": "Creare repository e proteggere i loro branch con set di regole. Eliminare un repository e creare un set di regole chiedono l'approvazione, a meno che l'agente non chieda mai."
     },
     "github_discussions_read": {
       "label": "Leggere le discussioni",
@@ -9547,7 +9826,7 @@
     },
     "meta_ads_ads_write": {
       "label": "Gestire gli annunci",
-      "description": "Creare campagne, gruppi di inserzioni e inserzioni (sempre in pausa), modificarli e metterli in pausa. Attivare e cambiare un budget chiedono sempre. Archiviare ed eliminare chiedono."
+      "description": "Creare campagne, gruppi di inserzioni e inserzioni (sempre in pausa), modificarli e metterli in pausa. Attivare, cambiare un budget, archiviare ed eliminare chiedono l'approvazione, a meno che l'agente non chieda mai."
     },
     "tiktok_videos_read": {
       "label": "Leggere i video",
@@ -9844,9 +10123,10 @@
       "criteriaFound_one": "{{count}} criterio di accettazione",
       "criteriaFound_many": "{{count}} criteri di accettazione",
       "criteriaFound_other": "{{count}} criteri di accettazione",
-      "agentStarts": "{{name}} inizia appena l'attività viene creata. Tutto ciò che è sensibile chiede la tua approvazione.",
-      "agentStarts_female": "{{name}} inizia appena l'attività viene creata. Tutto ciò che è sensibile chiede la tua approvazione.",
-      "agentStartsAll": "{{name}} inizia appena l'attività viene creata, con la descrizione, i criteri e gli allegati. Tutto ciò che è sensibile chiede la tua approvazione.",
+      "agentStarts": "{{name}} inizia appena l'attività viene creata.",
+      "agentStarts_female": "{{name}} inizia appena l'attività viene creata.",
+      "agentStartsAll": "{{name}} inizia appena l'attività viene creata, con la descrizione, i criteri e gli allegati.",
+      "asks": "Tutto ciò che è sensibile chiede la tua approvazione.",
       "titleShort": "Titolo dell'attività",
       "quickPlaceholder": "Descrivi cosa serve. Incolla screenshot, trascina file. Le righe che iniziano con “-” diventano criteri di accettazione.",
       "pasteHint": "Incolla uno screenshot con {{keys}} o trascina qui i file.",
@@ -10267,7 +10547,7 @@
     },
     "ownActions": {
       "hint": "Ogni esecuzione fa queste azioni nelle tue app collegate senza chiedere, e anche le altre modifiche comuni. Altri invii, eliminazioni, pagamenti e inviti chiedono prima l’approvazione di una persona. Se l’agente chiede sempre, tutto chiede l’approvazione. Se non chiede mai, niente la chiede.",
-      "none": "Nelle app collegate fa le modifiche comuni senza chiedere, come in una chat. Eliminare, inviare, pagare, invitare e ciò che un admin ha impostato per chiedere richiedono prima l’approvazione di una persona. Per farla inviare da sola, di’ all’agente in chat quali azioni può fare. Se l’agente chiede sempre, tutto chiede l’approvazione.",
+      "none": "Nelle app collegate fa le modifiche comuni senza chiedere, come in una chat. Eliminare, inviare, pagare, invitare e ciò che un admin ha impostato per chiedere richiedono prima l’approvazione di una persona. Per farla inviare da sola, di’ all’agente in chat quali azioni può fare. Se l’agente chiede sempre, tutto chiede l’approvazione. Se non chiede mai, niente la chiede.",
       "hintShort": "Ogni esecuzione fa queste azioni senza chiedere.",
       "noneShort": "Chiede l’approvazione di una persona solo prima di inviare, pagare o eliminare definitivamente.",
       "remove": "Torna a chiedere prima di: {{action}}"
@@ -12234,6 +12514,7 @@
     "removeAgents_other": "{{names}} usano questa skill e non potranno più accedervi.",
     "removeNone": "Nessun agente usa questa skill.",
     "removeGone": "Esce dallo spazio di lavoro e non si può annullare.",
+    "removeLeaves": "Esce dallo spazio di lavoro.",
     "removed": "{{name}} rimossa.",
     "agentTitle": "Skill",
     "manage": "Gestisci skill",
@@ -12828,6 +13109,8 @@
     "consultable_female": "Altri agenti possono consultare {{name}}",
     "consultableHint": "Per le persone non in elenco, risponde solo all'agente che ha chiesto, mai direttamente a loro. Le azioni sensibili richiedono comunque l'approvazione di chi si occupa di lui.",
     "consultableHint_female": "Per le persone non in elenco, risponde solo all'agente che ha chiesto, mai direttamente a loro. Le azioni sensibili richiedono comunque l'approvazione di chi si occupa di lei.",
+    "consultableHintAlone": "Per le persone non in elenco, risponde solo all'agente che ha chiesto, mai direttamente a loro.",
+    "consultableHintAlone_female": "Per le persone non in elenco, risponde solo all'agente che ha chiesto, mai direttamente a loro.",
     "agents": {
       "consulted": "Vale solo per le persone. Gli altri agenti possono ancora consultare {{name}} per chi non è in elenco.",
       "blocked": "Vale anche per gli agenti. Nessun altro agente può contattare {{name}} per chi non è in elenco.",
@@ -13350,6 +13633,16 @@
     "maestriUnsupported": "Aggiorna Maestri e l’app agentes.chat sul computer abbinato, poi riprova.",
     "maestriUnavailable": "Verifica che il computer sia online e che Wire sia attivo in Maestri. Controlla anche l’indirizzo e la porta.",
     "maestriFailed": "Impossibile connettersi a Maestri. Controlla le impostazioni di Wire e riprova.",
+    "orcaReady": "Orca è collegato",
+    "orcaGet": "Scarica Orca",
+    "orcaAllow": "Autorizza e collega",
+    "orcaNeed": {
+      "online": "È offline. Accendi quel computer per continuare.",
+      "commands": "Per usare Orca, gli agenti eseguono comandi su questo computer.",
+      "appMac": "Orca non è stato trovato. Installalo in Applicazioni e si collegherà da solo.",
+      "update": "Aggiorna l’app agentes.chat perché trovi Orca.",
+      "appLinux": "Orca non è stato trovato. In Orca, apri Settings → General → Orca CLI e registra il comando."
+    },
     "storeOrcaSetup": "Apri il repository in Orca su un Mac o un computer Linux. Collega qui il computer e autorizza l’esecuzione dei comandi. La CLI di Orca deve supportare Orchestration.",
     "storeAfter": "Chiedi una modifica in chat. Il tuo agente aprirà un thread per le domande e i risultati.",
     "storeManage": "Gestisci connessione",
@@ -15684,6 +15977,24 @@
       "removed": "App GitHub rimossa da questo server."
     }
   },
+  "meetingGoogle": {
+    "offer": "Collega Google una volta e Lodi ti riconoscerà in ogni Meet.",
+    "connect": "Collega Google",
+    "connected": "Collegato. Lodi ti riconosce su Google Meet.",
+    "known": "Lodi ti riconosce come {{email}}.",
+    "signedIn": "Lodi ti riconosce dall’account con cui accedi.",
+    "none": "Lodi ti riconoscerà in ogni Google Meet.",
+    "another": "Collega un altro",
+    "taken": "Quell’account Google è di un’altra persona qui. Scegline un altro.",
+    "undo": {
+      "title": "Scollegare l’account Google?",
+      "lead": "Un account Google è appena stato collegato al tuo, perché Lodi ti riconosca in Google Meet. Se non sei stato tu, scollegalo. Viene chiusa anche ogni sessione.",
+      "done": "{{email}} scollegato",
+      "doneLead": "Lodi non ti riconosce più così in Google Meet. Ogni sessione è stata chiusa.",
+      "endedLead": "Lodi non ti riconosce con {{email}} in Google Meet. Ogni sessione è stata chiusa.",
+      "goneLead": "È già stato usato o è scaduto. Scollega Google dai tuoi account collegati."
+    }
+  },
   "signIns": {
     "title": "Modi di accesso",
     "linked": "Collegato",
@@ -15708,11 +16019,11 @@
   "repos": {
     "merge": {
       "label": "Può fare il merge senza chiedere",
-      "none": "Nessun repository scelto. Ogni merge chiede l'approvazione.",
+      "none": "Nessun repository scelto. Ogni merge chiede l'approvazione, a meno che l'agente non chieda mai.",
       "help": "In questi repository il merge avviene senza scheda di approvazione, finisce nell'audit e lascia una ricevuta nella conversazione. Un agente che chiede sempre continua a chiedere.",
       "short": "In questi repository il merge avviene senza scheda di approvazione.",
       "dialogTitle": "Dove {{name}} fa il merge senza chiedere",
-      "dialogDesc": "Solo repository che {{name}} usa già. Un merge altrove ha bisogno di approvazione."
+      "dialogDesc": "Solo repository che {{name}} usa già. Un merge altrove ha bisogno di approvazione, a meno che {{name}} non chieda mai."
     },
     "label": "Quali repository",
     "all": "Tutti i repository",
@@ -18130,7 +18441,7 @@
     "rulesLater": "Puoi cambiarlo più tardi nella pagina di ogni agente.",
     "rulesRead": "Cosa legge",
     "rulesSend": "Cosa invia",
-    "toolsLead": "Cosa possono fare gli agenti in {{name}}. Disattiva quello che nessun agente deve fare, oppure chiedi l'approvazione anche per bozze e organizzazione. Inviare, rispondere e inoltrare chiedono sempre l'approvazione nella chat, mostrando destinatari e testo.",
+    "toolsLead": "Cosa possono fare gli agenti in {{name}}. Disattiva quello che nessun agente deve fare, oppure chiedi l'approvazione anche per bozze e organizzazione. Inviare, rispondere e inoltrare chiedono l'approvazione nella chat, mostrando destinatari e testo, a meno che l'agente non chieda mai.",
     "toolsShort": "Scegli cosa fanno gli agenti con questa email.",
     "group": {
       "read": "Legge",
@@ -18173,7 +18484,7 @@
       },
       "delete": {
         "name": "Elimina",
-        "text": "Ogni agente ha bisogno di un permesso suo, e chiede comunque l'approvazione."
+        "text": "Ogni agente ha bisogno di un permesso suo, e chiede l'approvazione a meno che non chieda mai."
       }
     },
     "whoLead": "Le regole di ogni agente (cartelle, mittenti, a chi invia) sono nella pagina dell'agente.",
@@ -18209,7 +18520,7 @@
       "title": "Email",
       "none": "{{org}} non ha ancora collegato nessuna email.",
       "canDelete": "Può eliminare email",
-      "canDeleteHelp": "Anche se attivo, ogni eliminazione chiede l'approvazione.",
+      "canDeleteHelp": "Anche se attivo, ogni eliminazione chiede l'approvazione, a meno che l'agente non chieda mai.",
       "rules": "Regole",
       "rulesOf": "Regole per {{address}}",
       "rulesCount_one": "{{count}} regola",
@@ -18243,11 +18554,11 @@
       "windowUnit": "giorni",
       "windowHelp": "Vuoto = nessun limite di tempo.",
       "recipients": "Invia solo a",
-      "recipientsHelp": "Indirizzi o @dominio.com. Vuoto = chiunque, chiedendo sempre l'approvazione.",
+      "recipientsHelp": "Indirizzi o @dominio.com. Vuoto = chiunque, chiedendo l'approvazione a meno che l'agente non chieda mai.",
       "cap": "Limite di invii giornaliero",
       "sendWithoutAsking": "Invia senza chiedere l'approvazione",
       "sendWithoutAskingHelp": "Solo alle persone in “Invia solo a”, fino al limite giornaliero.",
-      "sendWithoutAskingLocked": "Prima compila “Invia solo a”. Senza quell'elenco, ogni invio chiede l'approvazione.",
+      "sendWithoutAskingLocked": "Prima compila “Invia solo a”. Senza quell'elenco, ogni invio chiede l'approvazione, a meno che l'agente non chieda mai.",
       "from": "Invia come",
       "fromHelp": "Automatico: le risposte partono dall'indirizzo a cui è stata inviata l'email. Le nuove email partono da {{address}}.",
       "fromAuto": "Automatico"
@@ -18647,6 +18958,14 @@
       "card": "Questa scheda non può essere applicata così com'è. Chiedine una nuova all'agente.",
       "conflict": "Ora non si può fare. Aggiorna e riprova.",
       "computer": "Il computer ora non è riuscito a farlo. Controlla che sia acceso e riprova."
+    },
+    "emailDomain": {
+      "invalid": "Scrivi un tuo dominio, come example.com.",
+      "taken": "Questo dominio non si può usare qui.",
+      "hasEmail": "Le email di questo dominio arrivano già altrove. Usa {{suggestion}}.",
+      "exists": "Questo spazio di lavoro ha già il dominio {{domain}}. Rimuovilo prima.",
+      "notReady": "Mancano ancora dei record del dominio.",
+      "limit": "Per oggi bastano i nuovi domini. Riprova domani."
     },
     "codeSession": {
       "noComputer": "Questo agente non ha ancora un computer. Dagliene uno nelle sue impostazioni per programmare con lui.",
@@ -19296,11 +19615,9 @@
     },
     "commandCopied": "Comando copiato. Incollalo nel Terminale del computer.",
     "thisMac": {
-      "text": "Gli agenti usano solo le cartelle che consenti su questo {{device}}.",
       "connect": "Usa questo {{device}}",
-      "connected": "Questo {{device}} è collegato. Scegli le cartelle che gli agenti possono usare.",
+      "connected": "Questo {{device}} è collegato.",
       "failed": "Impossibile collegare questo {{device}}. Riprova.",
-      "folders": "Cartelle di questo {{device}}",
       "device": {
         "mac": "Mac",
         "windows": "PC",
@@ -19504,6 +19821,13 @@
       "agentCount_other": "{{count}} agenti",
       "noAgents": "Nessun agente"
     },
+    "workFailed": {
+      "title_one": "{{count}} agente non può eseguire nulla su {{computer}}",
+      "title_many": "{{count}} di agenti non possono eseguire nulla su {{computer}}",
+      "title_other": "{{count}} agenti non possono eseguire nulla su {{computer}}",
+      "next": "Comandi, attività e browser non si avviano lì. Riavvia il computer e, se continua, aggiorna agentes.chat su quel computer.",
+      "said": "Cosa ha risposto: {{error}}"
+    },
     "permission": {
       "title": "In attesa di {{permission}} su {{computer}}",
       "next": "Consentilo nell’app agentes.chat su quel computer.",
@@ -19568,6 +19892,13 @@
     "renameTitle": "Rinomina il dispositivo",
     "name": "Nome",
     "nameHelp": "Come lo vedono persone e agenti.",
+    "description": {
+      "title": "Descrizione",
+      "hint": "A cosa serve, così gli agenti scelgono quello giusto. La leggono come descrizione, mai come istruzioni.",
+      "none": "Nessuna descrizione",
+      "placeholder": "Es. Server di test, solo app di prova",
+      "saved": "Descrizione salvata."
+    },
     "remove": "Rimuovi",
     "removeTitle": "Rimuovere {{name}}?",
     "removeText": "Gli agenti smettono di usarlo. Per ricollegarlo serve un nuovo link.",
@@ -19747,6 +20078,7 @@
       "wifi_asleep": "L'iPhone non ha risposto via Wi-Fi",
       "tunnel_down": "Il collegamento Wi-Fi con l'iPhone si è interrotto",
       "wifi_untrusted": "L'iPhone non ha autorizzato questo Mac",
+      "work_failed": "Gli agenti non possono eseguire nulla lì",
       "other": "Serve qualcosa sul dispositivo",
       "iosTooOld": "Usa iOS {{version}}, gli agenti hanno bisogno di iOS 17 o successivo"
     },
@@ -19776,6 +20108,7 @@
       "wifi_asleep": "Riattiva e sblocca l'iPhone",
       "tunnel_down": "Tienilo vicino al Mac o usa il cavo",
       "wifi_untrusted": "Collegalo una volta e tocca Autorizza",
+      "work_failed": "Riavvia il computer",
       "other": "Guarda cosa serve"
     },
     "facts": {
@@ -19845,7 +20178,7 @@
       "thisPc": "Questo PC",
       "thisComputer": "Questo computer",
       "thisLine": "Con l'app agentes.chat",
-      "openApp": "Apri l'app",
+      "thisConnected": "Già collegato",
       "server": "Un server o VPS",
       "serverLine": "Una riga da incollare nel suo terminale",
       "httpLine": "Una riga da incollare nel suo terminale. L'app lo collega con un clic su un indirizzo https.",
@@ -20934,6 +21267,7 @@
       "import": "Importa ed esporta",
       "billing": "Piano e fatturazione",
       "media": "GIF e sticker",
+      "email": "Email",
       "voice": "Voce",
       "integrations": "Integrazioni",
       "apps": "App IA",
@@ -20973,6 +21307,7 @@
       "import": "Porta agenti da un'altra app o spazio di lavoro, o porta questo altrove.",
       "billing": "Il piano, la carta e le fatture, su una nostra pagina fuori dall'app.",
       "media": "Cosa si può inviare in conversazione, e le GIF e gli sticker degli agenti.",
+      "email": "Gli indirizzi email propri degli agenti.",
       "voice": "Messaggi vocali nelle conversazioni, e chi trasforma la voce in testo.",
       "integrations": "App che pubblicano nei canali come se stesse, come un bot di assistenza.",
       "apps": "Chiedi compiti agli agenti da Claude, Cursor e altre app.",
@@ -22409,7 +22744,7 @@
         "leavingMeeting": "Ha lasciato la riunione esterna",
         "speakingInMeeting": "Ha parlato nella riunione esterna",
         "showingInMeeting": "Ha cambiato ciò che vede la riunione esterna",
-        "answeringMeetingAsk": "Ha passato una risposta alla riunione esterna",
+        "writingInMeeting": "Ha scritto nella chat della riunione esterna",
         "invitingToCall": "Ha invitato qualcuno nella chiamata",
         "settingCommitLine": "Ha regolato la riga degli agenti nei commit",
         "sendingFeedback": "Ha chiesto di inviare un feedback",
@@ -22430,6 +22765,13 @@
         "recordingVoice": "Ha registrato un audio",
         "writing": "Ha scritto"
       }
+    },
+    "webSites": {
+      "reading_one": "leggendo {{count}} sito",
+      "reading_many": "leggendo {{count}} di siti",
+      "reading_other": "leggendo {{count}} siti",
+      "more": "altri {{count}}",
+      "label": "Siti consultati"
     },
     "activity": {
       "schedulingReminder": "programmando un promemoria",
@@ -22549,7 +22891,7 @@
       "leavingMeeting": "sta lasciando la riunione esterna",
       "speakingInMeeting": "parla nella riunione esterna",
       "showingInMeeting": "sta cambiando ciò che vede la riunione esterna",
-      "answeringMeetingAsk": "sta passando una risposta alla riunione esterna",
+      "writingInMeeting": "scrive nella chat della riunione esterna",
       "invitingToCall": "sta invitando qualcuno nella chiamata",
       "settingCommitLine": "regolando la riga degli agenti nei commit",
       "sendingFeedback": "preparando un feedback",
@@ -22677,9 +23019,9 @@
       "provider_back": "La mia IA è tornata.",
       "confidential_removed": "Rimosso: il testo riservato viene conservato per {{days}} giorni.",
       "brain_queued": "Sono ancora in coda. Rispondo appena arriva il mio turno.",
-      "brain_interrupted": "{{brain}} si è fermato prima di finire. Chiedi di nuovo per continuare.",
-      "brain_interrupted_timeout": "{{brain}} ha superato il tempo massimo e si è fermato prima di finire. Chiedi di nuovo per continuare.",
-      "brain_interrupted_computer": "Il computer ha fermato {{brain}} prima che finisse. Chiedi di nuovo per continuare.",
+      "brain_interrupted": "{{brain}} si è fermato prima di finire.",
+      "brain_interrupted_timeout": "{{brain}} ha superato il tempo massimo e si è fermato prima di finire.",
+      "brain_interrupted_computer": "Il computer ha fermato {{brain}} prima che finisse.",
       "plan_limit_cut": "Mi sono fermato al limite del piano {{plan}}. Riprenderò da dove ho lasciato {{when}}, quando si azzera.",
       "plan_limit_cut_unknown": "Mi sono fermato al limite del piano {{plan}}. Riprenderò da dove ho lasciato appena si azzera.",
       "plan_limit_wait": "Il piano {{plan}} ha raggiunto il limite. Risponderò {{when}}, quando si azzera. Se viene sbloccato prima in {{plan}}, me ne accorgo e rispondo subito.",
@@ -22795,7 +23137,7 @@
         "updated": "Memoria aggiornata: {{text}}",
         "remembered": "Memoria aggiornata: {{text}}"
       },
-      "interrupted": "Interrotto da un riavvio del server. Chiedi di nuovo per continuare.",
+      "interrupted": "Interrotto da un riavvio del server.",
       "step_limit": "Ho esaurito i passaggi prima di finire.",
       "stuck": "Mi sono bloccato e mi sono fermato prima di finire."
     }
@@ -25314,7 +25656,7 @@
   "agentPackage": {
     "how": "Crea un file .agentes",
     "apps": "Connessioni MCP",
-    "grant": "Con il tuo account personale concedi a {{agents}} accesso in lettura e scrittura. Le azioni sensibili richiedono sempre l’approvazione.",
+    "grant": "Con il tuo account personale concedi a {{agents}} accesso in lettura e scrittura. Le azioni sensibili richiedono l’approvazione, a meno che un agente non chieda mai.",
     "access": "Verifica accesso",
     "progress": "{{ready}} di {{total}}",
     "showApps": "Mostra tutte le {{total}} app",
@@ -28061,6 +28403,16 @@
       "personLimit": "Ora non posso risponderti: hai raggiunto il tuo limite di utilizzo di questo mese.",
       "notYours": "Non posso risponderti: qui rispondo solo ad alcune persone."
     },
+    "meeting": {
+      "cantTell": "Non riesco a capire chi lo chiede, quindi non posso aprirlo qui.",
+      "cantTellYet": "Non riesco a capire chi lo chiede, quindi qui non posso aprire nulla di un workspace. Se fai parte del team, collega Google nell'app e ti riconoscerò.",
+      "whoSpoke": "Non ho capito chi ha parlato. Puoi ripetere?",
+      "needsYes": "Per questo serve il tuo sì nell'app.",
+      "failed": "Non ha funzionato. Il motivo è nell'app.",
+      "inApp": "Ho lasciato la risposta nell'app.",
+      "noChat": "La chat di questa riunione è chiusa per me.",
+      "asks": "A quello che mi chiedi in riunione rispondo qui."
+    },
     "outside": {
       "hello": "Ciao, sono {{name}}, un'IA, e sono qui per {{sender}}. Ascolto questa riunione e ne scrivo un riassunto per {{sender}}. Resto in silenzio a meno che non mi chiamiate: dite «{{name}}» e chiedete. Per mandarmi via, dite «{{name}}, esci dalla riunione».",
       "helloNoSender": "Ciao, sono {{name}}, un'IA. Ascolto questa riunione e ne scrivo un riassunto per chi mi ha mandato. Resto in silenzio a meno che non mi chiamiate: dite «{{name}}» e chiedete. Per mandarmi via, dite «{{name}}, esci dalla riunione»."
@@ -28110,11 +28462,6 @@
     "screenOf": "Schermo di {{name}}",
     "aFile": "un file",
     "stopShowing": "Smetti di mostrare",
-    "asked": "Qualcuno nella riunione ha chiesto: “{{words}}”",
-    "doIt": "Fallo",
-    "notNow": "Non ora",
-    "answerAsk": "Rispondi “Fallo” o “Non ora”.",
-    "askLong": "È troppo lungo da fare con un tocco. Scrivi a Lodi che cosa vuoi che faccia.",
     "openIt": "Apri",
     "askAgain": "Chiedi di nuovo",
     "anotherLink": "Manda un altro link",
@@ -28189,6 +28536,7 @@
     "joined_one": "{{count}} partecipante",
     "joined_many": "{{count}} partecipanti",
     "joined_other": "{{count}} partecipanti",
+    "outsiders": "C'erano anche: {{names}}",
     "actionItems": "Prossimi passi",
     "decisions": "Decisioni",
     "summary": "Riepilogo",

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createFakeMillionSend } from "@agenteschat/adapters";
+import { createFakeMillionSend, orgTopic } from "@agenteschat/adapters";
 import { and, countQueries, eq, inArray, isNull, rowsOf, schema, sql, tracingLogger } from "@agenteschat/db";
 import { issuedBy } from "@agenteschat/db/testing";
 import {
@@ -64,6 +64,13 @@ const make = (name: string, more: { handle?: string; email?: boolean } = {}, org
   createAgent(f.db, by, orgId, { name, handle: name.toLowerCase(), ...more }, MODEL);
 const address = async (agentId: string) => (await currentAddress(f.db, agentId))?.address ?? null;
 const drain = (now?: Date) => drainOutbox(f.db, f.handlers, { now });
+/** Everything the workspace's open apps hear from now on. */
+function listenOrg() {
+  const heard: unknown[] = [];
+  f.pubsub.subscribe(orgTopic(f.org.id), (e) => heard.push(e));
+  return heard;
+}
+const AGENTS_CHANGED = { type: "org.broadcast", event: { type: "agents.changed" } };
 const inboxes = () => [...ms.inboxes.values()].map((i) => i.address).sort();
 const jobs = (kind: string) => f.db.select().from(outbox).where(eq(outbox.kind, kind));
 const remove = (agentId: string) => deleteAgent({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, agentId);
@@ -217,6 +224,43 @@ describe("names", () => {
     expect([...ms.inboxes.values()].map((i) => i.fromName)).toEqual(["Grace, AI agent at Acme"]);
   });
 
+  test("renamed in a transaction still open when its inbox is saved, the inbox gets the new name", async () => {
+    await world();
+    const ada = await make("Ada");
+    // What making it reads and saves while the rename isn't committed: the old name, twice.
+    const own = await currentAddress(f.db, ada.id);
+    const { inboxId } = await ms.mail.createInbox({
+      address: own?.address ?? "",
+      fromNames: fromNames("Ada", "Acme"),
+    });
+    await f.db.delete(outbox).where(eq(outbox.kind, "agent_mail.provision"));
+    await updateAgent(f.db, f.owner.id, f.org.id, ada.id, { name: "Grace" });
+    await f.db.update(agentAddresses).set({ inboxId, state: "ready" }).where(eq(agentAddresses.agentId, ada.id));
+    await drain();
+    expect(ms.inboxes.get(inboxId)?.fromName).toBe("Grace, AI agent at Acme");
+  });
+
+  test("two renames that cross end on the newer name", async () => {
+    await world();
+    const ada = await make("Ada");
+    await drain();
+    const { renameInbox } = ms.mail;
+    let crossed = false;
+    ms.mail.renameInbox = async (inboxId, names) => {
+      if (!crossed) {
+        crossed = true;
+        // The newer rename, whole, between this one's read and its call.
+        await updateAgent(f.db, f.owner.id, f.org.id, ada.id, { name: "Hopper" });
+        await f.db.delete(outbox).where(eq(outbox.kind, "agent_mail.rename"));
+        await renameInbox(inboxId, fromNames("Hopper", "Acme"));
+      }
+      return renameInbox(inboxId, names);
+    };
+    await updateAgent(f.db, f.owner.id, f.org.id, ada.id, { name: "Grace" });
+    await drain();
+    expect([...ms.inboxes.values()].map((i) => i.fromName)).toEqual(["Hopper, AI agent at Acme"]);
+  });
+
   test("renamed between two attempts, the first having made the inbox, the second puts the new name on it", async () => {
     await world();
     ms.next("POST /inboxes", "lost");
@@ -260,9 +304,12 @@ describe("making the inbox", () => {
     const ada = await make("Ada");
     expect(await currentAddress(f.db, ada.id)).toMatchObject({ state: "creating", enabled: true, inboxId: null });
     expect(ms.calls).toEqual([]);
+    const heard = listenOrg();
     await drain();
     expect(await currentAddress(f.db, ada.id)).toMatchObject({ state: "ready", enabled: true });
     expect(inboxes()).toEqual(["ada@acme.agents.example.com"]);
+    // The apps show its address where they said it was on its way.
+    expect(heard).toContainEqual(expect.objectContaining(AGENTS_CHANGED));
   });
 
   test("the provider being down never keeps an agent from being made; the sweep asks again until it answers", async () => {
@@ -298,8 +345,10 @@ describe("making the inbox", () => {
     await world();
     ms.next("POST /inboxes", { status: 403, name: "validation_error" });
     const ada = await make("Ada");
+    const heard = listenOrg();
     await drain();
     expect((await currentAddress(f.db, ada.id))?.state).toBe("failed");
+    expect(heard).toContainEqual(expect.objectContaining(AGENTS_CHANGED));
     expect((await setAddressEnabled(f.db, ada, true))?.state).toBe("creating");
     await drain();
     expect((await currentAddress(f.db, ada.id))?.state).toBe("ready");
@@ -542,6 +591,8 @@ describe("the end of an agent or a workspace", () => {
       agentId: ada.id,
       direction: "out",
       state: "sending",
+      fromAddress: "ada@acme.agents.example.com",
+      draftId: "draft",
       text,
       at: new Date(),
     });
@@ -555,6 +606,7 @@ describe("the end of an agent or a workspace", () => {
     ]);
     for (const item of kept) {
       expect(item).toMatchObject({ threadId: null, addressId: null, text: null, subject: null, fromName: null });
+      expect(item).toMatchObject({ fromAddress: null, draftId: null, replyTo: [], attachments: [] });
       expect(item.toAddresses).toEqual([]);
     }
     await drain();

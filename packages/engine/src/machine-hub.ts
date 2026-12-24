@@ -82,6 +82,7 @@ import {
   storeMachineExecutors,
   storeMachinePermissions,
   storeMachineToolchains,
+  storeMachineWorkers,
 } from "./machine-access";
 import {
   accountsToRemove,
@@ -1101,7 +1102,8 @@ export function createMachineHub(deps: MachineHubDeps) {
         frame.clis ||
         frame.windowsBuild ||
         frame.app ||
-        frame.permissions
+        frame.permissions ||
+        frame.workersFailed
           ? {
               executors: {
                 // A runner that hasn't looked yet leaves the CLIs out: the last ones stored stand.
@@ -1124,6 +1126,7 @@ export function createMachineHub(deps: MachineHubDeps) {
                 ...(frame.app ? { app: true as const } : {}),
                 // The OS permissions its agents' work waits on: kept in memory there, so a hello says them all.
                 ...(frame.permissions ? { permissions: frame.permissions } : {}),
+                ...(frame.workersFailed ? { workersFailed: frame.workersFailed } : {}),
                 ...(Object.keys(ownUsage).length > 0 ? { ownUsage } : {}),
                 // A runner whose probe hasn't finished says none: the last ones stored stand.
                 ...((frame.toolchains ?? machine.executors?.toolchains)
@@ -1422,7 +1425,7 @@ export function createMachineHub(deps: MachineHubDeps) {
     const orgId = conn.orgId as string;
     const machineId = conn.machineId as string;
     const id = `${machineId}:${frame.callId}`;
-    const to = mcpCalls.has(id) ? null : turnProcess(conn, frame.token);
+    const to = mcpCalls.has(id) ? null : turnProcess(conn, frame);
     const answer =
       mcpElsewhere.get(id) ??
       (to
@@ -1519,7 +1522,7 @@ export function createMachineHub(deps: MachineHubDeps) {
     const orgId = conn.orgId as string;
     const machineId = conn.machineId as string;
     const { callId } = frame;
-    const to = turnProcess(conn, frame.token);
+    const to = turnProcess(conn, frame);
     const elsewhere = to ? await listElsewhere(orgId, machineId, to, frame).catch(() => null) : null;
     if (conn.closed) return;
     const out = elsewhere ?? (await listTools(orgId, machineId, frame));
@@ -1549,9 +1552,11 @@ export function createMachineHub(deps: MachineHubDeps) {
    * works the turn's tools out, so the one process holding every computer's socket only passes frames on. Null: serve
    * the frame here (this process's own turn, a task's token, a process that takes nothing now).
    */
-  function turnProcess(conn: MachineConnection, token: string | undefined) {
+  function turnProcess(conn: MachineConnection, frame: McpCall | McpList) {
     let asker: string | undefined;
-    if (token) for (const p of conn.pending.values()) if (p.brain?.token === token) asker = p.brain.asker;
+    // The last that asked for it: a turn taken over from a worker that is gone is the new one's.
+    if (frame.token)
+      for (const p of conn.pending.values()) if (p.brain && ofTurn(p.brain, frame)) asker = p.brain.asker;
     return asker && !passedOver.get(asker) ? asker : null;
   }
 
@@ -1898,6 +1903,15 @@ export function createMachineHub(deps: MachineHubDeps) {
       });
       send(conn, { type: "request", id, ...request } as ServerFrame);
     });
+  }
+
+  /**
+   * Whether a tool frame is of this turn: by its token, or by its run (`taskId`), since a turn taken over goes on with
+   * the token it began with, not the one of the `brain.turn` that took it over. Never proof of who calls: the token is
+   * checked where the call runs.
+   */
+  function ofTurn(b: NonNullable<Pending["brain"]>, frame: McpCall | McpList) {
+    return b.token === frame.token || b.runId === frame.taskId;
   }
 
   /** A brain turn's own frame arrived: it is alive (restarts its inactivity timer). */
@@ -2391,10 +2405,10 @@ export function createMachineHub(deps: MachineHubDeps) {
       else if (frame.type === "task.event") {
         await applyTaskEvent({ db, pubsub }, conn.machineId, frame).catch(() => undefined);
       } else if (frame.type === "mcp.call") {
-        if (frame.token) touchBrain(conn, (b) => b.token === frame.token);
+        if (frame.token) touchBrain(conn, (b) => ofTurn(b, frame));
         mcpCall(conn, frame);
       } else if (frame.type === "mcp.list") {
-        touchBrain(conn, (b) => b.token === frame.token);
+        touchBrain(conn, (b) => ofTurn(b, frame));
         void mcpList(conn, frame);
       } else if (frame.type === "brain.event" || frame.type === "brain.done") {
         touchBrain(conn, (b) => b.runId === frame.runId);
@@ -2489,6 +2503,10 @@ export function createMachineHub(deps: MachineHubDeps) {
       } else if (frame.type === "permissions.changed") {
         await storeMachinePermissions({ db, pubsub }, conn.machineId, frame.permissions, frame.allowed).catch((error) =>
           deps.log?.warn("permissions.changed failed", { machineId: conn.machineId, error: String(error) }),
+        );
+      } else if (frame.type === "workers.changed") {
+        await storeMachineWorkers({ db, pubsub }, conn.machineId, frame.failed).catch((error) =>
+          deps.log?.warn("workers.changed failed", { machineId: conn.machineId, error: String(error) }),
         );
       } else if (frame.type === "phones.changed") {
         if (conn.protocol >= PHONES_PROTOCOL && conn.orgId) {
