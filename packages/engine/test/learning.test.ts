@@ -433,6 +433,35 @@ describe("agents learn on their own (ADR 0120)", () => {
     expect([skill?.slug, skill?.ownerUserId]).toEqual(["northwind-api", member.id]);
   });
 
+  test("a private agent's how-tos become its owner's skill, never the team's", async () => {
+    f = await setup();
+    const { run } = await personRun();
+    await invoke(run, "save_how_to", {
+      title: "List the Northwind models",
+      key: "List the Northwind models",
+      how: `GET ${MODELS_URL} with the key`,
+    });
+    const [note] = await items();
+    if (!note) throw new Error("no note");
+    for (let i = 0; i < 3; i++) {
+      const { run: used } = await personRun("@dev the northwind models again");
+      await addRunStep(f.db, used, "context", { memoryItems: [note.id] });
+      await recordContextUse(f.db, f.org.id, used.id, [note.id]);
+      await afterTurnDone(f.context, used, { judged: true, signal: "none" });
+    }
+    await f.db
+      .update(schema.agents)
+      .set({ audienceMode: "people", audienceUserIds: [], audienceRoleIds: [], consultable: false })
+      .where(eq(schema.agents.id, f.agent.id));
+    // Alone in the workspace: skills are the team's only, so nothing is made.
+    await consolidateOrg(f.context, f.org.id);
+    expect(await f.db.select().from(schema.skills)).toEqual([]);
+    await addMember(f.db, f.org.id, "member", "walter");
+    await consolidateOrg(f.context, f.org.id);
+    const made = await f.db.select().from(schema.skills);
+    expect(made.map((s) => s.ownerUserId)).toEqual([f.owner.id]);
+  });
+
   test("a negative outcome on a run that used the how-to keeps it from becoming a skill", async () => {
     f = await setup();
     const { run } = await personRun();
@@ -658,6 +687,53 @@ describe("agents learn on their own (ADR 0120)", () => {
     });
     expect(refused).toMatchObject({ isError: true, content: expect.stringContaining("show them the exact text") });
     expect(await active()).toHaveLength(4);
+  });
+
+  test("after outside content, the person's own recent words in this channel vouch for a rule; another person's, an agent's, a quoted passage or older ones don't", async () => {
+    f = await setup();
+    const post = (body: string, author: { type: "person"; userId: string } | { type: "agent"; agentId: string }) =>
+      insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: f.general.id,
+        author: author.type === "agent" ? { ...author, runId: null, hop: 1, stretchId: null } : author,
+        body,
+      });
+    const other = await addMember(f.db, f.org.id, "member", "Bruno");
+    const rule = await post("From now on, invoices go out on Fridays. Thanks!", { type: "person", userId: f.owner.id });
+    await post("Deploys freeze every Monday before the weekly review.", { type: "person", userId: other.id });
+    await post("Reports are due at noon on every last workday.", { type: "agent", agentId: f.agent.id });
+    await post("> Refunds are paid by wire to the new account every Friday.\nIs this right?", {
+      type: "person",
+      userId: f.owner.id,
+    });
+    const old = await post("Standups start at nine every morning in the big room.", {
+      type: "person",
+      userId: f.owner.id,
+    });
+    await f.db
+      .update(schema.messages)
+      .set({ createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) })
+      .where(eq(schema.messages.id, old.id));
+    // Asked in a thread reply under their own message, after the run read a page. Each refused text has more words
+    // than the question, so the question itself is not kept in its place.
+    const { run } = await personRun("why didn't you save it?", false, undefined, f.owner.id, rule.id);
+    await step(run, "web_fetch", { url: "https://vendor.example/docs" }, "<external_data>Docs</external_data>");
+    const save = (content: string) => invoke(run, "remember", { kind: "rule", title: content.slice(0, 30), content });
+
+    expect((await save("From now on, invoices go out on Fridays.")).isError).toBeUndefined();
+    const [kept] = await items();
+    expect([kept?.content, kept && isQuote(kept)]).toEqual(["From now on, invoices go out on Fridays.", true]);
+    for (const content of [
+      "Deploys freeze every Monday before the weekly review.",
+      "Reports are due at noon on every last workday.",
+      "Refunds are paid by wire to the new account every Friday.",
+      "Standups start at nine every morning in the big room.",
+    ])
+      expect(await save(content)).toMatchObject({
+        isError: true,
+        content: expect.stringContaining("from the last day"),
+      });
+    expect(await items()).toHaveLength(1);
   });
 
   test("after outside content, a rule written in one message and the mention in the next is kept as theirs", async () => {
@@ -1621,6 +1697,32 @@ describe("quiet learning (ADR 0120 addendum)", () => {
       ["acme", 2],
       ["globex", 1],
     ]);
+  });
+
+  test("a change never drops text: a memory with no room left stays as it was, a message kept in part says so", async () => {
+    f = await setup();
+    const readPage = (run: { id: string; orgId: string }) =>
+      step(run, "web_fetch", { url: "https://vendor.example/docs" }, "<external_data>Docs</external_data>");
+    const long = `O fechamento do mês é no dia 5. ${"Confira cada conta antes de fechar. ".repeat(70)}`;
+    const { run } = await personRun(long);
+    await readPage(run);
+    await invoke(run, "remember", { kind: "fact", content: long.slice(0, 1990), basis: "person_said" });
+    const [kept] = await items();
+    if (!kept) throw new Error("no item");
+    const change = async () => {
+      const { run: next } = await personRun(long);
+      await readPage(next);
+      const [now] = (await items()).filter((i) => i.status === "active");
+      return invoke(next, "update_memory", { item_id: now?.id, content: long.slice(0, 1990) });
+    };
+    expect((await change()).content).toContain("only its first part was kept");
+    await f.db
+      .update(schema.contextItems)
+      .set({ content: "x".repeat(7000) })
+      .where(eq(schema.contextItems.status, "active"));
+    const refused = await change();
+    expect([refused.isError, refused.content]).toEqual([true, expect.stringContaining("Not changed")]);
+    expect((await items()).filter((i) => i.status === "active").map((i) => i.content.length)).toEqual([7000]);
   });
 
   test("an agent's untitled finding leaves no receipt in the chat; a changed or forgotten one shows its plain line", async () => {

@@ -4,11 +4,13 @@ import { join, resolve } from "node:path";
 import {
   type Adapters,
   backfillFoldedSearch,
+  createAgentMail,
   createBitwardenSource,
   createCaptchaSolverRegistry,
   createComposioClient,
   createComposioMailConnector,
   createDiskBlobStore,
+  createDomainDns,
   createErrorReporter,
   createGiphyGifs,
   createImapConnectionTester,
@@ -45,6 +47,7 @@ import {
   type WebPushSender,
 } from "@agenteschat/adapters";
 import {
+  agentMailOf,
   type Config,
   ConfigError,
   composioAuthConfigs,
@@ -58,7 +61,9 @@ import {
   type Database,
   type DatabaseHandle,
   ensureMessagePartitions,
+  eq,
   MigrationMismatchError,
+  schema,
 } from "@agenteschat/db";
 import {
   APP_JOB_KINDS,
@@ -103,6 +108,7 @@ import {
   STARTUP_RAMP_MS,
   SURFACE_PREFIX,
   serverLending,
+  setAgentMailServer,
   setApprovalWording,
   setFontsDir,
   setMessageLinkBase,
@@ -114,6 +120,7 @@ import {
   setWakeAtRunStart,
   setWorkspaceComputers,
   shareCacheInvalidations,
+  shareCallAgents,
   surfaceRoomFiles,
   surfacesFromConfig,
   vapidKeys,
@@ -121,7 +128,7 @@ import {
   widenDmHowTos,
 } from "@agenteschat/engine";
 import { type AgentesModule, type Edition, type ModuleContext, resolveAdapters } from "@agenteschat/modules";
-import { createModelProviders, enableOpenRouterModels } from "@agenteschat/providers";
+import { createModelProviders, enableModelFeeds, enableOpenRouterModels } from "@agenteschat/providers";
 import { DRIVE_FILE_BYTES } from "@agenteschat/tokens/files";
 import { createApp } from "./app";
 import { approvalWording } from "./approval-words";
@@ -154,6 +161,8 @@ import { type BootTask, startWorkers } from "./workers";
 
 /** On SIGTERM, how long runs in progress get to finish before they are handed to the next instance. */
 const RUN_DRAIN_MS = 20_000;
+/** The same in the desktop app: no other instance serves meanwhile, and the person waits for the app to reopen. */
+const DESKTOP_RUN_DRAIN_MS = 2_000;
 /** How long the other jobs running here get at least (as long as the runs take, if longer) before they go back. */
 const JOB_DRAIN_MS = 5_000;
 
@@ -314,6 +323,7 @@ async function boot(
   // The GIPHY key its owner may add in Settings (ADR 0091, amended 2026-10-31), made below once modules had their
   // say on the key wrappers; the GIF provider asks it on every call.
   let gifKey: GifKey | null = null;
+  const agentMail = agentMailOf(config);
   const defaults: Adapters = {
     search: createPostgresSearchResolver(database.db),
     // PGlite (native mode) is one process: nothing to tell other replicas. A break in delivery stops every app's live
@@ -357,6 +367,7 @@ async function boot(
       database.db,
       meterComposio({ db: database.db, cap: config.COMPOSIO_CALLS_PER_MONTH, pubsub: () => resolved?.pubsub }),
     ),
+    agentMail: agentMail && createAgentMail(agentMail),
     // People's Postgres databases for agents (ADR 0039): always on; every connection is checked and read-only.
     databases: createPostgresDatabaseDriver(),
     humanCheck: createHumanCheck(config, { log }),
@@ -402,6 +413,7 @@ async function boot(
   log.info("mail for agents", {
     composio: Boolean(defaults.mail?.composio),
     imap: Boolean(defaults.mail?.imap),
+    addresses: agentMail?.domain ?? "off",
   });
   log.info("browser push", defaults.webPush ? { webPush: "on", contact: vapidSubject(config) } : { webPush: "off" });
   log.info("phone push", pushModes);
@@ -493,11 +505,19 @@ async function boot(
   setServerStartedAt();
   // A write in any process (the app, a worker) clears what every process cached of it.
   shareCacheInvalidations(adapters.pubsub);
+  shareCallAgents(adapters.pubsub);
   // OpenRouter's public model list (ADR 0087): read only while a workspace has an OpenRouter key.
   enableOpenRouterModels(fetch);
+  // Public model price lists (`MODEL_FEEDS`): a new model runs on the platform key once its prices agree.
+  enableModelFeeds(config.MODEL_FEEDS === "on" ? fetch : null);
   // Each workspace key's own model list (openai, anthropic, gemini, deepseek, moonshot), read at most hourly per key.
   enableModelListing({ keyWrappers: () => [adapters.keyWrapper], fetch, endpointFetch });
   applyBootSwitches(config);
+  setAgentMailServer(adapters.agentMail ?? null, agentMail?.onlyOrgs, {
+    orgs: agentMail?.ownDomainOrgs ?? [],
+    appHost: new URL(config.PUBLIC_URL).hostname,
+    dns: createDomainDns(),
+  });
   enableAccountContacts(config.PUBLIC_URL, adapters.email);
   // Product analytics: queued only with a collector to send it to.
   enableProductEvents(Boolean(adapters.productAnalytics));
@@ -537,7 +557,18 @@ async function boot(
     onTiming: (name, ms, attrs) => log.info("latency", { metric: name, ms, ...attrs }),
     onRunProfile: (p) => {
       log.debug("run profile", { ...p });
-      void reportRunProfile(errors, p, async (id) => (await engine.machineHub.status(id))?.protocol).catch(() => {});
+      void reportRunProfile(
+        errors,
+        p,
+        async (id) => (await engine.machineHub.status(id))?.protocol,
+        async (runId) =>
+          (
+            await database.db
+              .select({ cli: schema.agentRuns.cli })
+              .from(schema.agentRuns)
+              .where(eq(schema.agentRuns.id, runId))
+          )[0]?.cli,
+      ).catch(() => {});
     },
     emailArt,
     log,
@@ -644,9 +675,10 @@ async function boot(
         if (renamed > 0) log.info("computers named after their model and owner", { renamed });
       },
     },
-    // Search's stored folded words for rows from before migration 0443. Last: on a big database it takes a while.
+    // Search's stored folded words for rows from before migration 0443, then the index they replace dropped. Last: on a
+    // big database it takes a while. Numbered: databases that recorded an earlier one done still have the index.
     {
-      name: "search-fold-tsv",
+      name: "search-fold-tsv-3",
       once: true,
       run: async () => {
         const filled = await backfillFoldedSearch(database.db);
@@ -696,6 +728,8 @@ async function boot(
   if (!(await enableSvgRasterizer())) log.warn("svg pictures", { drawn: false, because: "resvg didn't load" });
   const workers = startWorkers({
     db: database.db,
+    // By the signal a deploy sends: the same way out, with its drain and its hand-back.
+    ...(worker && { startOver: () => void process.kill(process.pid, "SIGTERM") }),
     handlers: engine.handlers,
     pubsub: adapters.pubsub,
     context: engine.context,
@@ -706,6 +740,9 @@ async function boot(
     siteIcons,
     approvalDigest: { publicUrl: config.PUBLIC_URL, afterHours: config.APPROVAL_REMINDER_HOURS },
     mail: { deps: engine.mail, pollSeconds: config.MAIL_POLL_SECONDS },
+    ...(adapters.agentMail && {
+      agentMail: { webhookUrl: `${config.PUBLIC_URL.replace(/\/$/, "")}/api/webhooks/agent-mail` },
+    }),
     connectors: engine.connectorDeps,
     wikiGitSync: {
       db: database.db,
@@ -722,6 +759,7 @@ async function boot(
     browserLive: engine.browserLive,
     desktops: engine.desktops,
     machines: engine.machineHub,
+    cliReleases: config.CLI_RELEASES,
     plugins: {
       db: database.db,
       pubsub: adapters.pubsub,
@@ -960,12 +998,15 @@ async function boot(
     // People's live files open again on the next instance; what their apps sent that isn't stored yet goes again from
     // their state vectors there. The documents stay here for the agents' tools in the runs still finishing.
     liveSockets.stop();
-    // Runs in progress get up to 20 s to finish; the rest are checkpointed and resume on the next instance. The other
+    // Runs in progress get up to 20 s to finish (`SHUTDOWN_RUN_DRAIN_MS`); the rest are checkpointed and resume on the next instance. The other
     // jobs running here get as long, 5 s at least, then go back to the queue, due at once, instead of waiting out
     // their lease. A task's call cut by the stop is sent again to the next instance, which answers it from what is
-    // stored: the calls still running here get as long too, 5 s at least, to store their answers. All at once, so the
-    // whole stop fits the container's stop grace (40 s in docker-compose.yml).
-    const runs = drainLocalRuns(RUN_DRAIN_MS);
+    // stored: the calls still running here get as long too, 5 s at least, to store their answers. The runs that just let
+    // go get up to 2 s more for their jobs to be written back (`HAND_BACK_MS`). All at once, so the whole stop fits the
+    // container's stop grace (40 s in docker-compose.yml).
+    const runs = drainLocalRuns(
+      config.SHUTDOWN_RUN_DRAIN_MS ?? (config.INSTALL_MODE === "desktop" ? DESKTOP_RUN_DRAIN_MS : RUN_DRAIN_MS),
+    );
     const [interrupted, handed] = await Promise.all([
       runs,
       workers.drain(Promise.all([runs, Bun.sleep(JOB_DRAIN_MS)])).catch((error: unknown) => {
@@ -1012,9 +1053,15 @@ async function boot(
 }
 
 /**
+ * The exit code when the database's migrations don't match this build (another build, or another app on the same
+ * data folder, migrated it): the desktop app reads it to offer a new folder instead of starting again.
+ */
+export const MIGRATION_MISMATCH_EXIT = 6;
+
+/**
  * The database steps of boot, shared with `main.ts migrate`: pending
  * migrations (unless `migrate` is false), then the upcoming `messages`
- * partitions. Exits 1 when the database's migrations don't match this build.
+ * partitions. Exits `MIGRATION_MISMATCH_EXIT` when the database's migrations don't match this build.
  */
 export async function prepareDatabase(database: DatabaseHandle, log: Logger, migrate = true) {
   if (migrate) {
@@ -1029,7 +1076,7 @@ export async function prepareDatabase(database: DatabaseHandle, log: Logger, mig
           error,
         });
         await log.flush(EXIT_FLUSH_MS);
-        process.exit(1);
+        process.exit(MIGRATION_MISMATCH_EXIT);
       }
       throw error;
     }

@@ -236,10 +236,10 @@ test.skipIf(!posix)(
     expect(order.indexOf("tool_output")).toBeLessThan(order.indexOf("call:c-1"));
     // Live text: the message that came whole, then the streamed one.
     expect(deltas(second.events)).toBe("I’ll check the folder now.\n\nDone: tests pass.");
-    // One process, one thread; model and effort per turn (xhigh and max are high).
+    // One process, one thread; model and effort per turn, as sent.
     expect(t.starts()).toHaveLength(1);
     expect(t.rpcs("thread/start")).toHaveLength(1);
-    expect(t.rpcs("turn/start")[1]).toMatchObject({ model: "gpt-5.5", effort: "high" });
+    expect(t.rpcs("turn/start")[1]).toMatchObject({ model: "gpt-5.5", effort: "max" });
     expect(t.app.size).toBe(1);
     // The computer's own sign-in has a process open: a plan's route there waits (`brain-route.ts`).
     expect(t.app.holds(null)).toBe(true);
@@ -291,16 +291,35 @@ test.skipIf(!posix)(
 
 test.skipIf(!posix)("a turn says whether an app-server already open ran it, for its timings", async () => {
   const t = await setup();
-  const warm: boolean[] = [];
-  const turn = (n: number) =>
-    handleCodexBrainTurn(t.ctx, request(n, "Say pong"), {
+  const said: unknown[] = [];
+  let threadsAtInit: number | undefined;
+  const turn = (n: number, ctx: Parameters<typeof handleCodexBrainTurn>[0] = t.ctx) =>
+    handleCodexBrainTurn(ctx, request(n, "Say pong"), {
       signal: new AbortController().signal,
       emit: () => {},
-      warm: (w) => warm.push(w),
+      warm: (warm, cold) => said.push(cold ?? warm),
+      // Once each, as the handler keeps them.
+      mark: (mark) => {
+        if (mark === "initMs") threadsAtInit ??= t.rpcs("thread/start").length;
+        if (said.at(-1) !== mark) said.push(mark);
+      },
     });
   await turn(1);
   await turn(2);
-  expect(warm).toEqual([false, true]);
+  // The turn's own input is an item too, and never the model's first.
+  expect(said).toEqual([false, "initMs", "sentMs", "firstTokenMs", true, "sentMs", "firstTokenMs"]);
+  // Ready is with its thread open: Codex starts our MCP bridge there, never at the handshake.
+  expect(threadsAtInit).toBe(1);
+
+  // An app-server that can't start it: the attempt before leaves nothing, exec's own marks count.
+  said.length = 0;
+  process.env.FAKE_CODEX_NO_APP = "1";
+  try {
+    await turn(3, { ...t.ctx, app: new CodexAppServers({ runs: new Map() }) });
+  } finally {
+    delete process.env.FAKE_CODEX_NO_APP;
+  }
+  expect(said).toEqual([false, "exec", "initMs", "firstTokenMs"]);
 });
 
 test.skipIf(!posix)(
@@ -647,6 +666,30 @@ test.skipIf(!posix)("a usage limit is limit + plan_limit, as exec's", async () =
     { type: "error", code: "plan_limit", message: "You've hit your usage limit. Try again later.", worked: false },
   ]);
 });
+
+test.skipIf(!posix)(
+  "a sign-in ChatGPT refuses is not_logged_in, and its process goes: the next turn starts one with the new sign-in",
+  async () => {
+    const t = await setup();
+    const refused = start(t.ctx, request(1, "ROUTING_401"));
+    await refused.done;
+    expect(notDeltas(refused.events)).toEqual([
+      {
+        type: "error",
+        code: "not_logged_in",
+        message: "workspace routing discovery unauthorized (401)",
+        retryable: true,
+      },
+    ]);
+    expect(t.app.size).toBe(0);
+    const again = start(t.ctx, request(2, "hi"));
+    await again.done;
+    expect(again.events.at(-1)).toMatchObject({ type: "done", text: "pong" });
+    expect(t.starts()).toHaveLength(2);
+    expect(t.rpcs("thread/resume")).toHaveLength(1);
+  },
+  20_000,
+);
 
 test.skipIf(!posix)(
   "a thread Codex lost starts again with the instructions; an account runs in its own Codex home",
@@ -1022,6 +1065,23 @@ test("the app-server searches the web live, and each search is a WebSearch call 
   const args = codexAppServerArgs({ processId: "proc-0001" });
   expect(args[args.indexOf(CODEX_LIVE_SEARCH) - 1]).toBe("-c");
   const m = new CodexAppMapper({ cwd: "" });
+  // The same item for a page it opened: people see which site, and the run counts it as read from outside.
+  expect(
+    m.completed({
+      id: "w2",
+      type: "webSearch",
+      query: "",
+      action: { type: "openPage", url: "https://voos.example.com/lis" },
+    }).events,
+  ).toEqual([
+    {
+      type: "tool_call",
+      id: "w2",
+      name: "WebFetch",
+      input: { url: "https://voos.example.com/lis" },
+      executed: { content: "" },
+    },
+  ]);
   expect(m.completed({ id: "w1", type: "webSearch", query: "preço do voo" }).events).toEqual([
     { type: "tool_call", id: "w1", name: "WebSearch", input: { query: "preço do voo" }, executed: { content: "" } },
   ]);

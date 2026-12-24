@@ -12,6 +12,7 @@ import { modelProvider } from "@agenteschat/providers";
 import { plainLines } from "@agenteschat/ui/markdown";
 import type { AgentActionView } from "./agent-actions";
 import type { ConnectIntent } from "./ai-intent";
+import { answersAppOf } from "./app-answers";
 import type { ApprovalView } from "./approvals";
 import type { ArtifactView } from "./artifacts";
 import type { BlockStateView } from "./block-state";
@@ -19,6 +20,8 @@ import type { ChoicesView, PollView } from "./blocks";
 import type { BrainPhase } from "./brains/types";
 import type { BrowserHandoffView } from "./browser/handoff";
 import type { CalendarEventView, CalendarProposalView } from "./calendar";
+import type { MeetingInviteCard } from "./calls/meeting-invites";
+import type { CallMeetingCard } from "./calls/meetings";
 import type { CallMediaList, CallRecapCard, CallRecordingCard, CallRoomEvent, CallView } from "./calls/types";
 import type { CliProgress, CliToolSummary } from "./cli-tools";
 import type { CodeSuggestion } from "./code-suggestions";
@@ -37,10 +40,11 @@ import {
   snippetOf,
 } from "./message-preview";
 import type { MessageView, ReactionCount } from "./messages";
-import { isQuietNotice } from "./notices";
+import { isAgentAnswerNotice, isAgentsTalk, isQuietNotice } from "./notices";
 import { stripSentinel } from "./reply-policy";
 import type { TeamProposalCard } from "./team-proposals";
 import { redactCredentials } from "./tool-detail";
+import type { WebLook } from "./web-looks";
 import type { WorkView } from "./works";
 
 /** What a memory tool changed, for the "memory updated" card (persisted in the reply's `meta.memoryUpdates`). */
@@ -363,6 +367,19 @@ export type ChannelEvent =
       agentId: string;
       phase: BrainPhase | null;
     }
+  /**
+   * The sites the agent looks at on the web now (ADR 0109): the pages of one call, all of them each time one opens or
+   * ends. Never stored.
+   */
+  | {
+      type: "agent.web";
+      channelId: string;
+      threadId: string | null;
+      runId: string;
+      agentId: string;
+      toolUseId: string;
+      looks: WebLook[];
+    }
   /** What a computer command prints while it runs (throttled, ≤ 64 KB per call). */
   | {
       type: "agent.tool.output";
@@ -520,8 +537,8 @@ export type ChannelEvent =
     }
   /**
    * A person pressed "Continuar" under a stopped reply (`messageId`): `newRunId` picks up where
-   * `runId` stopped (its reply's `meta.canceled.continuedRunId`, or `meta.stepLimit.continuedRunId` after
-   * its step limit), so every app hides the button.
+   * `runId` stopped (its reply's `meta.canceled.continuedRunId`, or `meta.workEnd.continuedRunId` on a long work's
+   * end), so every app hides the button.
    */
   | {
       type: "run.continued";
@@ -700,6 +717,8 @@ export type ChannelEvent =
   | { type: "block.state"; channelId: string; block: BlockStateView }
   /** A choice card was answered (ADR 0124). */
   | { type: "choices.updated"; channelId: string; choices: ChoicesView }
+  /** A coding session named here started, stopped or asks something (ADR 0320): whoever shows it reads it again. */
+  | { type: "coding.session"; channelId: string; sessionId: string }
   /** A suggested code session was opened, kept in the chat, or is waiting again (ADR 0215 §11): the reply's card. */
   | {
       type: "code.suggestion";
@@ -842,6 +861,22 @@ export type ChannelEvent =
       threadId: string | null;
       messageId: string;
       recording: CallRecordingCard;
+    }
+  /** An agent's outside meeting changed (let in, showing a file, over): the message's whole `meta.callMeeting` now. */
+  | {
+      type: "call_meeting.updated";
+      channelId: string;
+      threadId: string | null;
+      messageId: string;
+      meeting: CallMeetingCard;
+    }
+  /** A calendar invitation's card changed (answered, moved, called off): the message's whole `meta.meetingInvite` now. */
+  | {
+      type: "meeting_invite.updated";
+      channelId: string;
+      threadId: string | null;
+      messageId: string;
+      invite: MeetingInviteCard;
     };
 
 const INLINE_LIMIT = 6000;
@@ -882,6 +917,10 @@ export interface ActivityLine {
   createdAt: string;
   /** It counts as unread for whoever hears it: not a quiet notice, nor an agent's sticker after its own reply. */
   counts: boolean;
+  /** Who it doesn't count for though it counts for the rest (`answersAppOf`): the server's, never sent to the apps. */
+  quietFor?: string;
+  /** Agents talking to each other (`isAgentsTalk`): a DM's row keeps its last line, the count still goes up. */
+  agentsTalk?: true;
   /** Its line, when it may be the last one: a channel's top-level message, any of a DM's. Absent: a routine's call. */
   last?: {
     authorType: "person" | "agent" | "app";
@@ -903,13 +942,17 @@ export function activityLine(message: MessageView): ActivityLine | null {
   const meta = message.meta ?? {};
   if (isConfidential(meta)) return null;
   const counts = !isQuietNotice(meta) && meta.mediaAfter == null;
+  const quietFor = counts ? answersAppOf(meta) : null;
   // A routine's call is hidden in the chat: the agent's answer is the line.
-  const shown = counts && !(message.author.type === "person" && meta.routine !== undefined);
+  const shown =
+    counts && !(message.author.type === "person" && meta.routine !== undefined) && !isAgentAnswerNotice(meta);
   const words = readableBody(wordsOf(message.body, meta), meta);
   const line: ActivityLine = {
     id: message.id,
     createdAt: message.createdAt,
     counts,
+    ...(quietFor ? { quietFor } : {}),
+    ...(isAgentsTalk(meta) ? { agentsTalk: true as const } : {}),
     ...(shown
       ? {
           last: {
@@ -1097,11 +1140,11 @@ export async function publishUserEvent(pubsub: PubSub | undefined, orgId: string
   } catch {}
 }
 
-/** An event for a call's hidden recording viewer (its event stream forwards it by `type`). */
 /** What the recording view's events say when it should stop filming: the recording stopped. */
 export const RECORDER_STOP = "recorder.stop";
 export type RecorderEvent = { type: string; [key: string]: unknown };
 
+/** An event for a call's hidden recording viewer (its event stream forwards it by `type`). */
 export async function publishRecorderEvent(pubsub: PubSub | undefined, callId: string, event: RecorderEvent) {
   if (!pubsub) return;
   try {
@@ -1155,10 +1198,13 @@ export type CallMediaEvent = { type: "call.media"; callId: string; list: CallMed
 /** What the agents in a call I'm in show live (faces, captions, what they are doing): on my own topic, never stored. */
 export type CallRoomPushEvent = { type: "call.room"; callId: string; events: CallRoomEvent[] };
 
-/** The ring stopped on every one of my devices: answered or declined on one of them, missed, or the call ended. */
+/**
+ * The ring stopped on every one of my devices: answered or declined on one of them, missed, or the call ended.
+ * `removed`: someone took me out of the call, ringing or in it. A device in it hears so here alone.
+ */
 export type CallRingEndedEvent = {
   type: "call.ring_ended";
   callId: string;
   channelId: string;
-  reason: "answered" | "declined" | "missed" | "ended";
+  reason: "answered" | "declined" | "missed" | "ended" | "removed";
 };

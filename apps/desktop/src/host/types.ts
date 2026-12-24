@@ -23,7 +23,7 @@ import type { Platform } from "../control/platform";
 import type { ServerList, ServerWorkspaces } from "../control/server";
 import type { ThisMacRequest } from "../control/this-mac";
 import type { TrayState } from "../control/tray";
-import type { ReportFacts } from "../report/report";
+import type { CoverParts, ReportFacts } from "../report/report";
 
 /**
  * The app's screens: the menu bar's popover and the notch (windows of their own), and the app layer (`app`), the
@@ -290,7 +290,7 @@ export interface Host {
   /**
    * "Run agentes.chat on this computer": sets it up, starts it, makes the owner, makes this computer its agents'
    * computer, turns reach on when asked, and opens the main window there, signed in. Rejects with the step that
-   * failed, or "cancelled" after `cancelLocalSetup`; each step's progress arrives at `onSetupStep`.
+   * failed, "foreign" or "otherApp" (whose data is in the folder), or "cancelled" after `cancelLocalSetup`; each step's progress arrives at `onSetupStep`.
    */
   installLocalServer(choice: LocalChoice): Promise<void>;
   /** Cancel while it is set up: what it started stops and the database it made goes, then it rejects. */
@@ -339,6 +339,18 @@ export interface Host {
   openSystemSettings(page: "users" | "energy"): Promise<void>;
   /** What "Copy details" copies. */
   localDiagnostics(): Promise<string>;
+  /** What "Send a report" about the server here is made of (`problem_report_parts`). */
+  localReportParts(): Promise<CoverParts>;
+  /**
+   * "Start with a new database": another app's database is in the data folder, so the server here moves to a folder
+   * of the app's own, empty until the first run sets it up there. The other folder isn't touched. The new folder.
+   */
+  newLocalFolder(): Promise<string>;
+  /**
+   * "Use this data": what another app left in the data folder is this app's from here on. The server starts on it when
+   * the app runs it here; after a setup that stopped on it, setting up again goes on with it.
+   */
+  keepLocalFolder(): Promise<void>;
   /** The server here's homes again, with new tokens for the organizations in `rotate`. */
   syncLocalHomes(rotate: string[]): Promise<void>;
   /** The system's Tailscale on this computer (cheap: the first run reads it every 2 s while it waits for it). */
@@ -365,6 +377,8 @@ export interface Host {
   requestScreenAccess(): Promise<boolean>;
   /** macOS: whether the app has Full Disk Access (asks nothing, and no prompt can ask for it). True elsewhere. */
   diskAccess(): Promise<boolean>;
+  /** macOS: whether the app, and the runners it starts, may use other apps' controls (asks nothing). True elsewhere. */
+  accessibilityAccess(): Promise<boolean>;
   /** macOS: a short Bonjour browse, which raises the Local Network prompt the first time. Nothing says the answer. */
   askLocalNetwork(): Promise<void>;
   /** System Settings › Privacy & Security on the permission's own list (the microphone: for voice messages). */

@@ -124,6 +124,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { useCallState } from "@/calls/CallProvider";
+import { GuestCalls } from "@/calls/GuestCalls";
 import { InCallLine, useInCallLine } from "@/calls/presence";
 import { VoiceConnectionPanel } from "@/calls/VoicePanel";
 import { VoiceRoster } from "@/calls/VoiceRoster";
@@ -185,6 +186,7 @@ import { SidebarGrip } from "./SidebarGrip";
 import { ListLines, RowLabel, RowName } from "./SidebarLines";
 import { sectionName, useSectionOrder } from "./SidebarOrder";
 import { SIDEBAR_TOOLS, SidebarSetupDialog, ToolList } from "./SidebarSetup";
+import { SidebarUnreadHint } from "./SidebarUnreadHint";
 import { MenuSky, SidebarHorizon, WorkspaceSky } from "./Sky";
 import { SetStatusDialog, useSaveStatus } from "./StatusDialog";
 import { closeTabletSidebar, NEW_CHANNEL_EVENT, TABLET_QUERY, useSidebarCollapsed } from "./sidebar-state";
@@ -193,7 +195,6 @@ import { useLocalServerHere } from "./ThisMac";
 // the open conversation before showing Drive or Calendar. Both pages' code stays lazy.
 import "./view-options.css";
 import "../pages/drive.css";
-import "./calendar/agenda.css";
 import "../pages/calendar.css";
 
 // The account's dialogs come when one first opens: every workspace page holds the sidebar, and these bring the profile
@@ -727,15 +728,18 @@ export const Sidebar = memo(function Sidebar() {
     ),
     // A personal workspace lists people only once someone else is a member (a family, ADR 0159).
     people: !alone && (
-      <SidebarSection
-        id="people"
-        label={t("shell.directMessages")}
-        sections={sections}
-        className="sidebar__section--part"
-        headProps={sectionMenu("people")}
-      >
-        {dir.members.filter((m) => m.userId !== me.user.id).map((m) => personRow(m))}
-      </SidebarSection>
+      <>
+        <GuestCalls />
+        <SidebarSection
+          id="people"
+          label={t("shell.directMessages")}
+          sections={sections}
+          className="sidebar__section--part"
+          headProps={sectionMenu("people")}
+        >
+          {dir.members.filter((m) => m.userId !== me.user.id).map((m) => personRow(m))}
+        </SidebarSection>
+      </>
     ),
   };
 
@@ -818,6 +822,7 @@ export const Sidebar = memo(function Sidebar() {
       {favoriteRows}
       <hr className="sidebar__col-line" />
       {listedChannels.filter((c) => !isFavorite("channel", c.id)).map((c) => channelRows.row(c))}
+      <GuestCalls />
       <hr className="sidebar__col-line" />
       {agentRows.length > 0 && (
         <>
@@ -836,7 +841,7 @@ export const Sidebar = memo(function Sidebar() {
     </Link>
   );
   const newAgentRow = createAgentItem.length > 0 && (
-    <AddRow icon="plus" label={t("sidebarAgents.newAgent")} onClick={newAgent} />
+    <AddRow icon="plus" label={t("shell.createAgent")} onClick={newAgent} />
   );
   // Mensagens diretas' ⋯ (apart, Agentes' too): "Mostrar" filters agents and people alike; "Agentes na lista" lists the
   // agents with the people or apart, by sector, here where it shows rather than only in Aparência (ADR 0260, addendum of
@@ -913,6 +918,7 @@ export const Sidebar = memo(function Sidebar() {
         {channelsPart}
       </div>
       {agentParts}
+      <GuestCalls />
       <div className="sidebar__block" data-section="people">
         <SidebarSection
           id="people"
@@ -1035,6 +1041,7 @@ export const Sidebar = memo(function Sidebar() {
               .map((id) => sectionOrder.block(id, personalBlocks[id], !rail))
           : teamList}
       </div>
+      <SidebarUnreadHint listRef={navRef} />
 
       {/* A personal workspace's end (ADR 0159): one More, holding Início, Go to and every tool not in sight; on the rail,
           Help under it. */}
@@ -1164,7 +1171,7 @@ function NewAgentRow({ onOpen }: { onOpen: () => void }) {
       <span className="sidebar__new-agent-face" aria-hidden="true">
         <Icon name="plus" size={16} />
       </span>
-      <RowLabel>{t("sidebarAgents.newAgent")}</RowLabel>
+      <RowLabel>{t("shell.createAgent")}</RowLabel>
     </button>
   );
 }
@@ -1388,6 +1395,17 @@ function useListDrag(
   };
 }
 
+/**
+ * A row drawn again only when something it shows changed (`shows`, compared one by one): the list is drawn on every
+ * message and every channel opened, and it may be hundreds of rows long.
+ */
+const KeptRow = memo(
+  function KeptRow({ draw }: { shows: readonly unknown[]; draw: () => ReactNode }) {
+    return draw();
+  },
+  (a, b) => a.shows.length === b.shows.length && a.shows.every((x, i) => Object.is(x, b.shows[i])),
+);
+
 const SECTION_KEY = "section:";
 /** Canais' own key among the drop marks: the channels in no section. */
 const LOOSE = "loose";
@@ -1540,9 +1558,22 @@ function useChannelSections({
     ];
   };
 
+  // What a row's handlers do, read when they run: a row that stays as it was (`KeptRow`) still acts on today's list.
+  const live = useRef({ overChannel, drop, onPrefetch, entries: channelEntries, sectionEntries });
+  live.current = { overChannel, drop, onPrefetch, entries: channelEntries, sectionEntries };
+
   const row = (c: Channel, opts: { top?: boolean; favorite?: HTMLAttributes<HTMLAnchorElement> } = {}) => {
-    // The usual marks: something new makes the row bold (a pill on its left edge) with no count; only a mention of me
-    // gets the red one. Muted, it rests dim whatever comes, but a mention still shows.
+    const draw = () => drawRow(c, opts);
+    // A favorite's own handlers come with it, new each time.
+    if (opts.favorite) return <Fragment key={c.id}>{draw()}</Fragment>;
+    const lands = arrivalProps(arrived, c.id);
+    const shows = [c, opts.top, org, me.user.id, t, sectionOf(c.id), dropMark(`channel:${c.id}`), lands];
+    return <KeptRow key={c.id} shows={shows} draw={draw} />;
+  };
+  const drawRow = (c: Channel, opts: { top?: boolean; favorite?: HTMLAttributes<HTMLAnchorElement> }) => {
+    // The usual marks: something new makes the row bold (a pill on its left edge) with no count; only what is for me
+    // (a mention of me, a reply in a thread I follow: `mentionCount`) gets the red one. Muted, it rests dim whatever
+    // comes, but what is for me still shows.
     const unread = looksUnread(c);
     const mentions = c.mentionCount ?? 0;
     const outer = { "data-channel-row": c.id, ...arrivalProps(arrived, c.id) };
@@ -1569,10 +1600,10 @@ function useChannelSections({
               e.dataTransfer.setData("application/x-agentes-channel", c.id);
             },
             onDragEnd: endDrag,
-            onDragOver: (e: DragEvent) => overChannel(e, c),
-            onDrop: drop,
+            onDragOver: (e: DragEvent) => live.current.overChannel(e, c),
+            onDrop: (e: DragEvent) => live.current.drop(e),
           });
-    const menu = entityMenu(() => channelEntries(c, opts.favorite ? [] : sectionEntries(c)));
+    const menu = entityMenu(() => live.current.entries(c, opts.favorite ? [] : live.current.sectionEntries(c)));
     const link = (
       <Link
         key={c.id}
@@ -1584,9 +1615,9 @@ function useChannelSections({
         data-unread={unread}
         data-muted={c.muted || undefined}
         {...moves}
-        onMouseEnter={() => onPrefetch(c.id)}
-        onPointerDown={() => onPrefetch(c.id)}
-        onFocus={() => onPrefetch(c.id)}
+        onMouseEnter={() => live.current.onPrefetch(c.id)}
+        onPointerDown={() => live.current.onPrefetch(c.id)}
+        onFocus={() => live.current.onPrefetch(c.id)}
         onClick={() => markOpen(c.id)}
         onContextMenu={menu.onContextMenu}
         onKeyDown={keysInTurn(moves.onKeyDown, menu.onKeyDown)}
@@ -1945,7 +1976,7 @@ function MoreTools({
             onCustomize();
           }}
         >
-          <Icon name="settings" />
+          <Icon name="sliders" />
           <span className="ac-menu__label">{t("shell.customizeSidebar")}</span>
         </button>
       </Popover>
@@ -2144,7 +2175,7 @@ function AgentRow({
                   {waitTip}
                 </span>
               ) : (
-                <LastLine last={lastLine} />
+                lastLineOf(lastLine)
               )
             }
           />
@@ -2239,7 +2270,7 @@ function RightHandRow({
           name={a.name}
           tag={label}
           time={lastLine?.time}
-          line={inCall ? <InCallLine text={inCall} className="sidebar__preview" /> : <LastLine last={lastLine} />}
+          line={inCall ? <InCallLine text={inCall} className="sidebar__preview" /> : lastLineOf(lastLine)}
         />
       ) : (
         <>
@@ -2311,7 +2342,7 @@ function PersonRow({
         badge={count.badge}
       />
       {list === "detailed" ? (
-        <ListLines name={m.name} time={lastLine?.time} line={<LastLine last={lastLine} />} />
+        <ListLines name={m.name} time={lastLine?.time} line={lastLineOf(lastLine)} />
       ) : (
         <>
           <RowLabel>{m.name}</RowLabel>
@@ -2354,22 +2385,14 @@ function useLastLine(last: DirectMessage["lastMessage"] | undefined) {
   };
 }
 
-/** The last message under a name ("You: …" when it is mine), or a word that nothing was said yet. */
-function LastLine({ last }: { last: ReturnType<typeof useLastLine> }) {
-  const { t } = useTranslation();
-  return (
+/** The last message under a name ("You: …" when it is mine). */
+const lastLineOf = (last: ReturnType<typeof useLastLine>) =>
+  last && (
     <span className="sidebar__preview" data-tip-whole="">
-      {last ? (
-        <>
-          {last.lead && <span className="sidebar__preview-lead">{`${last.lead}: `}</span>}
-          {last.text}
-        </>
-      ) : (
-        t("sidebarDms.noMessages")
-      )}
+      {last.lead && <span className="sidebar__preview-lead">{`${last.lead}: `}</span>}
+      {last.text}
     </span>
   );
-}
 
 function AddRow({ icon, label, onClick }: { icon: IconName; label: string; onClick: () => void }) {
   return (
@@ -2401,8 +2424,8 @@ function useFaceCount(count: number) {
 }
 
 /**
- * The number on a row: in red what calls on me (a DM's unread messages, mentions of me in a channel), as Discord
- * counts; a channel's other unread messages in the kit's neutral count (`quiet`).
+ * The number on a row: in red what calls on me (a DM's unread messages; in a channel, mentions of me and replies in
+ * threads I follow), as Discord counts; elsewhere other unread in the kit's neutral count (`quiet`).
  */
 export function UnreadCount({
   count,
@@ -2416,7 +2439,7 @@ export function UnreadCount({
   const { t } = useTranslation();
   const props = {
     role: "img",
-    "aria-label": t(mentions ? "shell.unreadMentions" : "shell.unread", { count }),
+    "aria-label": t(mentions ? "shell.unreadForYou" : "shell.unread", { count }),
     children: badgeCount(count),
   };
   return quiet ? (
@@ -2670,7 +2693,7 @@ function AccountMenu({ personal = false, rail = false }: { personal?: boolean; r
       </Menu>
       <SetStatusDialog open={statusOpen} onClose={() => setStatusOpen(false)} />
       <Suspense fallback={null}>
-        {mounted.profile && <ProfileDialog focus={profile ? "name" : null} onClose={() => setProfile(false)} />}
+        {mounted.profile && <ProfileDialog open={profile} onClose={() => setProfile(false)} />}
         {mounted.phone && (
           <OpenOnPhoneDialog
             open={phone}
@@ -3038,7 +3061,7 @@ function WorkspaceMenu({ summary, compact }: { summary: string | null; compact: 
         </MenuItem>
       )}
       <MenuItem icon="members" onSelect={settings("members")}>
-        {t("shell.members")}
+        {t("settings.section.membersPersonal")}
       </MenuItem>
       <MenuItem icon="apps" onSelect={settings("connectors")}>
         {t("settings.section.connectors")}

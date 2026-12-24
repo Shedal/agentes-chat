@@ -28,9 +28,12 @@ import {
   browserShownAt,
   browserTrailOf,
   cardsInto,
+  catchUpLatestTo,
   codeSessionNoticeOf,
   codeSuggestionOf,
   codingAcknowledged,
+  codingMentionIn,
+  codingMentionsOf,
   codingRoot,
   codingTaskId,
   codingUpdateLabel,
@@ -50,6 +53,7 @@ import {
   newestCodeSessionNotices,
   OPEN_THREAD,
   PAGE_AHEAD_SCREENS,
+  readThreadBackTo,
   retryVoice,
   runsInChannel,
   type StreamsState,
@@ -58,6 +62,7 @@ import {
   typingIn,
   useAddChannelMember,
   useAgentGroups,
+  useAgentSkills,
   useAiStatus,
   useArtifact,
   useCachedMessages,
@@ -95,7 +100,7 @@ import {
   useWikiTree,
   type WaitingItem,
 } from "@agenteschat/client";
-import { actionCardOf, cardKeepsWords } from "@agenteschat/client/lib/action-cards";
+import { actionCardOf } from "@agenteschat/client/lib/action-cards";
 import {
   barConsultTime,
   barEntries,
@@ -121,6 +126,7 @@ import {
   entersWithMotion,
   greetingSuggestions,
   isScrollUpKey,
+  leapsToEnd,
   messageUsage,
   nearBottom,
   type RunPosition,
@@ -155,6 +161,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { useHeldWhile } from "@agenteschat/client/lib/hold";
 import { issueTakenOf, issueWorkOf, taskConversationOf } from "@agenteschat/client/lib/issues";
 import {
+  failedContinuable,
   handedReportsShown,
   inWorkThread,
   questionWorkTitle,
@@ -162,9 +169,9 @@ import {
   visibleRequestIds,
   withoutMovedRequests,
   workAnchorBody,
-  workContinuable,
   workFailuresShown,
   workIsOver,
+  worksBelow,
 } from "@agenteschat/client/lib/long-work";
 import { messageToolOff, supersededBrainNotices } from "@agenteschat/client/lib/machine-outages";
 import { hasWideBlock } from "@agenteschat/client/lib/markdown";
@@ -209,7 +216,9 @@ import {
 import { leadTakesRoom, picksForMe, replyAloneKey } from "@agenteschat/client/lib/routing";
 import { ConversationSeat } from "@agenteschat/client/lib/seat-context";
 import { seenMessageId } from "@agenteschat/client/lib/seen";
+import { sameSet } from "@agenteschat/client/lib/sets";
 import { shownReceipts } from "@agenteschat/client/lib/shown-receipts";
+import { skillsInRun } from "@agenteschat/client/lib/skills";
 import { type TalkNotice, talkFolds, talkSides } from "@agenteschat/client/lib/talk-line";
 import { hiddenCount, tasksOf, todayStart } from "@agenteschat/client/lib/task-manager";
 import { closedByItself, hiddenByThreads, rangeCandidates, threadStartOf } from "@agenteschat/client/lib/threads";
@@ -258,6 +267,7 @@ import {
   MessageBubbleEnd,
   MessageLookContext,
   MessageText,
+  MessageTimeUnder,
   MoreMenu,
   mayTakeFocus,
   OPEN_LAYER,
@@ -294,7 +304,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { useInCall } from "@/calls/CallProvider";
 import { ConversationCall } from "@/calls/ConversationCall";
@@ -391,9 +401,14 @@ import { CorrectionAsk } from "@/components/CorrectionAsk";
 import { type ChannelActions, ChannelActionsContext, useChannelActions } from "@/components/channel-actions";
 import { CodeSessionLinkCard } from "@/components/code/CodeSessionLinkCard";
 import { CodeSuggestionCard } from "@/components/code/CodeSuggestionCard";
-import { CodingDetailsButton } from "@/components/code/CodingSideSection";
+import { CodingRef } from "@/components/code/CodingRef";
 import { CodingTaskCard } from "@/components/code/CodingTaskCard";
-import { CodingNextAction, CodingOrigin, CodingSessionIdentity } from "@/components/code/CodingThread";
+import {
+  CodingDetailsButton,
+  CodingNextAction,
+  CodingOrigin,
+  CodingSessionIdentity,
+} from "@/components/code/CodingThread";
 import {
   isPhoneCapture,
   PhoneMediaLine,
@@ -415,7 +430,7 @@ import { ArrivalCard, useArrival } from "@/components/invite/Arrival";
 import { InviteOfferRow, useInviteDialog, useInviteOffer } from "@/components/invite/InviteDialog";
 import { useLeaveChannelWithUndo } from "@/components/LeaveChannelDialog";
 import { CodePanel, lastCodeCall } from "@/components/LiveCode";
-import { ErrorState, LoadingConversation } from "@/components/Loading";
+import { ErrorState, LoadingConversation, LoadingList } from "@/components/Loading";
 import { LivePresenceScope } from "@/components/live/LiveCover";
 import { ResolveButton, ResolvedLine } from "@/components/live/media/ResolveBits";
 import { FilePanelContext } from "@/components/live/open";
@@ -423,7 +438,7 @@ import { LiveQuoteBar, LiveRefLine } from "@/components/live/TalkBits";
 import { useFileTalk } from "@/components/live/talk";
 import { AwayPill, WaitingCard } from "@/components/MachineOutages";
 import { useMediaTabs } from "@/components/MediaPicker";
-import { MemberPickerRows, memberOf, type PickKey, useMemberRows } from "@/components/MemberPicker";
+import { MemberPickerRows, memberOf, type PickKey, RightHandPickRow, useMemberRows } from "@/components/MemberPicker";
 import { MessageFeedback } from "@/components/MessageFeedback";
 import { MessageMoreMenu, PersonMessageActions, ReplyButton, useMessageMenu } from "@/components/MessageMore";
 import { MessageReceipts, SeenMark } from "@/components/MessageReceipts";
@@ -448,7 +463,7 @@ import {
 import { MissionCommandCard } from "@/components/missions/MissionCommandCard";
 import { NewMissionDialog } from "@/components/missions/MissionDialogs";
 import { NavToggle } from "@/components/NavDrawer";
-import { ChannelAccessChoice, channelNameError, toChannelName, toGroupName } from "@/components/NewChannelDialog";
+import { ChannelAccessChoice, channelNameError, typedName } from "@/components/NewChannelDialog";
 import { FailedRunFix, KeyGuardDialog, NoAiBanner, NoAiCard, useNoAiAutoOpen } from "@/components/NoAi";
 import { NoInternetFoot } from "@/components/NoInternet";
 import { JUMP_TO_MESSAGE, useNotificationOpener } from "@/components/NotificationOpen";
@@ -483,6 +498,7 @@ import { SidePanel } from "@/components/SidePanel";
 import { ChannelWelcome, colorOf } from "@/components/Sky";
 import { isStoppable, StopButton, useContinueRun, useStopRun, useWasContinued } from "@/components/StopRun";
 import { SearchResultsPanel } from "@/components/search/SearchResultsPanel";
+import { skillLine, skillTitle } from "@/components/skills/common";
 import { TalkAskLines, TalkComposerHint, useLockedMentions } from "@/components/TalkAsks";
 import { TeamChecks } from "@/components/TeamChecks";
 import { ReplyChips } from "@/components/TeamPlan";
@@ -509,11 +525,13 @@ import { UsageWaitCancel, UsageWaitClosed } from "@/components/UsagePauseCard";
 import { useVoiceSetup } from "@/components/VoiceSetupDialog";
 import { ApprovalSource, WaitingLine } from "@/components/WaitingLine";
 import { PushAskContext, PushAskInline, usePushAsk } from "@/components/WebPush";
+import { WebSites } from "@/components/WebSites";
 import { renderWikiLink } from "@/components/WikiLinks";
-import { BarPhrase, BarStep, ConsultClock, TypingMark, WorkingStack } from "@/components/WorkingLine";
+import { BarPhrase, BarStep, ConsultClock, TypingMark } from "@/components/WorkingLine";
+import { ReplyWidgets } from "@/components/widgets/ReplyWidgets";
 import { useChannelSearch } from "@/hooks/useChannelSearch";
 import { type DraftStore, useComposerDraft, useDraftText } from "@/hooks/useComposerDraft";
-import { MAX_ATTACHMENTS, type PendingFile, useComposerFiles } from "@/hooks/useComposerFiles";
+import { MAX_ATTACHMENTS, useComposerFiles } from "@/hooks/useComposerFiles";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useFileDrop } from "@/hooks/useFileDrop";
 import { useDmSidebar, useMembersColumn } from "@/hooks/useMembersColumn";
@@ -521,11 +539,14 @@ import { useMentionSearch } from "@/hooks/useMentionSearch";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { useAgentLines } from "@/hooks/usePresence";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
+import { useSessionSearch } from "@/hooks/useSessionSearch";
 import { useSearchCarry } from "@/hooks/useWorkspaceSearch";
 import { TYPED_VALUES } from "@/i18n";
+import { Trans } from "@/i18n/Trans";
 import { queryVisible } from "@/lib/activity-dom";
 import { onAgentPanel, takeAgentPanel } from "@/lib/agent-panel-ask";
 import { onChannelDetails, takeChannelDetails } from "@/lib/channel-details";
+import type { PendingFile } from "@/lib/composer-files";
 import { inTextField, selectingIn } from "@/lib/context-menu";
 import { desktopPlatform, thisMac } from "@/lib/desktop";
 import { reportError } from "@/lib/error-reports";
@@ -740,6 +761,7 @@ function DraftComposer({
   longNotice,
   onTyped,
   header,
+  channels,
   ...props
 }: Omit<ComposerProps, "value" | "onChange" | "sendBlocked" | "notice"> & {
   draft: DraftStore;
@@ -754,9 +776,11 @@ function DraftComposer({
   const finishing = handed !== undefined && /:\s*$/.test(handed) && text === handed;
   const tooLong = tooLongToSend(text);
   const locked = useLockedMentions(text);
+  const sessions = useSessionSearch(text);
   return (
     <Composer
       {...props}
+      channels={channels && { ...channels, search: (q) => [...channels.search(q), ...sessions(q)] }}
       header={
         header || (finishing ? finishingHint : locked.length > 0 ? <TalkComposerHint agents={locked} /> : undefined)
       }
@@ -775,7 +799,7 @@ function DraftComposer({
 function QuoteBar({ name, onCancel }: { name: string; onCancel: () => void }) {
   const { t } = useTranslation();
   return (
-    <div className="composer-quote" data-esc-layer="">
+    <div className="composer-quote ac-iconline" data-esc-layer="">
       <Icon name="reply" size={16} />
       <span className="composer-quote__who">{t("channel.replyingTo", { name })}</span>
       <button type="button" className="composer-reply__close" aria-label={t("channel.cancelReply")} onClick={onCancel}>
@@ -911,6 +935,7 @@ export function ChannelPage({
           <EmptyState
             icon="channel"
             size="page"
+            title={t("channel.notFoundTitle")}
             actions={
               <Button asChild>
                 <Link to="/">{t("empty.goHome")}</Link>
@@ -966,7 +991,7 @@ export function ChannelSkeleton({
             <NavToggle />
             <Skeleton shape={dm === "agent" ? "square" : "circle"} width={36} height={36} />
             <div className="thread-head__text">
-              <span className="channel__skeleton-title">
+              <span className="channel__skeleton-title ac-captop">
                 <Skeleton width={140} height={14} />
               </span>
               <span className="channel__skeleton-meta">
@@ -1355,9 +1380,12 @@ function ChannelView({
       const box = composer.current;
       if (!box || box.disabled || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || composes(e)) return;
       if (!/^\S$/u.test(e.key) || typingInField(e.target) || box.closest("[data-voice]")) return;
-      // The innermost conversation the key landed in (a thread's panel sits inside its channel); none: the page's.
-      const at = e.target instanceof Element ? e.target.closest(".shell__main--chat") : null;
-      if (at ? at !== root.current : chrome?.panel || e.target !== document.body) return;
+      // The innermost conversation the key landed in (a thread's panel sits inside its channel); none: the page's. Its
+      // own row in the sidebar, clicked again, holds the focus and does nothing with a letter.
+      const on = e.target instanceof Element ? e.target : null;
+      const at = on?.closest(".shell__main--chat");
+      if (at ? at !== root.current : chrome?.panel || (on !== document.body && !on?.matches('a[aria-current="page"]')))
+        return;
       // A side panel over it (an agent's page, the search's results, its tasks) is not the conversation.
       const side = at && (e.target as Element).closest(".thread-panel");
       if (side && at.contains(side)) return;
@@ -1401,9 +1429,13 @@ function ChannelView({
   }, [channel.id, chrome?.header]);
   // An agent mentioned from outside the channel: offer to add it.
   const [offer, setOffer] = useState<string | null>(null);
+  // A thread of a DM tells whose it is by who is in it.
+  const peopleOnly =
+    Boolean(chrome?.dmPersonId) ||
+    (thread?.channelKind === "dm" && members.data?.some((m) => m.type === "agent") === false);
   const mentionSearch = useMentionSearch(
     chrome?.task ? undefined : members.data,
-    chrome?.dmAgentId || chrome?.dmPersonId ? "dm" : "channel",
+    peopleOnly ? "people" : chrome?.dmAgentId ? "dm" : "channel",
     offersEveryone(org, Boolean(chrome?.dmAgentId || chrome?.dmPersonId)),
   );
   const channelSearch = useChannelSearch();
@@ -1458,7 +1490,7 @@ function ChannelView({
     [t],
   );
   useChannelRealtime(org.id, channel.id, readable);
-  useNoAiAutoOpen(channel.id, isMember, chrome?.panel ? outerPanel : openAgentPanel);
+  useNoAiAutoOpen(channel.id, isMember);
 
   const channelAgents = useMemo(
     () =>
@@ -1943,6 +1975,8 @@ function ChannelView({
   const autoScrollUntil = useRef(0);
   // Where the last glide down was headed (its end then): the end moving past it is what the glide missed.
   const glideEnd = useRef(0);
+  // Until when the list lands at its end instead of gliding there (`toBottom`, sent from far up).
+  const landUntil = useRef(0);
   // The last wheel/touch/key/pointer on the list: scroll events without one are layout, not the person.
   const lastGesture = useRef(0);
   const markGesture = () => {
@@ -2141,7 +2175,8 @@ function ChannelView({
         return;
       }
     }
-    if (smooth && !reducedMotionRef.current && typeof el.scrollTo === "function") {
+    const lands = Date.now() < landUntil.current;
+    if (smooth && !lands && !reducedMotionRef.current && typeof el.scrollTo === "function") {
       autoScrollUntil.current = Date.now() + 600;
       glideEnd.current = el.scrollHeight - el.clientHeight;
       el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
@@ -2288,15 +2323,34 @@ function ChannelView({
   // in the exact commit they first mount (e.g., when `messages` arrives before `chrome.introPending` clears).
   const lastKey = repliesPending || introPending ? undefined : timeline.at(-1)?.key;
   const previousLastKey = useRef(lastKey);
-  /** The person asked for the end (the round button, "Fim da resposta", a correction sent). */
-  const toBottom = (smooth = false) => {
+  // A glide down from far up, asked for (`toBottom`): it starts once the list is back to its latest page.
+  const [leapAsked, setLeapAsked] = useState(0);
+  /**
+   * The person asked for the end (the round button, "Fim da resposta", a correction sent). From far up, what they just
+   * sent (`sent`) is there at once: a glide would keep it under the fold for about a second.
+   */
+  const toBottom = (smooth = false, sent = false) => {
+    const el = scroller.current;
+    const glide = smooth && !reducedMotion && typeof el?.scrollTo === "function";
+    // Far from the end, or away from the latest page, a glide would run through every row in the way, each drawn and
+    // measured as it passes: it froze and went on, again and again. Back to the latest page with its last rows drawn
+    // (as `trimNow`) instead, landed a screen above its end, and only that screen glides (`leapAsked`).
+    const leap =
+      glide && el !== null && (gap || leapsToEnd(el.scrollHeight - el.scrollTop - el.clientHeight, el.clientHeight));
     // Away from the latest page: back to it.
-    if (gap) dropOlder();
+    if (gap || (leap && older.length > 0)) dropOlder();
     markRead();
     setFar(false);
-    const el = scroller.current;
-    if (el) {
-      if (smooth && !reducedMotion && typeof el.scrollTo === "function") {
+    if (leap) {
+      landUntil.current = sent ? Date.now() + 600 : 0;
+      revealTo.current = null;
+      anchor.current = null;
+      setDrawnTop(null);
+      // Nothing follows the end on its own before the glide starts.
+      autoScrollUntil.current = Date.now() + 600;
+      setLeapAsked((n) => n + 1);
+    } else if (el) {
+      if (glide) {
         autoScrollUntil.current = Date.now() + 600;
         glideEnd.current = el.scrollHeight - el.clientHeight;
         el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
@@ -2353,6 +2407,29 @@ function ChannelView({
       if (newBlock) setUnseenRun(true);
     }
   }, [lastKey, slotsKey, messages.dataUpdatedAt, timeline.length]);
+  // After the rows' effect above: a glide it starts for a new last row is this one. Once per ask: `<Activity>` runs
+  // layout effects again on every reveal, where the person's own place is put back.
+  const leapDone = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per ask, with what the list holds then
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (leapAsked === leapDone.current || !el) return;
+    leapDone.current = leapAsked;
+    // Back from the page around a message, `toBottom` read the newest answer off that page's rows, and the rows' effect
+    // may have held the latest page's at its start: the end was asked for, as `toBottom` does from the latest page.
+    markRead();
+    stick.current = true;
+    setHold(false);
+    if (Date.now() < landUntil.current) {
+      autoScrollUntil.current = 0;
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+    el.scrollTop = el.scrollHeight - 2 * el.clientHeight;
+    autoScrollUntil.current = Date.now() + 600;
+    glideEnd.current = el.scrollHeight - el.clientHeight;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }, [leapAsked]);
 
   // A block's row draws only once it has something to show (`RunBlock`, `rowShows`): then what is on screen is measured
   // again.
@@ -2513,6 +2590,20 @@ function ChannelView({
         })),
     );
   }
+  // The skills on for the one agent spoken to here, read once a "/" starts the box.
+  const spokenTo = dmAgent ?? (talkable.length === 1 ? talkable[0] : undefined);
+  const typesCommand = useSyncExternalStore(draft.subscribe, () => draft.get().startsWith("/"));
+  const spokenSkills = useAgentSkills(org.id, spokenTo?.id ?? "", Boolean(spokenTo) && typesCommand);
+  if (spokenTo)
+    commands.push(
+      ...skillsInRun(spokenSkills.data ?? [], me.user.id).map((s) => ({
+        key: `skill:${s.id}`,
+        label: `/${s.name}`,
+        description: skillLine(s),
+        leading: <Icon name="bolt" size={16} />,
+        insert: `${commandPrefix}${t("composer.skillInsert", { name: skillTitle(s) })}`,
+      })),
+    );
   const createMission = useCreateMission(org.id);
   const missionControl = useMissionControl(org.id);
   /** `/mission`, `/stop`, `/pause`, `/resume`, `/summary`, `/plan`: nothing is posted. True when handled. */
@@ -2575,6 +2666,9 @@ function ChannelView({
   const [focusDone, setFocusDone] = useState(!focusMessageId);
   // The target whose page was asked for, and whether it came.
   const [around, setAround] = useState<{ id: string; done: boolean } | null>(null);
+  // The message last gone to, and whether it came: a page asked for on the way to another one lands, or fails, with
+  // nothing.
+  const goingTo = useRef({ id: focusMessageId, landed: false });
   const jumping = useRef(false);
   // A jump the app made on its own (to an unread thread's root): its target may be a row the conversation never draws
   // (an agent-only notice is a thread's root), so not finding it is no news to the person.
@@ -2646,6 +2740,7 @@ function ChannelView({
     // Lands once the rows are drawn (a new agent's DM holds them under its intro until its checklist's data is in).
     if (focusDone || !focusTarget || !serverRead || introPending) return;
     if (found) {
+      goingTo.current.landed = true;
       setFocusDone(true);
       // A search hit's Ir para: the message is there, so the panel over it goes (the header's field keeps the words).
       if (jumping.current && !panel) setSearchOpen(false);
@@ -2660,7 +2755,9 @@ function ChannelView({
       }
       return;
     }
+    const left = () => goingTo.current.id !== focusTarget;
     const missing = (error?: unknown) => {
+      if (left() || goingTo.current.landed) return;
       setFocusDone(true);
       const text =
         error === undefined || (error instanceof ApiError && error.status === 404)
@@ -2670,6 +2767,8 @@ function ChannelView({
       const quiet = jumping.current && quietJump.current;
       jumping.current = false;
       quietJump.current = false;
+      // The person is in another conversation by now: its screen says nothing of this one.
+      if (!scroller.current) return;
       // Pressed from here: the person stays where they were.
       if (pressed) {
         toast.show(text, "error");
@@ -2692,10 +2791,13 @@ function ChannelView({
     if (thread) {
       if (messages.isFetching) return;
       setAround({ id: focusTarget, done: false });
-      api.chat
-        .messages(org.id, channel.id, { around: focusTarget, limit: 1 })
+      readThreadBackTo(qc, api, org.id, channel.id, thread.id, focusTarget)
+        .then((read) => (read ? null : api.chat.messages(org.id, channel.id, { around: focusTarget, limit: 1 })))
         .then((page) => {
+          if (left()) return;
           setAround({ id: focusTarget, done: true });
+          // Older in this thread than what it opened with: here now, and lit above.
+          if (!page) return;
           if (!page.some((m) => m.id === focusTarget)) return missing();
           setFocusDone(true);
           // From a link (`?tm=` in the panel): Back would open the thread at it again and come right back here.
@@ -2714,7 +2816,14 @@ function ChannelView({
     setAround({ id: focusTarget, done: false });
     api.chat
       .messages(org.id, channel.id, { around: focusTarget, limit: FOCUS_PAGE, onCards: cardsInto(qc, org.id) })
-      .then((page) => {
+      .then(async (page) => {
+        await catchUpLatestTo(
+          qc,
+          org.id,
+          channel.id,
+          page.find((m) => m.id === focusTarget),
+        );
+        if (left()) return;
         showAround(page);
         setAround({ id: focusTarget, done: true });
       })
@@ -2724,10 +2833,14 @@ function ChannelView({
   const jumpTo = (messageId: string, quiet = false) => {
     quietJump.current = quiet;
     if (highlightMessage(scroller.current, messageId)) {
+      goingTo.current = { id: messageId, landed: true };
+      jumping.current = false;
+      setFocusDone(true);
       stick.current = false;
       if (!panel) setSearchOpen(false);
       return;
     }
+    goingTo.current = { id: messageId, landed: false };
     jumping.current = true;
     setAround(null);
     setFocusTarget(messageId);
@@ -2735,8 +2848,8 @@ function ChannelView({
     // One of the rows above the ones drawn (`revealAbove`): all of them, and the focus below lights it once they are.
     setDrawAll(true);
   };
-  // Opened with something unread that isn't at its end: a reply in a thread, one line under its root, maybe far
-  // above. That root comes into view, highlighted, instead of an end with nothing new. Once, with what was unread
+  // Opened with something unread that isn't at its end: a reply in a thread, one line under its root in the latest
+  // page. That root comes into view, highlighted, instead of an end with nothing new. Once, with what was unread
   // on opening (reading moves it).
   const [openedUnread] = useState(() => ({
     count: thread || focusMessageId || adjustThreadId ? 0 : (channel.unreadCount ?? dmRead?.unread ?? 0),
@@ -2750,7 +2863,10 @@ function ChannelView({
     threadLanded.current = true;
     // A thread made from a range has no root in the conversation (its marker stands there).
     const threads = (openThreads.data?.threads ?? []).filter((x) => !x.context);
-    const root = unreadThreadRootId(channelList.visible, threads, openedUnread.at, me.user.id);
+    // The latest page alone: older pages kept from an earlier visit would let a long-read root qualify.
+    const latest =
+      latestStart === undefined ? channelList.visible : channelList.visible.filter((m) => m.createdAt >= latestStart);
+    const root = unreadThreadRootId(latest, threads, openedUnread.at, me.user.id);
     if (root) jumpTo(root, true);
   }, [serverRead, openThreads.isSuccess, openThreads.isFetching, channelList]);
   // A message link to this same conversation (a pill) changes only `?m=`: the page stays, so jump to it.
@@ -2775,8 +2891,13 @@ function ChannelView({
     return () => window.removeEventListener(JUMP_TO_MESSAGE, jump);
   }, [inPanel]);
 
-  // Files for the next message: uploaded to the Drive (this channel) right away; sending waits for them.
-  const composerFiles = useComposerFiles(channel.id, () => composer.current?.focus());
+  // Files for the next message: uploaded to the Drive (this channel) right away; sending waits for them. Unsent, they
+  // wait here as the text does while another conversation is open.
+  const composerFiles = useComposerFiles(
+    channel.id,
+    () => composer.current?.focus(),
+    `${me.user.id}:${draftKeyOf(channel.id, thread?.id)}`,
+  );
   const files = composerFiles.items;
   const addFiles = composerFiles.onFiles;
   const dropFiles = composerFiles.drop;
@@ -2853,7 +2974,7 @@ function ChannelView({
         });
       return;
     }
-    toBottom(true);
+    toBottom(true, true);
     setDraft("");
     const meta = localMeta(quote, quote ? dir.authorName(quote.author, quote.meta) : "", attached);
     setQuote(null);
@@ -2889,7 +3010,7 @@ function ChannelView({
   // at once like any message I send. The tabs read the latest handler, so they stay the same across keystrokes.
   const sendMediaNow = useRef<(media: MessageMedia) => void>(() => {});
   sendMediaNow.current = (media) => {
-    toBottom(true);
+    toBottom(true, true);
     const meta: Record<string, unknown> = {
       ...localMeta(quote, quote ? dir.authorName(quote.author, quote.meta) : "", []),
       media,
@@ -2934,7 +3055,7 @@ function ChannelView({
             const typed = draft.get().trim();
             const found = looksLikeApiKey(typed);
             const text = found ? "" : typed;
-            toBottom(true);
+            toBottom(true, true);
             setQuote(null);
             if (found) setKeyAsk({ text: typed, found });
             else if (text) setDraft("");
@@ -2970,6 +3091,8 @@ function ChannelView({
                   run: () => void thisMac.openMicrophoneSettings().catch(() => {}),
                 });
               else toast.show(t("voice.blockedWeb"), "error");
+            } else if (notice === "asking") {
+              toast.show(t("voice.asking"));
             } else {
               toast.show(t(`voice.${notice}`), "error");
             }
@@ -3268,7 +3391,7 @@ function ChannelView({
     seeRequest: (id) => seeAsk(id),
     requestCorrection: (message, text) => {
       const handle = message.author.type === "agent" ? dir.agentById.get(message.author.id ?? "")?.handle : undefined;
-      toBottom(true);
+      toBottom(true, true);
       send(
         handle ? `@${handle} ${text}` : text,
         thread ? thread.id : (message.threadId ?? null),
@@ -3632,12 +3755,7 @@ function ChannelView({
                                   <EmptyState
                                     size="panel"
                                     icon="message"
-                                    // A DM with a person is about them: its agent everywhere else.
-                                    agent={
-                                      chrome?.dmPersonId
-                                        ? undefined
-                                        : (lookOf(dir.agentById.get(chrome?.dmAgentId ?? "")) ?? rightHandLook)
-                                    }
+                                    agent={lookOf(dir.agentById.get(chrome?.dmAgentId ?? "")) ?? rightHandLook}
                                     title={
                                       channel.can?.post === false
                                         ? t("chat.readOnlyEmpty")
@@ -3733,6 +3851,7 @@ function ChannelView({
                                 onSeeAsk={seeAsk}
                                 consultBlocks={consultGroups.nearEnd}
                                 handoffsInView={handoffsInView}
+                                messages={consultRows}
                               />
                             )}
                           </section>
@@ -3783,6 +3902,7 @@ function ChannelView({
                             onSeeWaiting={seeWaiting}
                             consultBlocks={consultGroups.nearEnd}
                             handoffsInView={handoffsInView}
+                            messages={consultRows}
                             member={isMember}
                           />
                           {/* Requests from elsewhere have no row to leave a stub in. They share the local dock. */}
@@ -3839,7 +3959,7 @@ function ChannelView({
                               {actions.quote && (
                                 <QuoteSelection
                                   scope={scroller}
-                                  onQuote={(text, messageId) => actions.quote?.(text, { kind: "message", messageId })}
+                                  onQuote={(text, source) => actions.quote?.(text, source)}
                                 />
                               )}
                               <div data-docked-field="">
@@ -3848,7 +3968,7 @@ function ChannelView({
                                   handed={handed}
                                   uploading={uploading}
                                   finishingHint={
-                                    <div className="composer-quote" role="note">
+                                    <div className="composer-quote ac-iconline" role="note">
                                       <Icon name="edit" size={16} />
                                       <span className="composer-quote__who">{t("teamPlan.firstTask.finish")}</span>
                                     </div>
@@ -4103,6 +4223,7 @@ function ChannelView({
                       chrome?.composerTarget || (thread?.channelKind ?? "channel") !== "channel" ? null : channel.name
                     }
                     consultationId={consultId}
+                    dmAgentId={chrome?.dmAgentId}
                     group={consult?.group}
                     onClose={() => setConsult(null)}
                     // The composer takes the focus once the dialog is gone: its trap would hold it while open.
@@ -4872,9 +4993,9 @@ function ChoiceReply({ body, meta }: { body: string; meta: Record<string, unknow
 }
 
 /**
- * Under a stopped answer: "Parado por você · Continuar", or "No limite de passos · Continuar" under the
- * reply of a run that reached its step limit, or just Continuar under the end of a long work its AI provider failed. Continuar starts a new run of the same agent from where it
- * stopped; it goes away for everyone once someone pressed it.
+ * Under a stopped answer: "Parado por você · Continuar", or just Continuar under the end of a long work its AI
+ * provider failed. Continuar starts a new run of the same agent from where it stopped; it goes away for everyone once
+ * someone pressed it.
  */
 function StoppedLine({
   runId,
@@ -4891,11 +5012,8 @@ function StoppedLine({
   byAgentId?: string | null;
   /** Nobody stopped it: why (`run.agent_archived`…), said in the person's language. */
   code?: string | null;
-  /**
-   * The run ended at its step limit, or because it got stuck (`meta.stepLimit`), or its long work failed on its AI
-   * provider (`meta.workEnd`, whose text already says so): nobody stopped it.
-   */
-  limit?: "steps" | "stuck" | "failed";
+  /** Its long work failed on its AI provider (`meta.workEnd`, whose text already says so): nobody stopped it. */
+  limit?: "failed";
   /** Who may continue: the same people who may stop it. */
   owner: { agentId: string; channelId: string; threadId: string; triggerMessageId?: string | null } | null;
   /** The stopped reply, once it is saved (its meta says when it was continued). */
@@ -4910,17 +5028,11 @@ function StoppedLine({
   const stop = useStopNotice(runId);
   // The agent works here again, or wrote after the stop: it went on, so the stop is over and offers nothing.
   const movedOn = useStopMovedOn(runId);
-  // Its words when no person stopped it: the step limit, stuck, or its cause (an archived agent, a closed workspace);
-  // long work its provider cut off says it in its text.
-  const fallback = limit
-    ? limit === "failed"
-      ? null
-      : t(limit === "stuck" ? "run.stuck" : "run.stepLimit")
-    : !byUserId && !stop
-      ? (runErrorText(t, code) ?? t("run.stopped"))
-      : null;
+  // Its words when no person stopped it: its cause (an archived agent, a closed workspace); long work its provider cut
+  // off says it in its text.
+  const fallback = limit ? null : !byUserId && !stop ? (runErrorText(t, code) ?? t("run.stopped")) : null;
   const said = Boolean(stop || byUserId || fallback);
-  // Only a run a person stopped, one at its step limit, or long work its provider cut off, picks up again.
+  // Only a run a person stopped, or long work its provider cut off, picks up again.
   const can = Boolean(
     runId && (byUserId || stop || limit) && owner && !continued && !movedOn && canStop(owner, message),
   );
@@ -4936,7 +5048,8 @@ function StoppedLine({
         )}
         {owner && (
           <FailedRunFix
-            code={workContinuable(message?.meta)?.code}
+            code={failedContinuable(message?.meta)?.code}
+            params={failedContinuable(message?.meta)?.params}
             agentId={owner.agentId}
             className="ac-receipt__action"
           />
@@ -4978,8 +5091,6 @@ function useAfter(ms: number, on: boolean) {
   }, [ms, on]);
   return on && late;
 }
-
-const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((x) => b.has(x));
 
 /**
  * The live blocks (`data-run-id`, or another `data-*` attribute's values) at least partly inside the scroller: measured
@@ -5100,6 +5211,8 @@ interface WorkHere {
   consultBlocks: ReadonlySet<string>;
   /** Hand-offs whose line under the reply that handed them is on screen: it says them, with its own Ver. */
   handoffsInView: ReadonlySet<string>;
+  /** The conversation's messages: the long works among them whose card is further up (`worksBelow`). */
+  messages: readonly MessageType[];
 }
 
 /**
@@ -5107,16 +5220,22 @@ interface WorkHere {
  * then agents at work), and apart from them the people typing or recording, for the line above the composer. A person
  * stays there `TYPING_LINGER_MS` past their last frame. Ticks each second while someone is.
  */
-function useWorkHere({ channelId, threadId, visible, pendingAsks, consultBlocks, handoffsInView }: WorkHere) {
+function useWorkHere({ channelId, threadId, visible, pendingAsks, consultBlocks, handoffsInView, messages }: WorkHere) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const all = useStreams((s) => runsInChannel(s, channelId).filter((r) => visible?.current(r) ?? true), sameRuns);
   const runs = all.filter((r) => r.status !== "failed");
+  // Long work whose card what came after pushed up (ADR 0121): the last row speaks for it too.
+  const aside = useStreams((s) => s.aside);
+  const works = useMemo(
+    () => worksBelow(t, messages, threadId, all, (id) => aside?.[id]),
+    [t, messages, threadId, all, aside],
+  );
   const typing = useLive((s) => s.typing[channelId]);
   // Ticks while someone is on it (a question out counts: seen on the last render).
   const asking = useRef(false);
-  const now = useSecond(runs.length > 0 || Boolean(typing) || asking.current);
+  const now = useSecond(runs.length > 0 || works.length > 0 || Boolean(typing) || asking.current);
   // An agent asking another one: "Dev está perguntando ao Infra… 0:12" (its run pauses meanwhile).
   const heard = useLive(
     (s) => consultsIn(s.consults, channelId, now).filter((c) => visible?.current(c) ?? true),
@@ -5149,9 +5268,9 @@ function useWorkHere({ channelId, threadId, visible, pendingAsks, consultBlocks,
   const ids = typingIn({ [channelId]: typing ?? {} }, channelId, now - TYPING_LINGER_MS, me.user.id, threadId);
   const agentName = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
   const personName = (id: string) => dir.memberById.get(id)?.name;
-  const entries = barEntries(runs, [], agentName, personName, consults);
+  const entries = barEntries([...works, ...runs], [], agentName, personName, consults);
   const people = barEntries([], ids, agentName, personName);
-  return { runs, entries, people, now };
+  return { runs, works, entries, people, now };
 }
 
 /**
@@ -5253,18 +5372,20 @@ function ActivityBar({
  * the agent at work in its face's column, in its aura, with the app it is in now as a mark on the face's corner
  * (`barApp`), then one line that says only what it does now ("Nina consultando o Email · 12 s"), a light running
  * across its words. No stop (the composer's is there) and no trail of what it did: its reply's block shows that once
- * it posts. With several at work the line says them all and each face wears its own aura, all in the same tile. Only
+ * it posts. The sites it reads stand under the line (`WebSites`). With several at work the line says them all and their faces stand as one group in that column, each a
+ * little over the one before it in its own aura. Only
  * agents: people typing are the line above the composer (`ActivityBar`). A question or hand-off out keeps its own
- * phrase, time and "Ver".
+ * phrase, time and "Ver". Long work whose card is further up has its "Ver" too, to that card (`worksBelow`).
  */
 function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) => void }) {
   const { t, i18n } = useTranslation();
   const look = useContext(MessageLookContext);
-  const { runs, entries, now } = useWorkHere(here);
+  const { runs, works, entries, now } = useWorkHere(here);
   const agents = entries.filter((e) => e.type === "agent");
   const lead = agents[0];
   // The time, the step and the app are one agent's: with several, the line can't say whose.
-  const solo = agents.length === 1 && lead ? runs.find((r) => r.agentId === lead.id) : undefined;
+  const work = agents.length === 1 && lead ? works.find((r) => r.agentId === lead.id) : undefined;
+  const solo = work ?? (agents.length === 1 && lead ? runs.find((r) => r.agentId === lead.id) : undefined);
   const step = solo && lead && !lead.consult ? barStep(t, solo, i18n.language, now) : null;
   const app = solo && step !== null ? barApp(solo, now) : null;
   // One agent's question or hand-off still out (ADR 0095 addendum): the consulted agent's state, its time, and "Ver",
@@ -5272,12 +5393,16 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
   const consult = agents.length === 1 && lead?.consult?.status === "asking" ? lead.consult : undefined;
   const consultAsk = consult?.yours ? askOf(here.pendingAsks, consult.to, consult.toRun) : null;
   const consultTime = barConsultTime(i18n.language, consult, now);
-  const openTalk = useChannelActions()?.openConsultation;
+  const actions = useChannelActions();
+  const openTalk = actions?.openConsultation;
   const seeConsult = consultAsk
     ? () => onSeeAsk(consultAsk.ask.id)
     : consult?.id && openTalk
       ? () => openTalk(consult.id as string)
       : undefined;
+  // Long work: its card up there, with its task, its latest steps and its Stop.
+  const seeWork = work && step !== null && actions?.jumpTo ? () => actions.jumpTo?.(work.anchorId) : undefined;
+  const see = seeConsult ?? seeWork;
   const consultTip =
     consult?.kind === "note" && lead
       ? t("chat.consult.handedOff", { to: consult.toName, from: lead.name, context: agentGrammar(lead.name).context })
@@ -5287,24 +5412,25 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
   const openBrowser = browsing ? () => requestBrowserCard({ agentId: browsing.agentId }) : undefined;
   // Its last code and that code's output, from its first command until its reply: "See code" stays between two
   // commands (and the code stays open, showing the last one), or the row would change under the pointer each time.
-  const code = solo && step !== null ? lastCodeCall(solo) : undefined;
+  const code = solo && !work && step !== null ? lastCodeCall(solo) : undefined;
   const [codeOpenFor, setCodeOpenFor] = useState<string | null>(null);
   const codeOpen = Boolean(code) && codeOpenFor === solo?.runId;
   if (entries.length === 0) return null;
   // The face's column holds whoever does the work, in its aura while it works: the agent at work, or the one a
-  // question or hand-off went to (its own wait holds it still). The line names both and never repeats a face: its
-  // small faces are the others at it.
+  // question or hand-off went to (its own wait holds it still). The line names both and never repeats a face: the
+  // others in its group are the others at it.
   const worker = consult ? { id: consult.to, name: consult.toName } : lead;
   const atWork = consult ? !consult.yours && !consult.wait : Boolean(lead);
   const faces = barFaces(entries).filter((e) => e !== lead);
   // Compacta's rows have small faces (18): its faces take that size, on the rows' columns (`chat/looks.css`).
-  const small = look?.style === "compact";
+  const size = look?.style === "compact" ? "xs" : undefined;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the globe button inside is the keyboard way; the row is a bigger target
     // biome-ignore lint/a11y/useKeyWithClickEvents: same
     <div
       className="working-tail"
       data-browser={openBrowser ? true : undefined}
+      data-several={faces.length > 0 ? true : undefined}
       onClick={
         openBrowser
           ? (e) => {
@@ -5318,12 +5444,18 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
       <div className="working-tail__face" aria-hidden="true">
         {worker && (
           <span className="working-tail__who">
-            <AgentAvatar
-              agentId={worker.id}
-              name={worker.name}
-              size={small ? "xs" : undefined}
-              state={atWork ? (consult ? "thinking" : "writing") : consult?.yours ? "waiting" : "idle"}
-            />
+            <AvatarStack framed>
+              <AgentAvatar
+                key={worker.id}
+                agentId={worker.id}
+                name={worker.name}
+                size={size}
+                state={atWork ? (consult ? "thinking" : "writing") : consult?.yours ? "waiting" : "idle"}
+              />
+              {faces.map((e) => (
+                <AgentAvatar key={e.id} agentId={e.id} name={e.name} size={size} state="writing" />
+              ))}
+            </AvatarStack>
             {app && <WorkingApp key={app.service ?? app.app} app={app} />}
           </span>
         )}
@@ -5338,7 +5470,6 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
           {/* What it says, wrapping whole pieces when short of room; its globe and "Ver" end the line, never wrapped
               away alone. */}
           <span className="working-tail__words">
-            <WorkingStack entries={entries} faces={faces} small={small} />
             {/* The phrase turns: the old one leaves upward, the new one comes from below. Names in ink. */}
             <span className="ac-typing__text" title={consultTip}>
               {step !== null && lead ? <BarStep name={lead.name} step={step} /> : <BarPhrase entries={entries} />}
@@ -5373,15 +5504,16 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
               onClick={openBrowser}
             />
           )}
-          {seeConsult && (
+          {see && (
             <>
               <span className="ac-typing__sep" aria-hidden="true" />
-              <button type="button" className="ac-typing__see" onClick={seeConsult}>
+              <Button variant="bare" className="ac-typing__see" onClick={see}>
                 {t("run.strip.see")}
-              </button>
+              </Button>
             </>
           )}
         </div>
+        {solo && step !== null && <WebSites run={solo} />}
         {code && codeOpen && (
           <div className="working-tail__code">
             <CodePanel code={code.code} output={code.output} live={code.running} header={code.code.language} />
@@ -5528,11 +5660,8 @@ export const TimelineMessage = memo(function TimelineMessage({
         : null,
     [foldsTalk, m, body, dir.agentByHandle],
   );
-  // The reply of a run that reached its step limit, or that stopped because it got stuck: Continuar under it too.
-  const ended = stopped.canceled ? undefined : (m.meta?.stepLimit as { stuck?: unknown } | undefined);
-  const atLimit = ended ? (ended.stuck === true ? "stuck" : "steps") : undefined;
-  // A long work's end after its AI provider failed: Continuar under it as well.
-  const providerCut = m.author.type === "agent" && Boolean(workContinuable(m.meta));
+  // A long work's end after its AI provider failed, or an answer cut off midway: Continuar under it as well.
+  const providerCut = m.author.type === "agent" && Boolean(failedContinuable(m.meta));
 
   // From the conversation: a row that read the channels list would draw again at every unread count that moves.
   const channelName = actions?.channelName;
@@ -5570,6 +5699,19 @@ export const TimelineMessage = memo(function TimelineMessage({
           @{shown}
         </Mention>
       </ProfileTrigger>
+    );
+  };
+  // A session of someone's coding app, by the name it had when the message was written.
+  const sessionsHere = codingMentionsOf(m.meta);
+  const renderRef = (name: string, text: string, key: string) => {
+    const session = codingMentionIn(sessionsHere, name, channelRefsOf(m.meta));
+    return (
+      session && (
+        <Fragment key={key}>
+          <CodingRef mention={session.mention} readOnly={readOnly} />
+          {text.slice(1 + session.name.length)}
+        </Fragment>
+      )
     );
   };
   const meta = m.meta ?? {};
@@ -5643,16 +5785,10 @@ export const TimelineMessage = memo(function TimelineMessage({
   const acknowledgement = codingAcknowledged(m);
   const codingCard = coding && !acknowledgement;
   const codingEntry = coding && (
-    <CodingTaskCard
-      agent={name}
-      key={coding}
-      id={coding}
-      message={m}
-      fallback={body}
-      readOnly={readOnly}
-      thread={ownThread}
-    />
+    <CodingTaskCard key={coding} id={coding} message={m} fallback={body} readOnly={readOnly} />
   );
+  // Never between an agent's "I'll look into it" and the session it opened.
+  const pushOffer = pushAsk?.messageId === m.id && !readOnly && <PushAskInline agent={agent} onClose={pushAsk.close} />;
   const codeSuggestion = m.author.type === "agent" && !m.local ? codeSuggestionOf(meta) : null;
   // Preparing the mission's copy of the project failed (ADR 0044): the card with "Tentar de novo".
   const missionSetup = missionSetupOf(meta);
@@ -5710,9 +5846,6 @@ export const TimelineMessage = memo(function TimelineMessage({
   const noAi = m.author.type === "agent" && noAiCardOf(meta) !== null;
   // An agent's card whose button opens the app's own dialog, filled in ("Conectar uma IA para Ada").
   const actionCard = m.author.type === "agent" && actionCardOf(meta) !== null;
-  // A card whose message's words carry what it means (Lodi's week, why an agent gave no answer): the text in a
-  // bubble where words go, the card under it.
-  const cardWords = actionCard && cardKeepsWords(actionCardOf(meta));
   // "I'll answer when the plan resets": "Don't run it" while that run still waits.
   const usageWait = m.author.type === "agent" ? usageWaitOf(meta) : null;
   // A picture or PDF it opened reached its AI as text only: "Trocar modelo" under the reply that says so.
@@ -5765,7 +5898,7 @@ export const TimelineMessage = memo(function TimelineMessage({
       !issueWork &&
       !waitNotice &&
       !noAi &&
-      !(actionCard && !cardWords) &&
+      !actionCard &&
       // A question's card already says it: its own text isn't repeated above.
       !(question && body.trim() === question.text.trim()) &&
       !(voice && !body.trim()) &&
@@ -5808,7 +5941,7 @@ export const TimelineMessage = memo(function TimelineMessage({
           {name}
         </ProfileTrigger>
         {/* The author's written status: its emoji, its words on hover (ADR 0084). */}
-        <AuthorStatus actor={{ type: m.author.type, id: m.author.id }} />
+        {m.author.type === "person" && <AuthorStatus userId={m.author.id} />}
       </>
     ) : (
       name
@@ -5845,6 +5978,9 @@ export const TimelineMessage = memo(function TimelineMessage({
     headLook === "bubbles" && bodyShown && !quoted && !media && !voice && !choiceReply && hasMediaCaption(fileCards);
   const caption = captioned ? (own ? "end" : "start") : undefined;
   const attachments = fileCards.length > 0 && <MessageFileCards refs={fileCards} caption={caption} />;
+  // Sent with no words, a picture or a file holds the time a bubble would.
+  const timeUnder =
+    !live && !bodyShown && !voice && !laterBubble && changes.length === 0 && Boolean(media || attachments);
   // A run of rows shares its app (`sameByline`): its "via" line stands once, where the run's time is seen. Under the
   // last bubble, or my last row in Confortável, else on the first row's head.
   const footsRun = rowLook?.style === "bubbles" || (own && (rowLook?.style ?? "comfortable") === "comfortable");
@@ -5908,6 +6044,7 @@ export const TimelineMessage = memo(function TimelineMessage({
         own={own}
         run={run}
         bare={waiting || (!bodyShown && !voiceInBubble)}
+        timeUnder={timeUnder}
         bubbleTail={changes.length > 0 || laterBubble}
         quote={
           quoted || liveRef || outside.length > 0 ? (
@@ -6049,7 +6186,9 @@ export const TimelineMessage = memo(function TimelineMessage({
                         : t("channel.runFailedNoReason", { agent: name }))}
                   </span>
                 </p>
-                {live.agentId && <FailedRunFix code={live.errorCode} agentId={live.agentId} />}
+                {live.agentId && (
+                  <FailedRunFix code={live.errorCode} params={live.errorParams} agentId={live.agentId} />
+                )}
                 <CloseButton onClick={() => dismissRun(live.runId)} />
               </div>
             )}
@@ -6068,8 +6207,8 @@ export const TimelineMessage = memo(function TimelineMessage({
               {(bodyShown || voiceInBubble) && (
                 <MessageText
                   key="body"
+                  data-quiet={workOver || undefined}
                   style={{
-                    opacity: workOver ? 0.6 : undefined,
                     borderStartStartRadius: caption === "start" ? "var(--bubble-r-joined)" : undefined,
                     borderStartEndRadius: caption === "end" ? "var(--bubble-r-joined)" : undefined,
                   }}
@@ -6089,6 +6228,7 @@ export const TimelineMessage = memo(function TimelineMessage({
                           resolveMention={dir.mentionName}
                           mentionTone={dir.mentionTone}
                           renderMention={renderMention}
+                          renderRef={renderRef}
                           wikiLink={renderWikiLink}
                           channelRefs={channelRefsOf(m.meta)}
                           accent={colorOf(agent)}
@@ -6114,13 +6254,13 @@ export const TimelineMessage = memo(function TimelineMessage({
               {m.author.type === "agent" && meta.speedFallback === true && <SpeedFallbackLine agent={agent} />}
               {m.author.type === "agent" && standIn && <ModelStandInLine text={standIn} agent={agent} meta={meta} />}
               {spilled && <SpilledLine text={spilled} />}
-              {(stopped.canceled || atLimit || providerCut) && (
+              {(stopped.canceled || providerCut) && (
                 <StoppedLine
                   runId={m.agentRunId}
                   byUserId={stopped.byUserId}
                   byAgentId={stopped.byAgentId}
                   code={stopped.code}
-                  limit={providerCut ? "failed" : atLimit}
+                  limit={providerCut ? "failed" : undefined}
                   owner={
                     m.author.type === "agent" && m.author.id
                       ? { agentId: m.author.id, channelId: m.channelId, threadId: m.threadId ?? m.id }
@@ -6206,7 +6346,9 @@ export const TimelineMessage = memo(function TimelineMessage({
               {issueWork && (
                 <IssueWorkCard work={issueWork} authorId={m.author.type === "person" ? (m.author.id ?? null) : null} />
               )}
+              {m.author.type === "agent" && !m.local && <ReplyWidgets meta={m.meta} />}
               {!captioned && attachments}
+              {timeUnder && <MessageTimeUnder />}
               {/* What waits for a person's click comes last, after the words. */}
               {approvalId && (
                 <MessageApproval messageId={m.id} approvalId={approvalId} agent={agent} members={dir.memberById} />
@@ -6224,7 +6366,7 @@ export const TimelineMessage = memo(function TimelineMessage({
               {actionCard && <ActionCard message={m} />}
               {filesFix && m.author.id && <FailedRunFix code={filesFix} agentId={m.author.id} />}
               {m.author.type === "agent" && !m.local && m.meta?.replyChips ? <ReplyChips message={m} /> : null}
-              {pushAsk?.messageId === m.id && !readOnly && <PushAskInline agent={agent} onClose={pushAsk.close} />}
+              {!(acknowledgement && inChannel) && pushOffer}
               {usageWait?.closed ? (
                 <UsageWaitClosed message={m} wait={{ ...usageWait, closed: usageWait.closed }} />
               ) : (
@@ -6265,7 +6407,12 @@ export const TimelineMessage = memo(function TimelineMessage({
               {/* Everyone's reactions (👍/👎 on an agent's reply are its feedback, in the same pills). */}
               {!m.local && !readOnly && <MessageReactions reactions={reactions} />}
               {/* A "Responder" thread went on from here: its line (opens the panel). */}
-              {acknowledgement && inChannel && codingEntry}
+              {acknowledgement && inChannel && (
+                <>
+                  {codingEntry}
+                  {pushOffer}
+                </>
+              )}
               {threadLine && !talkFile && !coding && (!inWorkThread(m.longWork) || workOver) && (
                 <ThreadReplyLine thread={threadLine.thread} count={threadLine.count} />
               )}
@@ -6584,8 +6731,10 @@ function ChannelDetails({
       searchLabel={t("channel.detailsSearch")}
       searchPlaceholder={t("channel.detailsSearch")}
       isEmpty={roster.isSuccess && shown.length === 0 && Boolean(needle)}
-      emptyText={t("channel.detailsEmpty", { q })}
+      emptyText={t("common.noMatch", { q })}
     >
+      {roster.isLoading && <LoadingList count={3} />}
+      {roster.isError && !roster.data && <ErrorState error={roster.error} onRetry={() => void roster.refetch()} />}
       <p className="member-caption">
         {t(channel.visibility === "public" ? "channelMembers.captionOpen" : "channelMembers.caption")}
       </p>
@@ -6718,8 +6867,11 @@ function ChannelDetails({
           setPage("main");
         }}
         subtitle={
-          editable && page !== "main"
-            ? t(modeKey(org, "channel.detailsTitle"), { channel: channel.name })
+          editable
+            ? // The rows on its first page already say who may see it and how many are in it.
+              page === "main"
+              ? undefined
+              : t(modeKey(org, "channel.detailsTitle"), { channel: channel.name })
             : // Its department only when it has one, and how many are in it once that is known.
               [
                 sectorName,
@@ -6779,12 +6931,13 @@ function ChannelDetails({
                     value={name}
                     maxLength={groupName ? 80 : undefined}
                     onChange={(e) => {
-                      setName(groupName ? toGroupName(e.target.value) : toChannelName(e.target.value));
+                      setName(typedName(e.target.value, e.nativeEvent, groupName));
                       setNameError(undefined);
                     }}
+                    onCompositionEnd={(e) => setName(typedName(e.currentTarget.value, null, groupName))}
                     onBlur={saveName}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") e.currentTarget.blur();
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
                     }}
                     autoComplete="off"
                   />
@@ -7021,6 +7174,7 @@ function AddMembersDialog({
                 : t("channelMembers.addEveryone", { org: org.name, channel: channel.name })}
             </p>
           )}
+          <RightHandPickRow query={q} />
           <MemberPickerRows
             rows={rows}
             selected={selected}

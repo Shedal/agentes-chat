@@ -874,11 +874,31 @@ test("a run with nothing moving in it for 20 minutes is let go, and the next slo
 
   // The stuck run ended (`stalled`) instead of holding the routine, and its agent run was stopped quietly.
   expect(await ledger()).toEqual([
-    ["canceled", "stalled"],
+    ["failed", "stalled"],
     ["started", null],
   ]);
   const runs = await f.db.select().from(schema.agentRuns).orderBy(schema.agentRuns.createdAt);
   expect(runs.map((r) => r.status)).toEqual(["canceled", "queued"]);
+});
+
+test("a run waiting on a long command is at work until the command's own time is up", async () => {
+  f = await setup();
+  const { deps, id, leave, ledger } = await routineWithRun();
+  const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
+  await leave("started", minutesAgo(45));
+  const [rr] = await f.db.select().from(schema.routineRuns).where(eq(schema.routineRuns.id, id));
+  const step = (kind: "tool_call" | "tool_result", seq: number, data: Record<string, unknown>, createdAt: Date) =>
+    f.db
+      .insert(schema.agentRunSteps)
+      .values({ orgId: f.org.id, runId: rr?.agentRunId ?? "", seq, kind, data, createdAt });
+  const command = { name: "run_code", input: { timeout_seconds: 1800 } };
+  await step("tool_call", 9001, { toolUseId: "long", ...command }, minutesAgo(40));
+  // 40 minutes into a command of 30: the 20 quiet ones count from its end.
+  expect(await reapRoutineRuns(deps)).toBe(0);
+  // Answered 25 minutes ago and nothing since: quiet from there.
+  await step("tool_result", 9002, { toolUseId: "long" }, minutesAgo(25));
+  expect(await reapRoutineRuns(deps)).toBe(1);
+  expect(await ledger()).toEqual([["failed", "stalled"]]);
 });
 
 test("the sweep lets a quiet run go even when no new slot wants its place", async () => {
@@ -888,7 +908,7 @@ test("the sweep lets a quiet run go even when no new slot wants its place", asyn
 
   expect(await reapRoutineRuns(deps)).toBe(1);
 
-  expect(await ledger()).toEqual([["canceled", "stalled"]]);
+  expect(await ledger()).toEqual([["failed", "stalled"]]);
   const [rr] = await f.db.select().from(schema.routineRuns);
   expect(rr?.finishedAt).not.toBeNull();
   // A run still moving is left alone: the rule is silence, not age.

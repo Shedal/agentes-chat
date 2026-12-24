@@ -43,6 +43,7 @@ import {
   recoverStaleRuns,
   storeOwnUsage as reportOwnUsage,
   resumeBudgetWaits,
+  resumePlanWaits,
   runRoutineNow,
   setAgentBrain,
   stopRun,
@@ -506,7 +507,7 @@ test("runs waiting on one plan resume 60 s apart, people's first; a resume still
   expect(await at(a?.id)).toBe(reset + RESUME_AFTER_MS + 2 * RESUME_GAP_MS);
 
   // Its job runs while the plan is still at its limit: it parks again, with no second note.
-  await drainOutbox(f.db, handlers, { now: new Date(reset + RESUME_AFTER_MS + 1000) });
+  await drainOutbox(f.db, handlers, { now: new Date(reset + RESUME_AFTER_MS + 1000), maxBatches: 5 });
   const again = (await runs(f)).find((r) => r.id === b?.id);
   expect(again?.status).toBe("waiting_input");
   expect(await notes(f, "plan_limit_wait", roots[1])).toHaveLength(1);
@@ -533,7 +534,7 @@ test("a plan still silent about its reset after a day: the agent's owner hears i
       .update(schema.agentRuns)
       .set({ transcript: t as never })
       .where(eq(schema.agentRuns.id, run?.id ?? ""));
-    await drainOutbox(f.db, handlers, { now: later(3 * 3600_000) });
+    await drainOutbox(f.db, handlers, { now: later(3 * 3600_000), maxBatches: 5 });
   };
   await waitedADay();
   const [notice] = await heard();
@@ -634,7 +635,7 @@ test("a routine waiting on the plan says so in Rotinas, not running, and its peo
     f.db.select().from(schema.notifications).where(eq(schema.notifications.kind, "routine_waiting_plan"));
   expect((await heard()).map((n) => n.userId)).toEqual([f.owner.id]);
   // Its resume finds the plan still limited: it parks again, and nobody hears it twice.
-  await drainOutbox(f.db, handlers, { now: later(3600_000 + RESUME_AFTER_MS + 1000) });
+  await drainOutbox(f.db, handlers, { now: later(3600_000 + RESUME_AFTER_MS + 1000), maxBatches: 5 });
   expect((await runs(f))[0]?.status).toBe("waiting_input");
   expect((await heard())[0]?.count ?? 1).toBe(1);
   expect(await heard()).toHaveLength(1);
@@ -714,13 +715,13 @@ test("a routine slot that waited on the plan past 12 hours is missed for the pla
       .where(eq(schema.agentRuns.id, r?.id ?? ""));
   };
   await setCut(true);
-  await drainOutbox(f.db, handlers, { now: later(3600_000 + RESUME_AFTER_MS + 1000) });
+  await drainOutbox(f.db, handlers, { now: later(3600_000 + RESUME_AFTER_MS + 1000), maxBatches: 5 });
   expect((await runs(f))[0]?.status).toBe("waiting_input");
   const [open] = await f.db.select().from(schema.routineRuns);
   expect(open?.status).not.toBe("missed");
 
   await setCut(false);
-  await drainOutbox(f.db, handlers, { now: later(2 * 3600_000 + RESUME_AFTER_MS + 1000) });
+  await drainOutbox(f.db, handlers, { now: later(2 * 3600_000 + RESUME_AFTER_MS + 1000), maxBatches: 5 });
   const [missed] = await f.db.select().from(schema.routineRuns);
   expect([missed?.status, missed?.code]).toEqual(["missed", "waiting_plan_late"]);
 });
@@ -2405,6 +2406,67 @@ test("a wait woken into the same limit backs off to its own reset, with no new n
   expect(await wakePlanWaits(f.db, f.org.id, key, model, Date.now() + REPARK_STEADY_MS + 1000)).toEqual([
     first?.id ?? "",
   ]);
+});
+
+test("asked to go on, a run parked on its plan's limit asks the plan again: refused, it waits as before, quietly", async () => {
+  f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
+  await computerAgent(f);
+  const reset = later(3600_000).toISOString();
+  const { brain, seen } = scripted((n) =>
+    n < 2
+      ? [
+          { type: "limit", resetsAt: reset },
+          { type: "error", code: "plan_limit", message: "You've hit your session limit", worked: false },
+        ]
+      : [{ type: "done", text: "Voltei." }],
+  );
+  const handlers = handlersWith(f, brain);
+  await post(f, "@dev oi");
+  await drainOutbox(f.db, handlers);
+  const goOn = (userId: string) => resumePlanWaits({ db: f.db, pubsub: f.pubsub }, userId, f.org.id, f.agent.id);
+
+  // Someone who may not press Continue now may not do it by asking either.
+  const other = await addMember(f.db, f.org.id, "member", "caio");
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, userId: other.id });
+  await expect(goOn(other.id)).rejects.toMatchObject({ code: "run.answer_forbidden" });
+  await drainOutbox(f.db, handlers);
+  expect(seen).toHaveLength(1);
+
+  expect(await goOn(f.owner.id)).toBe(1);
+  await drainOutbox(f.db, handlers);
+  expect(seen).toHaveLength(2);
+  const [again] = await runs(f);
+  expect(again?.status).toBe("waiting_input");
+  expect(waitOf(again)).toMatchObject({ code: "plan_limit", resetsAt: reset });
+  expect(await notes(f, "plan_limit_wait")).toHaveLength(1);
+
+  expect(await goOn(f.owner.id)).toBe(1);
+  await drainOutbox(f.db, handlers);
+  expect(seen).toHaveLength(3);
+  expect((await runs(f))[0]?.status).toBe("done");
+  expect(await goOn(f.owner.id)).toBe(0);
+});
+
+test("asked to go on in a conversation the person can't read, nothing is woken nor told", async () => {
+  f = await setup({ reply: () => ({ chunks: ["pela API"] }) });
+  await computerAgent(f);
+  const { brain, seen } = scripted(() => [
+    { type: "limit", resetsAt: later(3600_000).toISOString() },
+    { type: "error", code: "plan_limit", message: "You've hit your session limit", worked: false },
+  ]);
+  const handlers = handlersWith(f, brain);
+  const secret = await createChannel(f.db, f.owner.id, f.org.id, { name: "reservado", visibility: "private" });
+  await f.db
+    .insert(schema.channelMembers)
+    .values({ orgId: f.org.id, channelId: secret.id, agentId: f.agent.id })
+    .onConflictDoNothing();
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, secret.id, { body: "@dev oi" });
+  await drainOutbox(f.db, handlers);
+  expect((await runs(f)).map((r) => r.status)).toEqual(["waiting_input"]);
+  const other = await addMember(f.db, f.org.id, "member", "caio");
+  expect(await resumePlanWaits({ db: f.db }, other.id, f.org.id, f.agent.id)).toBe(0);
+  await drainOutbox(f.db, handlers);
+  expect(seen).toHaveLength(1);
 });
 
 describe("a model its plan's live list dropped", () => {

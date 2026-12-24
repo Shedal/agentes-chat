@@ -3,7 +3,8 @@
 //! gets no access to this computer: no app command, only dragging the window by its title bar and `this_mac`
 //! (capabilities/main.json, and the same one added at runtime for another server's origin). Links to
 //! anywhere else open in the person's browser, and so does social sign-in (Google and Apple refuse embedded
-//! web views): the site hands the session back through `/desktop/sign-in` and `/desktop/signed-in`
+//! web views; on macOS the system's sign-in sheet, `sign_in_sheet.rs`): the site hands the session back through
+//! `/desktop/sign-in` and `/desktop/signed-in`
 //! (apps/server desktop-sign-in.ts). What the site may ask of this computer is `this_mac` (see `Bridge`).
 
 use std::collections::{HashMap, VecDeque};
@@ -161,6 +162,15 @@ fn open_outside(app: &AppHandle, url: &Url) {
     if url.as_str().len() > 8192 || outside_or_drop(url) == Route::Drop {
         return;
     }
+    // The server's own social sign-in: the system's sign-in sheet, which closes itself once done (sign_in_sheet.rs).
+    #[cfg(target_os = "macos")]
+    if url.path() == BROWSER_SIGN_IN
+        && matches!(url.scheme(), "http" | "https")
+        && site(app).is_some_and(|site| same_site(url, &site))
+    {
+        crate::sign_in_sheet::open(app, url.clone());
+        return;
+    }
     // A page of the server here at its address for people (a link the site hands out): this computer opens it at its
     // loopback address, in the window (ADR 0265 §5), never in a browser that may not reach the tailnet. What goes to the
     // browser by design (a provider's sign-in, GitHub's, help) still does.
@@ -220,7 +230,9 @@ pub fn show_url(app: &AppHandle, url: Url) -> Result<(), String> {
     }
     if let Some(page) = app.get_webview(LABEL) {
         let shows_it = page.url().is_ok_and(|u| same_site(&u, &url));
-        if !shows_it || url.fragment().is_some() {
+        // Under its cover the page never painted (the server was down, its load failed): asked for again, it is a
+        // retry (the settings' Try again), so it loads again rather than only bringing the window up.
+        if !shows_it || url.fragment().is_some() || crate::cover::covering(app) {
             page.navigate(url).map_err(|e| e.to_string())?;
             return front(app);
         }
@@ -327,6 +339,9 @@ fn build(app: &AppHandle, page: Option<Url>) -> Result<(), String> {
     let on_nav = app.clone();
     let on_new = app.clone();
     let on_download = app.clone();
+    // Where each download under way goes, oldest first: macOS says only its address when it ends, and the
+    // same address may be under way twice.
+    let downloads = Mutex::new(Vec::<(Url, PathBuf)>::new());
     let on_load = app.clone();
     let on_title = app.clone();
     let on_permission = app.clone();
@@ -379,10 +394,11 @@ fn build(app: &AppHandle, page: Option<Url>) -> Result<(), String> {
         // it catches a connector's sign-in that comes back to this computer (`connectorRelay`, oauth_relay.rs), and
         // that the window has no title bar of the system's and its page draws the window's buttons (`windowButtons`,
         // Windows: title_bar.rs), and that it takes the language the site shows, which the app's own windows follow
-        // (`locale`), and that it frames the server's support chat (`supportChat`, asked first with `this_mac`);
-        // nothing else.
+        // (`locale`), that it frames the server's support chat (`supportChat`, asked first with `this_mac`), and that
+        // it floats its window for a call (`callFloat`, call_float.rs: 2, as apps that said `true` could stop for good
+        // doing it, so the site no longer asks those); nothing else.
         .initialization_script(format!(
-            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: true, files: true, connectorReturn: true, signedInLink: true, workspaces: true, appIcon: true, settings: 1, connectorRelay: true, cache: true, callFloat: true, locale: true, supportChat: true, renderer: {renderer:?}, system: {system}, osVersion: {os_version}, arch: {arch:?}, seen: {seen}, windowButtons: {window_buttons} }});\n{cache_preload}",
+            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: true, files: true, connectorReturn: true, signedInLink: true, workspaces: true, appIcon: true, settings: 1, connectorRelay: true, cache: true, callFloat: 2, locale: true, supportChat: true, renderer: {renderer:?}, system: {system}, osVersion: {os_version}, arch: {arch:?}, seen: {seen}, windowButtons: {window_buttons} }});\n{cache_preload}",
             renderer = crate::graphics::renderer(),
             system = serde_json::to_string(&crate::graphics::system()).unwrap_or_else(|_| "null".into()),
             os_version = serde_json::to_string(&crate::prepare::system_version()).unwrap_or_else(|_| "null".into()),
@@ -396,6 +412,8 @@ fn build(app: &AppHandle, page: Option<Url>) -> Result<(), String> {
                 let app = on_nav.clone();
                 // Not from inside the navigation callback: the window's own thread is busy with it.
                 std::thread::spawn(move || {
+                    #[cfg(target_os = "macos")]
+                    crate::sign_in_sheet::close(&app);
                     let _ = front(&app);
                 });
                 true
@@ -438,22 +456,25 @@ fn build(app: &AppHandle, page: Option<Url>) -> Result<(), String> {
             media_permission(kind, view.url().ok().as_ref(), site(&on_permission).as_ref())
         })
         .on_download(move |_, event| match event {
-            DownloadEvent::Requested { destination, .. } => match downloads_path(&on_download, destination) {
+            DownloadEvent::Requested { url, destination } => match downloads_path(&on_download, destination) {
                 Some(path) => {
+                    downloads.lock().unwrap_or_else(|e| e.into_inner()).push((url, path.clone()));
                     *destination = path;
                     true
                 }
                 None => false,
             },
-            DownloadEvent::Finished { path, success, .. } => {
-                if success {
-                    // Marked off the main thread: `xattr` is a program it would wait on.
-                    if let Some(p) = path.clone() {
-                        std::thread::spawn(move || quarantine(&p));
-                    }
-                    if let Some(name) = path.as_ref().and_then(|p| p.file_name()) {
-                        crate::menus::downloaded(&on_download, &name.to_string_lossy());
-                    }
+            DownloadEvent::Finished { url, path, success } => {
+                let mut under_way = downloads.lock().unwrap_or_else(|e| e.into_inner());
+                let started = under_way.iter().position(|(u, _)| *u == url).map(|i| under_way.remove(i).1);
+                drop(under_way);
+                let path = path.or(started);
+                if let Some(name) = path.as_ref().and_then(|p| p.file_name()) {
+                    crate::menus::downloaded(&on_download, &name.to_string_lossy(), success);
+                }
+                // Marked off the main thread: `xattr` is a program it would wait on.
+                if let Some(p) = path.filter(|_| success) {
+                    std::thread::spawn(move || quarantine(&p));
                 }
                 true
             }
@@ -481,6 +502,8 @@ fn build(app: &AppHandle, page: Option<Url>) -> Result<(), String> {
         let app = app.clone();
         let _ = built.with_webview(move |view| {
             use webkit2gtk::{SettingsExt, WebViewExt};
+            // Showing the window leaves it as it is (`set_shown`).
+            gtk::prelude::WidgetExt::set_no_show_all(&view.inner(), true);
             // WebKitGTK keeps getUserMedia and WebRTC off unless asked: a call's microphone, camera and media
             // (allowed per origin by `media_permission`). A system without the WebRTC plugins still has no
             // RTCPeerConnection, and the site offers the browser instead.
@@ -1060,6 +1083,21 @@ fn quarantine(path: &Path) {
 
 #[cfg(not(target_os = "macos"))]
 fn quarantine(_path: &Path) {}
+
+/// Shows or hides one of the window's web views. On Linux showing the window shows everything packed in it (GTK's
+/// `show_all`), so a hidden web view came back beside the one on screen each time the window came to the front: there
+/// a web view opts out of that, which its own `show` goes through too, and changes only here.
+pub fn set_shown(view: &tauri::Webview, shown: bool) {
+    #[cfg(target_os = "linux")]
+    let _ = view.with_webview(move |view| {
+        use gtk::prelude::WidgetExt;
+        let view = view.inner();
+        view.set_no_show_all(true);
+        view.set_visible(shown);
+    });
+    #[cfg(not(target_os = "linux"))]
+    let _ = if shown { view.show() } else { view.hide() };
+}
 
 /// The window in front, typing in what shows on top (`focus_top`).
 pub fn front(app: &AppHandle) -> Result<(), String> {
