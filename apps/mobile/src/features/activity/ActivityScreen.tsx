@@ -12,7 +12,6 @@ import {
   useProposals,
   useRoutines,
 } from "@agenteschat/client";
-import { stretchPauseMessageOf } from "@agenteschat/client/lib/action-cards";
 import { approvalLines } from "@agenteschat/client/lib/approval-card";
 import { approvalOriginWords } from "@agenteschat/client/lib/approval-origin";
 import { approvalDoing, approvalTitle } from "@agenteschat/client/lib/approval-words";
@@ -28,6 +27,7 @@ import {
   inboxListFilter,
   isHistoryFilter,
   teamWatchOf,
+  workspaceHeadline,
 } from "@agenteschat/client/lib/notifications";
 import { usageLimitLine } from "@agenteschat/client/lib/person-usage";
 import { zoneOf } from "@agenteschat/client/lib/routines";
@@ -105,6 +105,7 @@ import {
   emojisOf,
   joinRequestLine,
   nextRoutine,
+  noticeIcon,
   placeOf,
   type SayWords,
   subtitleOf,
@@ -113,7 +114,6 @@ import {
   waitingRowWords,
 } from "./logic";
 import { useNoticeTitle } from "./noticeTitle";
-import { StretchContinueNotice } from "./StretchContinue";
 
 /**
  * The inbox: what waits on you on top as rows of the list (who asks, how long is left, what it is about; a request
@@ -447,7 +447,7 @@ function WaitingRow({ item: n, divider }: { item: AppNotification; divider: bool
       ))}
     </FacePile>
   ) : (
-    <Tile icon="bell" size={LIST_AVATAR} />
+    <Tile icon={noticeIcon(n)} size={LIST_AVATAR} />
   );
   return (
     <View>
@@ -761,7 +761,7 @@ export const ActivityRow = memo(function ActivityRow({
   const faces = n.actors.slice(0, n.count > 1 ? 2 : 1);
   const leading =
     faces.length === 0 ? (
-      <Tile icon="bell" size={LIST_AVATAR} />
+      <Tile icon={noticeIcon(n)} size={LIST_AVATAR} />
     ) : faces.length === 1 ? (
       <Face who={faceOf(faces[0])} size={LIST_AVATAR} live={false} />
     ) : (
@@ -812,7 +812,8 @@ export const ActivityRow = memo(function ActivityRow({
             unread={unread}
             leading={leading}
             title={byNames ? names : (wants?.title ?? title)}
-            titleLines={2}
+            // What the workspace itself tells has only its title, whose end says why.
+            titleLines={workspaceHeadline(n) ? 0 : 2}
             time={time}
             sub={second || null}
             subLines={restriction ? 0 : undefined}
@@ -848,12 +849,6 @@ export const ActivityRow = memo(function ActivityRow({
       {n.kind === "talk_request" && !n.doneAt ? (
         <View style={styles.change}>
           <TalkRequestActions n={n} />
-        </View>
-      ) : null}
-      {/* Agents paused to check with the person: they go on from here. */}
-      {stretchPauseMessageOf(n) ? (
-        <View style={styles.change}>
-          <StretchContinueNotice n={n} />
         </View>
       ) : null}
       {/* A person asks for more (ADR 0141): raised or refused right here. */}

@@ -44,6 +44,7 @@ import {
   KEY_GUIDES,
   type KeyGuideId,
   keyGuideOf,
+  keyPageOf,
   sameServer,
 } from "@agenteschat/client/lib/custom-tools";
 import { errorCode, errorText } from "@agenteschat/client/lib/errors";
@@ -64,6 +65,7 @@ import {
   savedHeadersUnreadable,
 } from "@agenteschat/client/lib/request-headers";
 import { connectorBrand, connectorDescription, connectorName } from "@agenteschat/client/lib/scopes";
+import { siteHost } from "@agenteschat/client/lib/secret-requests";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
   Alert,
@@ -86,7 +88,7 @@ import {
 import { useRouterState } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { brandCover } from "@/components/BrandArt";
 import { asksWho, ConnectedWho, ConnectorDialog, connectionLook, HeaderNames } from "@/components/ConnectorDialog";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
@@ -99,6 +101,7 @@ import { useOrg } from "@/components/org-context";
 import { KindTag } from "@/components/plugins/plugin-store";
 import { ViaComputer } from "@/components/ViaComputer";
 import { useDirectory } from "@/hooks/useDirectory";
+import { Trans } from "@/i18n/Trans";
 import { inDesktopApp, oauthReturnPath } from "@/lib/desktop";
 import { forgetGithubOrgs, keepGithubOrgs, readGithubOrgs } from "@/lib/github-orgs";
 import { inlineWords } from "@/lib/markdown";
@@ -736,6 +739,7 @@ function ConnectStep({
   const preset = catalog.data?.connectors.find((c) => c.kind === "remote_mcp" && sameServer(c.serverUrl, serverUrl));
   const guide = preset?.id === "meta-ads" ? t("connectFlow.ownClient.guide.metaAds") : null;
   const keyGuide = keyGuideOf(preset?.id);
+  const keyPage = keyPageOf(def?.id ?? preset?.id, typedAddress);
   const keyForm = (
     <form
       className="cflow__key"
@@ -781,6 +785,12 @@ function ConnectStep({
           onChange={(e) => setApiKey(e.target.value)}
         />
       </Field>
+      {keyPage && (
+        <a className="ac-link small mail-howto__link" href={keyPage} target="_blank" rel="noreferrer noopener">
+          <Icon name="external" size={14} />
+          {t("secret.items.help", { host: siteHost(keyPage) })}
+        </a>
+      )}
     </form>
   );
   const ownFields =

@@ -21,6 +21,7 @@ import {
   SHARED_LOGIN_OFF,
   SHARED_LOGIN_SETTLE_MS,
   SHARED_LOGIN_STARTING,
+  type WorkerFailure,
 } from "@agenteschat/adapters/machine-protocol";
 import { sealSecret, secretAad, vaultAad } from "@agenteschat/adapters/secret-box";
 import { AccountBrains, type AccountBrainsOptions } from "../../runner/account-brains";
@@ -34,7 +35,7 @@ import { type StoredConfig, writeConfig } from "../../runner/config";
 import type { Dial, Socket, SocketHandlers } from "../../runner/connection";
 import { type DaemonOptions, RunnerDaemon } from "../../runner/daemon";
 import { DesktopSessions } from "../../runner/desktop-session";
-import { RunnerError } from "../../runner/errors";
+import { NetworkChangingError, RunnerError } from "../../runner/errors";
 import { type HandlerContext, handleRequest, type RequestScope } from "../../runner/handlers";
 import { defaultSystem } from "../../runner/holds";
 import { readLines } from "../../runner/lines";
@@ -56,7 +57,7 @@ import {
   workerHome,
 } from "../../runner/supervisor";
 import { runWorker, WorkerLink } from "../../runner/worker";
-import { errorCode, removeDirs, tempDir, waitFor } from "./helpers";
+import { chromeWindow, errorCode, removeDirs, tempDir, waitFor } from "./helpers";
 
 const dirs: string[] = [];
 const supervisors: Supervisor[] = [];
@@ -384,6 +385,94 @@ test("a worker that can't start fails what waits for it at once, saying why; ano
   const req = await requestOn(bia);
   bia.send({ type: "result", id: req.id, ok: true, data: { content: "hi" } });
   expect(await read).toEqual({ content: "hi" });
+});
+
+test("an agent whose worker can't start is told to the server, once per reason, until that worker says hello", async () => {
+  const why = "Agent 21000's isolation doesn't hold: Failed to listen at ::1";
+  let broken = true;
+  const t = setup({
+    start: (user) => {
+      if (user.uid === 21000 && broken) throw new Error(why);
+      const w = new FakeWorker(user);
+      t.workers.push(w);
+      return w;
+    },
+  });
+  t.sup.boot();
+  t.sup.attach();
+  const told = () => t.up.filter((f) => f.type === "workers.changed").map((f) => f.failed as WorkerFailure[]);
+  const run = () => handleRequest(t.ctx, exec(ANA), scope().scope).catch((err: unknown) => err);
+  expect(t.sup.workersFailed()).toEqual([]);
+  await run();
+  const failures = t.sup.workersFailed();
+  expect(failures).toMatchObject([{ agentId: ANA.id, error: why }]);
+  await run();
+  expect(told()).toEqual([failures]);
+
+  // Fixed there: the next start's hello takes it back.
+  broken = false;
+  const running = run();
+  await waitFor(() => t.of(ANA.id).length === 1, 10_000);
+  expect(t.sup.workersFailed()).toHaveLength(1);
+  t.last(ANA.id).hello();
+  const req = await requestOn(t.last(ANA.id));
+  t.last(ANA.id).send({ type: "result", id: req.id, ok: true, data: execDone });
+  expect(await running).toMatchObject({ exitCode: 0 });
+  expect(told()).toEqual([failures, []]);
+}, 20_000);
+
+test("a network that is changing over is a wait: no agent is said to be unable to work", async () => {
+  const t = setup({
+    start: () => {
+      throw new NetworkChangingError(60);
+    },
+  });
+  t.sup.boot();
+  t.sup.attach();
+  await handleRequest(t.ctx, exec(ANA), scope().scope).catch(() => undefined);
+  expect(t.sup.workersFailed()).toEqual([]);
+  expect(t.up.filter((f) => f.type === "workers.changed")).toEqual([]);
+});
+
+test("a worker that ends twice before its hello can't start, with its last words; once, or after a hello, is no verdict", async () => {
+  const t = setup();
+  t.sup.boot();
+  t.sup.attach();
+  const running = handleRequest(t.ctx, exec(ANA), scope().scope).catch((err: unknown) => err);
+  const crash = async () => {
+    t.last(ANA.id).stderr.write("error: cannot open shared object file\n");
+    await sleep(20);
+    t.last(ANA.id).crash(127);
+  };
+  await waitFor(() => t.of(ANA.id).length === 1);
+  await crash();
+  await waitFor(() => t.of(ANA.id).length === 2, 10_000);
+  expect(t.sup.workersFailed()).toEqual([]);
+  await crash();
+  await waitFor(() => t.sup.workersFailed().length === 1);
+  expect(t.sup.workersFailed()[0]?.error).toBe(
+    "It stopped before it was ready (exit 127): error: cannot open shared object file",
+  );
+  await waitFor(() => t.of(ANA.id).length === 3, 10_000);
+  t.last(ANA.id).hello();
+  await waitFor(() => t.sup.workersFailed().length === 0);
+  t.last(ANA.id).crash(1);
+  await running;
+  await sleep(20);
+  expect(t.sup.workersFailed()).toEqual([]);
+}, 30_000);
+
+test("a check that fails in the background at boot says that agent can't work, before anything asks for it", () => {
+  const t = setup({
+    prepareExisting: (_users, _signal, onFailed) => {
+      onFailed(BIA.id, new Error("no IPv6 loopback"));
+      return async () => {};
+    },
+  });
+  t.sup.boot();
+  // Offline at boot: the hello carries it.
+  expect(t.up.filter((f) => f.type === "workers.changed")).toEqual([]);
+  expect(t.sup.workersFailed()).toMatchObject([{ agentId: BIA.id, error: "no IPv6 loopback" }]);
 });
 
 test("the computer's own ops stay in the supervisor; an agent's go to its worker, started on its first request", async () => {
@@ -758,6 +847,72 @@ test("a cancel reaches only the worker that runs that request", async () => {
   const pending = handleRequest(t.ctx, exec(ANA, "late"), c.scope);
   c.ac.abort();
   expect(await errorCode(() => pending)).toBe("internal");
+});
+
+test("room for a turn: once a worker has an idle CLI to close, one slow to answer holds it only briefly", async () => {
+  const t = setup({ reclaimMs: 5_000 });
+  t.sup.boot();
+  t.sup.attach();
+  const runs = [ANA, BIA].map((a) => handleRequest(t.ctx, exec(a, "sleep 100"), scope().scope));
+  await waitFor(() => t.workers.length === 2);
+  for (const w of t.workers) w.hello();
+  const ana = t.last(ANA.id);
+  const bia = t.last(BIA.id);
+  const asks = (w: FakeWorker) => w.of("brain.reclaim");
+  const from = Date.now();
+  const closed = t.sup.reclaimBrains();
+  await waitFor(() => asks(ana).length === 1 && asks(bia).length === 1);
+  ana.send({
+    type: "brain.reclaimed",
+    reclaimId: asks(ana)[0]?.reclaimId,
+    closed: false,
+    idle: { since: 1, spare: false },
+  });
+  await waitFor(() => asks(ana).length === 2);
+  ana.send({ type: "brain.reclaimed", reclaimId: asks(ana)[1]?.reclaimId, closed: true });
+  expect(await closed).toBe(true);
+  expect(Date.now() - from).toBeLessThan(2_000);
+
+  // Several to close: one of each worker's at the same time, the second asked before the first one answers.
+  const several = t.sup.reclaimBrains(undefined, 4);
+  await waitFor(() => asks(ana).length === 3 && asks(bia).length === 2);
+  for (const [w, n] of [
+    [ana, 2],
+    [bia, 1],
+  ] as const) {
+    const idle = { since: n, spare: false };
+    w.send({ type: "brain.reclaimed", reclaimId: asks(w)[n]?.reclaimId, closed: false, idle });
+  }
+  await waitFor(() => asks(ana).length === 4 && asks(bia).length === 3);
+  ana.send({ type: "brain.reclaimed", reclaimId: asks(ana)[3]?.reclaimId, closed: true });
+  bia.send({ type: "brain.reclaimed", reclaimId: asks(bia)[2]?.reclaimId, closed: true });
+  expect(await several).toBe(true);
+
+  // Beside another that closes, the waiting turn's own session stays open.
+  const own = t.sup.reclaimBrains("ana:s1", 4);
+  await waitFor(() => asks(ana).length === 5 && asks(bia).length === 4);
+  ana.send({
+    type: "brain.reclaimed",
+    reclaimId: asks(ana)[4]?.reclaimId,
+    closed: false,
+    idle: { since: 1, spare: true },
+  });
+  bia.send({
+    type: "brain.reclaimed",
+    reclaimId: asks(bia)[3]?.reclaimId,
+    closed: false,
+    idle: { since: 2, spare: false },
+  });
+  await waitFor(() => asks(bia).length === 5);
+  bia.send({ type: "brain.reclaimed", reclaimId: asks(bia)[4]?.reclaimId, closed: true });
+  expect(await own).toBe(true);
+  expect(asks(ana)).toHaveLength(5);
+  for (const [w, q] of [
+    [ana, await requestOn(ana)],
+    [bia, await requestOn(bia)],
+  ] as const)
+    w.send({ type: "result", id: q.id, ok: true, data: execDone });
+  await Promise.all(runs);
 });
 
 test("room for a turn: root closes one idle CLI, the least recently used across workers, the waiting session's last; a silent worker doesn't hold it", async () => {
@@ -2199,6 +2354,31 @@ test.if(posix)(
   },
 );
 
+test.if(posix)("the server dropping again and again: every agent's worker is back at once each time", async () => {
+  // The longest wait a backoff could draw: 1 s after the first drop, 2, 4 and 8 s after the next ones.
+  const random = spyOn(Math, "random").mockReturnValue(0.99);
+  try {
+    const t = realWorkers();
+    t.sup.boot();
+    t.sup.attach();
+    const served = () =>
+      Promise.all(
+        [ANA, BIA].map((agent) => handleRequest(t.ctx, { ...exec(agent, "pwd"), stream: false }, scope().scope)),
+      );
+    await served();
+    const since = performance.now();
+    for (let drop = 0; drop < 4; drop++) {
+      t.sup.detach();
+      t.sup.attach();
+      await served();
+    }
+    expect(performance.now() - since).toBeLessThan(4000);
+    expect(t.started).toHaveLength(2);
+  } finally {
+    random.mockRestore();
+  }
+});
+
 test.if(posix)(
   "a real worker: a turn on an account root keeps thinks in the agent's own folder for it, with root's token on a descriptor",
   async () => {
@@ -2454,7 +2634,10 @@ test.if(posix)(
     const chromes: { args: string[]; env?: Record<string, string>; killed: boolean }[] = [];
     const asked: [string, string][] = [];
     let viewers = 0;
+    let inCall = false;
     let refusal: string | null = null;
+    /** What each Chrome was asked on its DevTools socket about its window. */
+    const windows: unknown[] = [];
     const xauthority = path.join(dir, "Xauthority");
     const clock = { now: 1_000_000 };
     const t = setup({
@@ -2484,8 +2667,10 @@ test.if(posix)(
                 c.killed = true;
                 quit();
               };
-              return { pid: 50_000 + chromes.length, port: 9400 + chromes.length, exited, kill };
+              const pid = 50_000 + chromes.length;
+              return { pid, port: 9400 + chromes.length, wsPath: "/devtools/browser/w", exited, kill };
             },
+            connectDevtools: () => chromeWindow(windows),
             // Its debugging endpoint lists the page of its window: a click on Browser waits for that.
             fetch: (async () =>
               new Response(
@@ -2504,6 +2689,7 @@ test.if(posix)(
         return { display: 21, width: 1280, height: 900, startedAt, started: true, xauthority, home: agentHome };
       },
       desktopViewers: () => viewers,
+      desktopInCall: () => inCall,
       now: () => clock.now,
     });
     t.setState({ ...STATE, access: { ...STATE.access, tools: { ...STATE.access.tools, desktop: true } } });
@@ -2532,6 +2718,15 @@ test.if(posix)(
     // Someone on that desktop: the worker hears it before its next request, and never moves Chrome off under them.
     viewers = 1;
     t.sup.stateChanged();
+    // A live call shows it: its window goes full screen meanwhile, its tabs out of sight.
+    expect(windows).toEqual([]);
+    inCall = true;
+    t.sup.stateChanged();
+    await waitFor(() => windows.length === 1);
+    inCall = false;
+    t.sup.stateChanged();
+    await waitFor(() => windows.length === 3);
+    expect(windows).toEqual(["fullscreen", "normal", "maximized"]);
     expect(await act("click", false)).toMatchObject({ success: true });
     expect(chromes).toHaveLength(2);
     viewers = 0;
@@ -4175,12 +4370,10 @@ test.if(posix)("three idle samples clear the exit IP until an agent context resu
     await sample();
     await sample();
     expect(socket.of("pong")).toHaveLength(observed);
-    // Nothing the pages show changed: not written again.
-    expect(pageUpdates.mock.calls).toHaveLength(written);
-    const updated = pageUpdates.mock.calls.length;
     await sample();
     expect(socket.of("pong").at(-1)?.egress).toEqual({ ip: null });
-    expect(pageUpdates.mock.calls.length).toBeGreaterThan(updated);
+    // The pages never show the address: none is written again for it.
+    expect(pageUpdates.mock.calls).toHaveLength(written);
     expect(probes).toBe(sampled);
     expect(workers).toBe(0);
     await sample();

@@ -34,6 +34,7 @@ import {
   canClearAll,
   channelOf,
   groupByDay,
+  headlineName,
   headlineNames,
   INBOX_FILTERS,
   type InboxFilter,
@@ -92,6 +93,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { MessageBody } from "@/chat/MessageBody";
 import { AdminAskActions } from "@/components/AdminAsk";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { ApprovalGroupAsk } from "@/components/ApprovalAsk";
@@ -108,7 +110,6 @@ import { AllowTalkButton } from "@/components/ReachLines";
 import { RequestCard, RequestChoices } from "@/components/RequestCard";
 import { ChangeRequestCard } from "@/components/RightHandCards";
 import { CardSky, colorOf, prepareBurst } from "@/components/Sky";
-import { StretchContinueNotice } from "@/components/StretchCard";
 import { TalkRequestActions } from "@/components/TalkAsks";
 import { WidgetNoticeActions, widgetNoticeLine } from "@/components/widgets/WidgetNotice";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -209,6 +210,7 @@ function sourceOf(t: TFunction, n: AppNotification, channelName: (id: string) =>
   else if (n.kind === "invitation_accepted") [icon, label] = ["members", t("notifications.source.members")];
   else if (n.kind === "composio_limit") [icon, label] = ["wallet", t("notifications.source.usage")];
   else if (n.kind === "platform_ai_refused") [icon, label] = ["wallet", t("settings.section.billing")];
+  else if (n.kind === "mail_paused" || n.kind === "mail_domain") [icon, label] = ["mail", t("settings.section.email")];
   else if (n.kind === "skill_update") [icon, label] = ["book", t("skills.title")];
   // What agents applied themselves (ADR 0219): their history is Agent improvements.
   else if (n.kind === "proposal_applied") [icon, label] = ["bulb", t("proposals.title")];
@@ -243,6 +245,7 @@ function sourceOf(t: TFunction, n: AppNotification, channelName: (id: string) =>
   } else if (n.kind === "plan_lent" || n.kind === "plan_serves" || n.kind === "budget_paused")
     [icon, label] = ["bulb", t("settings.section.usage")];
   else if (n.kind === "plan_model_dropped") [icon, label] = ["bulb", t("brain.title")];
+  else if (n.kind === "audience_narrowed") [icon, label] = ["person", t("agentPage.fields.audience")];
   else if (n.kind === "browser_handoff") [icon, label] = ["globe", t("notifications.source.browser")];
   else if (s.issueNumber != null)
     [icon, label] = ["issues", t("notifications.source.issue", { number: s.issueNumber })];
@@ -716,7 +719,7 @@ function InboxRow({
   // member yet, and a notice that someone joined names them itself, ADR 0090), else who it is from.
   const asked = n.kind === "join_request" ? askersOf(n) : null;
   const label = own
-    ? t(own, { name: n.source.label })
+    ? t(own, { name: headlineName(n) })
     : n.kind === "app_created"
       ? appCreatedLine(t, n)
       : asked
@@ -971,6 +974,8 @@ function InboxRead({
     const suggestions = l.suggestions ?? [];
     const waitedMs = Date.now() - new Date(n.createdAt).getTime();
     const g = agentGrammar(name);
+    // ponytail: guessed from its size (the preview's ~7 lines), as the open item isn't measured; a short one reads whole.
+    const longContext = Boolean(l.context && (l.context.length > 360 || l.context.split("\n").length > 7));
     body = (
       <RequestCard
         id={n.id}
@@ -981,6 +986,10 @@ function InboxRead({
         mine
         source={source?.[1]}
         lead={title}
+        // What the question refers to: the message its agent wrote just before asking.
+        preview={l.context && <MessageBody body={l.context} resolveMention={dir.mentionName} className="rq-said" />}
+        details={longContext && <MessageBody body={l.context ?? ""} resolveMention={dir.mentionName} />}
+        more={longContext ? t("notifications.wait.whole") : undefined}
         body={
           <>
             {l.title && l.text && (
@@ -1025,10 +1034,17 @@ function InboxRead({
           </>
         }
         actions={
-          resolving || s.replying || suggestions.length > 0 ? undefined : (
-            <Button variant="primary" size="sm" icon="reply" onClick={() => h.onReply(n)}>
-              {t("notifications.reply")}
-            </Button>
+          resolving || s.replying ? undefined : (
+            <>
+              {suggestions.length === 0 && (
+                <Button variant="primary" size="sm" icon="reply" onClick={() => h.onReply(n)}>
+                  {t("notifications.reply")}
+                </Button>
+              )}
+              <Button size="sm" onClick={() => h.onOpen(n)}>
+                {t("notifications.wait.openThread")}
+              </Button>
+            </>
           )
         }
         end={
@@ -1081,7 +1097,6 @@ function InboxRead({
         {n.kind === "agent_unreached" && n.source.agentId && n.source.userId && (
           <UnreachedAllow agentId={n.source.agentId} userId={n.source.userId} />
         )}
-        <StretchContinueNotice n={n} />
         {n.kind === "plan_lent" && <PlanTakeBack n={n} />}
         {n.kind === "plan_serves" && <PlanOnlyMe n={n} />}
         {widgetNoticeOf(n) && !n.doneAt && (

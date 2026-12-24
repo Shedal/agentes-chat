@@ -1,5 +1,6 @@
 import {
   type AgentProposalCard,
+  type Approval,
   type BrowserHandoff,
   browserHandoffOf,
   handoffIsMine,
@@ -8,9 +9,10 @@ import {
   type LiveRun,
   type Message,
   type SecretRequest,
+  useApprovals,
   useBrowserHandoff,
   useCardProposals,
-  useChatApproval,
+  useChatApprovalCard,
 } from "@agenteschat/client";
 import { agentProposalOf, proposalStatus } from "@agenteschat/client/lib/action-cards";
 import { questionWaitsOn } from "@agenteschat/client/lib/agent-questions";
@@ -20,7 +22,6 @@ import { can } from "@agenteschat/client/lib/permissions";
 import { changeAskWhat, proposerOf } from "@agenteschat/client/lib/proposals";
 import { secretLabel } from "@agenteschat/client/lib/secret-requests";
 import type { ConversationWait } from "@agenteschat/client/lib/waiting";
-import { LinearGradient } from "expo-linear-gradient";
 import type { TFunction } from "i18next";
 import {
   type ComponentRef,
@@ -86,8 +87,9 @@ import { AgentFace } from "../shared/Face";
 import { useColors, useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { ownsIn } from "../shared/owner";
+import { showActionSheet } from "../shared/PickerSheet";
 import { tapHaptic } from "../shared/parts";
-import { AskDockControls, AskStub, dockFill, useDockedHere, useDockState, useInDock } from "./ask-dock-parts";
+import { AskDockControls, AskStub, useDockedHere, useDockState, useInDock } from "./ask-dock-parts";
 import {
   type AskKind,
   type AskStore,
@@ -101,6 +103,7 @@ import {
   secretRequestOf,
   timerDelay,
 } from "./ask-store";
+import { useRowGrows } from "./ClippedMessage";
 import { LineStop } from "./LiveRows";
 import {
   approvalIdOf,
@@ -112,6 +115,7 @@ import {
   CHAT_TEXT_MAX_SCALE,
   chatQuietOf,
   chatTitleOf,
+  foldsToReceipt,
   lineStops,
   markedParts,
   parseInline,
@@ -237,10 +241,7 @@ const AskProbe = memo(function AskProbe({ message: m, order }: { message: Messag
       : null;
   return (
     <>
-      {/* An approval expires in a day: an older message's can't wait any more, so it isn't asked for. */}
-      {approvalId && approvalMayWait(m.createdAt, Date.now()) ? (
-        <ApprovalProbe id={approvalId} messageId={m.id} order={order} />
-      ) : null}
+      {approvalId ? <ApprovalProbe id={approvalId} messageId={m.id} askedAt={m.createdAt} order={order} /> : null}
       {question ? <Report id={question.id} ask={asked} /> : null}
       {secret ? <SecretProbe request={secret} messageId={m.id} order={order} /> : null}
       {/* The card's own copy says when a request ended (the server keeps it, and live events patch it): only an
@@ -272,16 +273,38 @@ function Report({ id, ask }: { id: string; ask: PendingAsk | null }) {
   return null;
 }
 
-function ApprovalProbe({ id, messageId, order }: { id: string; messageId: string; order: number }) {
+/**
+ * An approval expires in a day, so an older message's own can't wait any more and isn't read, unless the list holds a
+ * request that joined its card later and still waits.
+ */
+function ApprovalProbe({ askedAt, ...card }: { id: string; messageId: string; askedAt: string; order: number }) {
+  const known = useApprovals(useOrgId()).data;
+  const joined = known?.some((a) => a.messageId === card.messageId && a.status === "pending");
+  return joined || approvalMayWait(askedAt, Date.now()) ? <ApprovalCardProbe {...card} /> : null;
+}
+
+/** Every request on the card: one decided leaves the others waiting. */
+function ApprovalCardProbe({ id, messageId, order }: { id: string; messageId: string; order: number }) {
+  const { items } = useChatApprovalCard(useOrgId(), id, messageId);
+  return items.map((a) => <ApprovalItemProbe key={a.id} approval={a} messageId={messageId} order={order} />);
+}
+
+function ApprovalItemProbe({
+  approval: a,
+  messageId,
+  order,
+}: {
+  approval: Approval;
+  messageId: string;
+  order: number;
+}) {
   const { t } = useTranslation();
-  const orgId = useOrgId();
-  const { approval: a } = useChatApproval(orgId, id);
-  const expired = useExpired(a?.expiresAt);
+  const expired = useExpired(a.expiresAt);
   const ask =
-    a && a.status === "pending" && a.canDecide && !expired
-      ? { id, kind: "approval" as const, agentId: a.agentId, what: approvalTitleText(t, a), messageId, order }
+    a.status === "pending" && a.canDecide && !expired
+      ? { id: a.id, kind: "approval" as const, agentId: a.agentId, what: approvalTitleText(t, a), messageId, order }
       : null;
-  return <Report id={id} ask={ask} />;
+  return <Report id={a.id} ask={ask} />;
 }
 
 function SecretProbe({ request: s, messageId, order }: { request: SecretRequest; messageId: string; order: number }) {
@@ -559,7 +582,7 @@ export interface AskAnswer {
  * ("Change proposal"), with no mark before it, so it, what is under it and the decision share one edge; at its end on
  * the first line "Details" (`see`) as a chevron. Other approvers have their own line. Under the title, muted, where it acts
  * and the agent's why (in full for a pending approval), or the agent's words in ink for a card that offers a
- * change. Then what to read or fill in (`notice`, `preview`, `well`, `body`), and the decision last, its main action
+ * change. Then what to read or fill in (`notice`, `well`, `body`), and the decision last, its main action
  * the one strong button (`DecisionRow`, through `AskButtons`' `request`), 8 from the card's edges. Nothing counts
  * down on it (ADR 0273). In Bolhas the card is the agent's bubble itself, its keys white on the gray; elsewhere a white
  * card with a ring, its keys the plate's gray (`useMessageCardFrame`, `askKey`). In a conversation the card tells it
@@ -568,7 +591,7 @@ export interface AskAnswer {
  * Away from a conversation (a mission's screen) the agent's face and what it asks in words lead it, then its heading,
  * the agent's words and the rest, with "See …" a line of its own.
  *
- * Decided (`answer`), the card keeps what was asked (its object, its preview; a question keeps its question, the
+ * Decided (`answer`), the card keeps what was asked (its object; a question keeps its question, the
  * callers pass the words that stay as `lead`) and drops what asked for it (the notice, the buttons): one result line
  * takes the buttons' place (`AskResult`), in a conversation as quiet as the lines over it, only its mark in its state's
  * color. What changes on screen (answered, "See …" opened) fades in where it stands; the card's height never animates:
@@ -589,13 +612,13 @@ export function AskCard({
   heading,
   notice,
   well,
-  preview,
   body,
   see,
   origin,
   close,
   foot,
   answer,
+  receipt,
   marked = Boolean(well?.tile),
   ended: over = false,
 }: {
@@ -633,8 +656,6 @@ export function AskCard({
    */
   notice?: ReactNode;
   well?: AskWell | null;
-  /** What will happen, drawn small edge to edge (an approval's email or values); "See …" opens it whole. */
-  preview?: ReactNode;
   body?: ReactNode;
   /** "Details": a screen of its own with the rest, never opened inside the card (a chevron on the title line). */
   see?: { label: string; onPress: () => void } | null;
@@ -645,6 +666,11 @@ export function AskCard({
   foot?: ReactNode;
   /** Decided: said in place of `foot`; `body` is then what stays to read. */
   answer?: AskAnswer | null | undefined;
+  /**
+   * Decided, in a conversation: the card folds to this one line, `answer`'s time after it, and a tap opens it whole
+   * with a chevron at its first line's end that folds it back, as the web's.
+   */
+  receipt?: string;
   /** What it shows leads with a mark or a face (`well.tile`, or the rows in `body`): how it ended keeps their column. */
   marked?: boolean;
   /** Decided with nothing to say at the foot (a card of several requests: each says how it ended, and when). */
@@ -663,32 +689,39 @@ export function AskCard({
   // and folds to that line.
   const inDock = useInDock();
   const inRow = useContext(RowPartContext) !== null && !inDock;
-  // In the dock the tray is its surface: what fades out fades into the tray.
-  const fill = inDock ? dockFill(c, scheme) : frame.fill;
   const reduced = useReducedMotion();
   const store = useAskStore();
   const entering = useEntrance(CARD_IN);
   const slot = useRef<ComponentRef<typeof View>>(null);
   const [openHere, setOpen] = useState(false);
   const open = well?.more?.open ?? openHere;
+  const grows = useRowGrows();
   const toggle = () => {
     tapHaptic();
+    grows?.(!open);
     if (well?.more?.onToggle) well.more.onToggle();
     else setOpen((o) => !o);
   };
   const ended = over || Boolean(answer);
+  // Until this reader opens it, in this mount.
+  const receipted = foldsToReceipt(receipt, answer, inRow);
+  const [unfolded, setUnfolded] = useState(false);
   const dockedHere = useDockedHere(store, dockIds ?? [id], !inDock && !ended && store !== null);
   const dock = useDockState(inDock ? store : null);
   const folded = inDock && dock.folded;
   // Alone in the dock, its fold ends the card's first line; stacked, the steps and the fold have the dock's bar.
   const headControls = inDock && store !== null && dock.entries.length <= 1;
   const agentName = useRowDirectory().agentById.get(agentId)?.name;
+  const cardIds = (dockIds ?? [id]).join(",");
   // Only a request still waiting tells the conversation where it is.
   useLayoutEffect(() => {
     const card = slot.current;
     if (!store || !card || ended) return;
-    return store.register(id, card);
-  }, [store, id, ended]);
+    const gone = cardIds.split(",").map((one) => store.register(one, card));
+    return () => {
+      for (const go of gone) go();
+    };
+  }, [store, cardIds, ended]);
   // What its other buttons stand on, and its room: a bubble's or a white card's in a conversation (`CHAT_CARD_EDGES`).
   const keys = useMemo(() => askKey(place, c, scheme, os), [place, c, scheme]);
   // In the dock, on the tray's gray, the other choices are white keys with an outline, so they read beside the ink one.
@@ -698,8 +731,6 @@ export function AskCard({
     [c, scheme],
   );
   const edges = inRow ? CHAT_CARD_EDGES[place === "bubbles" ? "bubbles" : "lines"] : null;
-  // Edge to edge across the card: its own sides in a conversation.
-  const edgeX = edges ? { marginHorizontal: -edges.x, paddingHorizontal: edges.x } : null;
   const more = well?.more;
   // What it asks for, quieter than the agent's words: its mark and its title on one line, its details under them
   // across the whole width (from the title's column to the card's edge), then "See …" on their edge, never a column
@@ -736,11 +767,7 @@ export function AskCard({
   ) : null;
   const opened =
     open && more ? (
-      <Animated.View
-        entering={reduced ? undefined : PART_IN}
-        // In the preview's place it keeps the preview's hairline; under what it asks for, none.
-        style={[styles.edge, edgeX, styles.exact, preview ? { borderTopColor: c.line } : styles.noTop]}
-      >
+      <Animated.View entering={reduced ? undefined : PART_IN} style={styles.exact}>
         {more.content}
       </Animated.View>
     ) : null;
@@ -769,7 +796,20 @@ export function AskCard({
   // ── In a conversation: the title line, then what is under it ──
   const quiet = [styles.quietWords, { color: c.muted }];
   const chevron = see ? <IconButton icon="right" small label={see.label} onPress={see.onPress} /> : null;
-  const shut = close ? <IconButton icon="x" small label={close.label} onPress={close.onPress} /> : null;
+  const shut = receipted ? (
+    <IconButton
+      icon="down"
+      small
+      label={t("choices.fold")}
+      onPress={() => {
+        tapHaptic();
+        grows?.(false);
+        setUnfolded(false);
+      }}
+    />
+  ) : close ? (
+    <IconButton icon="x" small label={close.label} onPress={close.onPress} />
+  ) : null;
   const titleLine =
     inRow && (titleWords || leadTitles || chevron || shut) ? (
       <View style={styles.titleLine}>
@@ -894,7 +934,7 @@ export function AskCard({
   // away, the card's gap sets it.
   const part = inRow ? styles.part : null;
   // Anything over the decision in a conversation: it then stands as far under it as the title line from the top.
-  const above = Boolean(top || offered || (notice && !ended) || preview || line || body);
+  const above = Boolean(top || offered || (notice && !ended) || line || body);
   const last = answer ? (
     // Decided: how it ended, who did it and when, on one line, where the buttons were.
     <Animated.View entering={reduced ? undefined : ANSWER_IN} style={inRow ? styles.result8 : null}>
@@ -916,6 +956,42 @@ export function AskCard({
     </Animated.View>
   );
   if (dockedHere && store) return <AskStub store={store} ids={dockIds ?? [id]} />;
+  if (receipted && !unfolded && answer && receipt)
+    return (
+      <View ref={slot} collapsable={false} style={ownTop}>
+        {frame.face}
+        <Animated.View entering={entering} style={[styles.card, frame.style]}>
+          <Pressable
+            onPress={() => {
+              tapHaptic();
+              grows?.(true);
+              setUnfolded(true);
+            }}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: false }}
+            style={({ pressed }) => [
+              styles.clip,
+              styles.receipt,
+              cardCorners,
+              edges ? { paddingHorizontal: edges.x } : null,
+              pressed && styles.pressed,
+            ]}
+          >
+            <View style={styles.grow}>
+              <AskResult
+                answer={{
+                  done: answer.done,
+                  words: receipt,
+                  time: answer.time,
+                  ...(answer.refused ? { refused: true } : {}),
+                }}
+              />
+            </View>
+            <Icon name="right" size={16} color={c.faint} />
+          </Pressable>
+        </Animated.View>
+      </View>
+    );
   const scrolled = (
     <>
       {top}
@@ -923,14 +999,6 @@ export function AskCard({
       {awayHeading}
       {awayLead}
       {notice && !ended ? <View style={part}>{notice}</View> : null}
-      {/* With a preview, "See …" opens the whole in its place; without one, under what it asks for. */}
-      {preview && !open ? (
-        <View style={[styles.edge, edgeX, styles.preview, { borderTopColor: c.line }, part]}>
-          {preview}
-          <LinearGradient pointerEvents="none" colors={[withOpacity(fill, 0), fill]} style={styles.fade} />
-        </View>
-      ) : null}
-      {preview ? opened : null}
       {line ? (
         more ? (
           <Pressable
@@ -946,7 +1014,7 @@ export function AskCard({
           <View style={[styles.object, part]}>{line}</View>
         )
       ) : null}
-      {preview ? null : opened}
+      {opened}
       {body ? <View style={[styles.body, part]}>{body}</View> : null}
       {/* A list of names can arrive after the title. It never changes the width the title was given. */}
       {inRow && waits ? (
@@ -965,7 +1033,7 @@ export function AskCard({
     </>
   );
   const hasWords = Boolean(
-    top || offered || awayHeading || awayLead || (notice && !ended) || preview || line || opened || body || awaySee,
+    top || offered || awayHeading || awayLead || (notice && !ended) || line || opened || body || awaySee,
   );
   return (
     // A plain view the conversation measures (never flattened away), around the card.
@@ -1293,15 +1361,19 @@ export function AskWaiting({
   mark,
   words,
   actions,
+  more,
   below,
 }: {
   forMe: boolean;
-  /** The quiet icon while it waits for someone else ("pause", "shield"). */
-  mark: IconName;
+  /** The quiet icon while it waits for someone else ("pause", "shield"); `"square"`: the waiting square, still. */
+  mark: IconName | "square";
   words: string;
   actions?: ReactNode;
+  /** What can be done that isn't a decision the viewer must make: behind a ⋯ at the line's end, in the app's sheet. */
+  more?: Parameters<typeof showActionSheet>[1];
   below?: ReactNode;
 }) {
+  const { t } = useTranslation();
   const ownTop = useOwnTop(8);
   const c = useColors();
   const entering = useEntrance(PILL_IN);
@@ -1310,15 +1382,35 @@ export function AskWaiting({
       <EventPill
         waiting
         mark={
-          forMe ? (
+          forMe || mark === "square" ? (
             <View style={styles.waitMark}>
-              <WaitMark />
+              <WaitMark still={!forMe} />
             </View>
           ) : (
             mark
           )
         }
-        actions={actions}
+        actions={
+          more?.length ? (
+            <>
+              {actions}
+              <EventPillAction
+                icon="more"
+                label={t("common.more")}
+                onPress={() =>
+                  showActionSheet(
+                    markedParts(words)
+                      .map((p) => p.text)
+                      .join(""),
+                    more,
+                  )
+                }
+              />
+            </>
+          ) : (
+            actions
+          )
+        }
         below={below}
       >
         {pillWords(words, c.ink)}
@@ -1453,8 +1545,8 @@ function SeeWord({ onSee, label }: { onSee: () => void; label: string }) {
   return (
     <Pressable
       onPress={onSee}
-      accessibilityElementsHidden
-      importantForAccessibility="no"
+      accessible={false}
+      aria-hidden
       hitSlop={8}
       style={({ pressed }) => pressed && styles.pressed}
     >
@@ -1682,15 +1774,6 @@ const styles = StyleSheet.create({
   medium: { fontWeight: weights.medium },
   grow: { flex: 1, minWidth: 0 },
   shrink: { flexShrink: 1 },
-  // Edge to edge across the card (its sides, `MESSAGE_CARD_X`), a hairline above.
-  edge: {
-    marginHorizontal: -MESSAGE_CARD_X,
-    paddingHorizontal: MESSAGE_CARD_X,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  // What will happen, drawn small: as tall as a preview gets, fading at its foot.
-  preview: { maxHeight: 152, overflow: "hidden", paddingVertical: 10 },
-  fade: { position: "absolute", left: 0, right: 0, bottom: 0, height: 40 },
   // What it asks for in a draft's shape (`well`): its mark, its title and details, "See …" under them, plain in the
   // card (no box, no hairlines). The mark stands on the title's line (20 points), not in the middle of a tall detail.
   object: { alignSelf: "stretch" },
@@ -1709,6 +1792,8 @@ const styles = StyleSheet.create({
   // No mark: the details and "See …" from the card's edge, as the title.
   untiled: { marginLeft: 0 },
   pressed: { opacity: 0.7 },
+  // An answered card folded to its one line: the line and its chevron, 12 over and under it.
+  receipt: { flexDirection: "row", alignItems: "center", gap: SPACE[2], paddingVertical: 12 },
   docked: { borderRadius: 0, borderTopLeftRadius: 0, flexShrink: 1 },
   // In the dock, every view from the tray down to its words gives way, so only the words scroll.
   dockFit: { flexShrink: 1, minHeight: 0 },
@@ -1719,7 +1804,6 @@ const styles = StyleSheet.create({
   underBar: { paddingTop: 4 },
   flip: { transform: [{ rotate: "180deg" }] },
   exact: { gap: 10, paddingVertical: 12 },
-  noTop: { borderTopWidth: 0 },
   body: { gap: 8 },
   foot: { marginTop: 4, gap: 10 },
   // The foot, one part that fades out as the card is decided.

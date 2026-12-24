@@ -47,7 +47,7 @@ import { personalOfText } from "@agenteschat/client/lib/connected";
 import { modelUnpriced } from "@agenteschat/client/lib/endpoints";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { agentPlan, aiStateOf, planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
+import { aiStateOf, planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
 import { notebookPages } from "@agenteschat/client/lib/notebook";
 import { can } from "@agenteschat/client/lib/permissions";
 import { memoryLine } from "@agenteschat/client/lib/proposals";
@@ -82,6 +82,7 @@ import {
   GroupedHeader,
   GroupedList,
   GroupedRow,
+  type GroupedRowProps,
   haptics,
   Icon,
   type IconName,
@@ -105,8 +106,7 @@ import { ROW_TILE } from "@/ui/IconTile";
 import { router } from "@/ui/navigation";
 import { useReadableSide } from "@/ui/pane";
 import { openAgentAi } from "../ai/AgentAiScreen";
-import { BRAIN_LIST, opensAgentBrain } from "../ai/brain-flow";
-import { openAgentBrain, openConnectAi } from "../ai/NoAiCard";
+import { openConnectAi } from "../ai/NoAiCard";
 import { usePlanHold } from "../ai/parts";
 import { SignedOutRows } from "../ai/SignedOutRows";
 import { useInCallText } from "../calls/entry";
@@ -137,8 +137,9 @@ import {
   usePushEnded,
   useWhen,
 } from "../shared/hooks";
+import { useKeptText } from "../shared/kept-text";
 import { agentLook, genderOf } from "../shared/logic";
-import { ownerNameIn, ownerRoleOf } from "../shared/owner";
+import { changesAgentAi, ownerNameIn, ownerRoleOf } from "../shared/owner";
 import { SheetTitle } from "../shared/PromptForm";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
 import { PushedHeader } from "../shared/parts";
@@ -150,6 +151,7 @@ import { useAgentProfileStatus, usePresenceOf } from "../status/hooks";
 import { StatusCard } from "../status/StatusCard";
 import { openAgentUsage } from "../usage/parts";
 import { openAgentEdit } from "./AgentEditScreen";
+import { openAgentEmail, useCopyAddress } from "./AgentEmailScreen";
 import { AgentFacts } from "./AgentFacts";
 import { useAgentMailboxes } from "./AgentMailSection";
 import { openAgentTools } from "./AgentToolServersScreen";
@@ -203,6 +205,28 @@ export type ProfileView = "access" | "memory" | "did";
 /** One part of an agent's profile on its own pushed screen (`agent-view/[id]?v=`), back to the profile. */
 export const openAgentView = (id: string, view: ProfileView) =>
   router.push({ pathname: "/agent-view/[id]", params: { id, v: view } });
+
+/**
+ * The row of the agent's own email address (ADR 0333), to copy; whoever edits the agent opens its email from it. One
+ * that doesn't work says why in its address's place, to them alone: null to the rest.
+ */
+function useAgentEmailRow(agent: Agent | undefined): GroupedRowProps | null {
+  const { t } = useTranslation();
+  const copy = useCopyAddress();
+  if (!agent?.email) return null;
+  const { address, state } = agent.email;
+  const works = state === "on";
+  const opens = editsAgent(agent);
+  if (!works && !opens) return null;
+  return {
+    icon: "mail",
+    label: t("agentPage.tabs.email"),
+    sub: works ? address : t(`agentEmail.state.${state}`),
+    subLines: 0,
+    ...(works ? { buttons: [{ icon: "copy", label: t("agentEmail.copy"), onPress: () => copy(address) }] } : {}),
+    ...(opens ? { chevron: true, onPress: () => openAgentEmail(agent.id) } : {}),
+  };
+}
 
 /**
  * An agent's profile as a teammate, the web's card as the screen (no views): its sky and living body (its presence on
@@ -279,6 +303,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
     [underBar],
   );
   const agent = dir.agentById.get(id);
+  const emailRow = useAgentEmailRow(agent);
   const models = useModels();
   // Someone it doesn't answer (not its owner, not an admin) sees only its public card: no tools, memory or month.
   const details = seesDetails(agent);
@@ -344,7 +369,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   );
   const memories = knownAboutMe(knows.data);
   const learned = byPlaybook(memories);
-  const uses = usesOf(access.data);
+  const uses = usesOf(access.data, agent?.approvalsLevel);
   // Who manages it changes a level right in its row and adds an app, saved at once with Undo (the web's overview).
   const apps = useAppLevels(agent, access.data);
   // The MCP servers on its person's computer: a setting of their own, apart from Run code (ADR 0252 addendum).
@@ -547,13 +572,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
               label={t("noAi.agent", agentGrammar(agent?.name ?? ""))}
               labelLines={3}
               chevron
-              // Its own "Thinks with" for who may change its AI (its accounts, "Add account" at their foot), as the
-              // web's "No AI"; anyone else Connect, which says who connects it.
-              onPress={() =>
-                opensAgentBrain(agent, meId, dir.memberById)
-                  ? openAgentBrain(id, BRAIN_LIST)
-                  : openConnectAi({ agentId: id, plan: agentPlan(agent) ?? undefined })
-              }
+              onPress={() => openConnectAi({ agentId: id })}
             />
           </GroupedList>
         </View>
@@ -808,7 +827,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
               <GroupedRow
                 key="connect"
                 icon="plus"
-                label={t("mobile.connectors.fromAgent")}
+                label={t("connectors.add")}
                 chevron
                 onPress={() => router.push("/connectors/store")}
               />
@@ -1025,6 +1044,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
                   onPress={() => openAgentEdit(id)}
                 />
               ) : null}
+              {emailRow ? <GroupedRow {...emailRow} /> : null}
               <GroupedRow
                 icon="shield"
                 label={t("rightHand.profile.permissions")}
@@ -1091,11 +1111,12 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
                 key="thinks"
                 {...(maker ? { leading: <ProviderLogo id={maker} size="row" /> } : { icon: "sparkle" as const })}
                 {...ai.thinks}
-                {...(opensAgentBrain(agent, meId, dir.memberById)
+                {...(!rightHand && changesAgentAi(dir.memberById, meId, agent)
                   ? { chevron: true, onPress: () => openAgentAi(id) }
                   : {})}
               />
               <GroupedRow key="usage" icon="chart" {...ai.usage} chevron onPress={() => openAgentUsage(id)} />
+              {emailRow ? <GroupedRow key="email" {...emailRow} /> : null}
               <GroupedRow
                 key="memory"
                 icon="brain"
@@ -1489,13 +1510,13 @@ function NotebookEdit({
   const toast = useToast();
   const failed = useErrorToast();
   const save = useSaveNotebook(orgId, agentId);
-  const [text, setText] = useState(page.content);
+  const { text, write, kept, forget } = useKeptText(`notebook:${agentId}:${which}`, page.content);
   const changed = text.trim() !== page.content.trim() && !overLimit(text, NOTEBOOK_LIMIT);
   return (
     <>
       <SheetTitle title={title} />
       <Locked when={save.isPending}>
-        <TextArea value={text} onChangeText={setText} autoFocus limit={NOTEBOOK_LIMIT} />
+        <TextArea value={text} onChangeText={write} accessibilityLabel={title} autoFocus limit={NOTEBOOK_LIMIT} />
       </Locked>
       <Button
         variant="primary"
@@ -1509,6 +1530,7 @@ function NotebookEdit({
             {
               onSuccess: () => {
                 toast({ title: t("agentPage.memory.notebook.saved"), agentId });
+                forget();
                 onDone();
               },
               onError: failed,
@@ -1516,6 +1538,18 @@ function NotebookEdit({
           )
         }
       />
+      {kept ? (
+        <Button
+          variant="ghost"
+          wide
+          label={t("mobile.agentEdit.discard")}
+          disabled={save.isPending}
+          onPress={() => {
+            forget();
+            onDone();
+          }}
+        />
+      ) : null}
     </>
   );
 }
@@ -1546,7 +1580,8 @@ export function MemoryFix({
   const c = useColors();
   const toast = useToast();
   const action = useMemoryAction(orgId, agentId);
-  const [text, setText] = useState(m.text);
+  const { text, write, kept, forget: drop } = useKeptText(`memory:${m.id}`, m.text);
+  const heading = title ?? t(`mobile.intentAgents.fix.title${g}`, { name: agentName });
   const changed = text.trim() !== "" && text.trim() !== m.text.trim() && !overLimit(text, MEMORY_LIMIT);
   const failed = useErrorToast();
   const save = () =>
@@ -1555,6 +1590,7 @@ export function MemoryFix({
       {
         onSuccess: () => {
           toast({ title: t("mobile.intentAgents.fix.saved"), agentId });
+          drop();
           onDone();
         },
         onError: failed,
@@ -1586,9 +1622,9 @@ export function MemoryFix({
     );
   return (
     <>
-      <SheetTitle title={title ?? t(`mobile.intentAgents.fix.title${g}`, { name: agentName })} />
+      <SheetTitle title={heading} />
       <Locked when={action.isPending}>
-        <TextArea value={text} onChangeText={setText} autoFocus limit={MEMORY_LIMIT} />
+        <TextArea value={text} onChangeText={write} accessibilityLabel={heading} autoFocus limit={MEMORY_LIMIT} />
       </Locked>
       <View style={styles.src}>
         <Icon name="chat" size={15} color={c.muted} />
@@ -1616,6 +1652,18 @@ export function MemoryFix({
         disabled={!changed || action.isPending}
         onPress={save}
       />
+      {kept ? (
+        <Button
+          variant="ghost"
+          wide
+          label={t("mobile.agentEdit.discard")}
+          disabled={action.isPending}
+          onPress={() => {
+            drop();
+            onDone();
+          }}
+        />
+      ) : null}
       <Button
         variant="ghost"
         wide

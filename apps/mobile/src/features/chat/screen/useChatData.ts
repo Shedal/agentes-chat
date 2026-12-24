@@ -190,9 +190,7 @@ export function useChatData({
   }, [isThread, threadId, top.data, threadMessages.data, olderPinned, gap]);
   const coding = useMemo(
     () =>
-      threadId && thread.data?.state === "open" && !thread.isError && !mission
-        ? codingRoot(list, channelId, threadId)
-        : null,
+      threadId && thread.data?.state && !thread.isError && !mission ? codingRoot(list, channelId, threadId) : null,
     [list, channelId, threadId, thread.data?.state, thread.isError, mission],
   );
   // Keep the agent's name visible on both its own replies and messages relayed from the connected app.
@@ -385,14 +383,14 @@ export function useChatData({
   const loadOlder = useCallback(() => {
     if (!olderFailed && !loadingOlder) fetchOlder();
   }, [olderFailed, loadingOlder, fetchOlder]);
+  // As it is when the page lands: it may have been read again while that page was on its way.
+  const latestNow = useRef(top.data);
+  latestNow.current = top.data;
   /** Shows the page around a message, whole. */
-  const showAround = useCallback(
-    (page: Message[]) => {
-      setOlder((o) => aroundLanded(o, page, top.data));
-      setOlderFailed(false);
-    },
-    [top.data],
-  );
+  const showAround = useCallback((page: Message[]) => {
+    setOlder((o) => aroundLanded(o, page, latestNow.current));
+    setOlderFailed(false);
+  }, []);
   // A message found in a saved copy being read again: the copy's rows stay with it, or the message would leave with
   // them when the server's page starts after it.
   const keepShown = useCallback(() => setOlder((o) => latestKept(o, top.data)), [top.data]);

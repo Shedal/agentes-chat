@@ -20,14 +20,12 @@ import {
   type AgentScope,
   ALL_AGENTS,
   DISK_PARTS_MS,
-  type DiskParts,
   isAccountId,
   isAccountKind,
   isOsPermission,
   LOAD_SAMPLE_MS,
   MACHINE_PROTOCOL_VERSION,
   type MachineAgent,
-  type MachineEgress,
   type MachineOs,
   type MachineReplies,
   type MachineRequest,
@@ -110,6 +108,7 @@ import { AppControl } from "./apps";
 import { BrainManager, readyRoom } from "./brain";
 import { CodexAppServers } from "./brain-codex-app";
 import { reclaimIdleCli } from "./brain-route";
+import { VoiceBrains } from "./brain-voice";
 import { BrowserManager } from "./browser";
 import {
   ensureBrowserBindPolicy,
@@ -117,6 +116,7 @@ import {
   prepareAgentsInBackground,
 } from "./browser-bind-policy";
 import { BrowserViews } from "./browser-views";
+import { CallPriority } from "./call-priority";
 import {
   CLI_COMMAND,
   CLI_OF_BRAIN,
@@ -150,7 +150,7 @@ import {
 import { type ConnectionOutcome, type Dial, RunnerConnection } from "./connection";
 import { DesktopManager } from "./desktop";
 import { DesktopSessions, type DesktopUser, runnerUser, systemDesktopUser } from "./desktop-session";
-import { agentsDisk, diskLayout, keepDiskParts, keptDiskParts, measureDiskParts } from "./disk-parts";
+import { agentsDisk, type DiskMeasure, diskLayout, keepDiskParts, keptDiskParts, measureDiskParts } from "./disk-parts";
 import { EgressObservation, probeEgress } from "./egress";
 import {
   EGRESS_RELAY_SOCKET,
@@ -196,13 +196,14 @@ import { fullDiskAccess, PERMISSION_NEEDS_FILE, PermissionNeeds, screenAllowed, 
 import { type DeviceGrant, devicePair, type FetchFn, LINK_CODE, PairingError, uniqueWorkspace } from "./pairing";
 import { ackPark, takePark } from "./park";
 import { ParkedClis, parkedClis } from "./parked-clis";
-import { agentId8, agentWorkspace } from "./paths";
+import { agentWorkspace } from "./paths";
 import { iphonesWifiFileOf, PhoneManager, type PhoneManagerOptions } from "./phones";
 import { agentSecrets, secretValue } from "./secrets";
 import { AGENTS_CGROUP, systemdBooted } from "./service";
 import {
   ensureSingleShared,
   ensureSystemShared,
+  orgShared,
   SHARED_FIX_MS,
   SHARED_SIZE_MS,
   type SharedSpec,
@@ -374,7 +375,11 @@ export function configFromGrant(
     exec: tools.commands,
     ...(grant.org.id ? { orgId: grant.org.id } : {}),
     ...(grant.org.name ? { orgName: grant.org.name } : {}),
-    access: same && prev?.access ? prev.access : { folders: [], tools },
+    // A desktop turned off before pairing (the installer's `--no-pair --no-desktop`) stays off.
+    access:
+      same && prev?.access
+        ? prev.access
+        : { folders: [], tools: prev?.access?.tools.desktop === false ? { ...tools, desktop: false } : tools },
     ...(same && prev?.services?.length ? { services: prev.services } : {}),
     ...(same && prev?.paused ? { paused: prev.paused } : {}),
   };
@@ -438,6 +443,8 @@ interface Session {
   workspaceReal: string;
   tasks: TaskManager;
   brains: BrainManager;
+  /** The agents speaking in live calls. */
+  voice: VoiceBrains;
   /** System mode: the CLIs of Claude sign-ins several agents share, run by root. */
   accountBrains: AccountBrains | null;
   codexApp: CodexAppServers;
@@ -478,6 +485,8 @@ export interface DaemonOptions {
   executors?: () => RunnerInfo["executors"];
   /** App mode: takes the login shell's PATH again before "Check again" looks for the coding CLIs. */
   refreshPath?: () => void;
+  /** Tests: this computer's model and kind of box, and when they land. */
+  device?: () => Promise<MachineDevice>;
   /** Tests: how the coding CLIs' looks run (the background cache stays real). */
   executorRun?: ExecutorRun;
   /** Tests (system mode): how a CLI's `--version` runs as the agents (`agentsReach`). */
@@ -541,6 +550,11 @@ export interface DaemonOptions {
    */
   cliCopies?: boolean | Partial<CliCopiesOptions>;
   /**
+   * The service's runner: the desktop switch comes on by itself (`desktopsOutOfBox`), and where this answers true the
+   * runner installs the desktops' missing packages itself.
+   */
+  installDesktops?: () => boolean;
+  /**
    * Where tasks read their room (`TaskManagerOptions.room`; system mode tells its workers to read it too): the machine's
    * own for the runner people run (`main.ts`), none in tests unless they ask, so a busy test machine decides nothing.
    */
@@ -564,8 +578,8 @@ export class RunnerDaemon implements RequestObserver {
   private refused: { token: string; reason: ConnectionOutcome["reason"] } | null = null;
   private agents: MachineAgent[] = [];
   private egress = new EgressObservation();
-  /** The address every start page was last written with; undefined after a write that failed. */
-  private startPagesEgress: MachineEgress | null | undefined = null;
+  /** The start pages couldn't be written: the next look at the network tries again. */
+  private startPagesFailed = false;
   private probingEgress = false;
   /** The agent and network last looked through, and the regular looks passed over since (`EGRESS_IDLE_SKIPS`). */
   private egressLook = { through: "", skipped: 0 };
@@ -613,8 +627,8 @@ export class RunnerDaemon implements RequestObserver {
   /** The computer's shared folder (ADR 0115) once the session made it, and its last measured size. */
   private shared: string | null = null;
   private sharedGb: number | undefined;
-  /** What takes the workspace disk by kind (`disk-parts.ts`), once measured or kept from before a restart. */
-  private diskParts: DiskParts | null = null;
+  /** What takes the workspace disk by kind and by agent (`disk-parts.ts`), once measured or kept from before a restart. */
+  private diskParts: DiskMeasure | null = null;
   private measuringDisk = false;
   /** System mode's folder (real path) and group, for `shareFiles`; null elsewhere. */
   private sharedGroup: Required<SharedSpec> | null = null;
@@ -685,6 +699,7 @@ export class RunnerDaemon implements RequestObserver {
   private readonly permissionNeeds: PermissionNeeds;
   /** System mode under systemd: the agents' holds (ADR 0176), which outlive sessions and this process. */
   private holds: Holds | null = null;
+  private callPriority: CallPriority | null = null;
   /** System mode under systemd: `parked-clis.json`. */
   private parkedClis: ParkedClis | null = null;
   /** An operator's standby is in force (ADR 0176): no link to the server, everything else runs. */
@@ -712,9 +727,11 @@ export class RunnerDaemon implements RequestObserver {
   private readonly specs = cpuAndSystem();
   /**
    * `hello.size.model` and `formFactor`, read once in the background (Windows' answer takes seconds): a hello sent
-   * before it lands says neither, and the server keeps what an earlier one said.
+   * before it lands says neither, the server keeps what an earlier one said, and `sayDevice` tells it after.
    */
   private device: MachineDevice | null = null;
+  /** `device` as this session's server last heard it. */
+  private toldDevice = "{}";
 
   constructor(private readonly opts: DaemonOptions) {
     this.uidNetworks = new AgentNetworks({}, readNetworkPins(opts.home));
@@ -886,7 +903,10 @@ export class RunnerDaemon implements RequestObserver {
       user: (agent) => this.desktopUser(agent),
       // System mode: the agents' Chromes are their workers'.
       inUse: (agentId) => (this.session?.supervisor ?? this.session?.browser)?.onDesktopInUse(agentId) ?? false,
-      onViewers: () => this.session?.supervisor?.stateChanged(),
+      onViewers: (agentId) => {
+        this.session?.supervisor?.stateChanged();
+        this.session?.browser?.hideTabs(agentId);
+      },
       onStarted: (agent, start) => void this.send({ type: "desktop.started", agentId: agent.id, ...start }),
       openBrowser: (agent, installing) => this.openBrowser(agent, installing),
       runner: this.self.command,
@@ -980,7 +1000,7 @@ export class RunnerDaemon implements RequestObserver {
   /** Who stays on which sign-in: nobody while that login may not run, so no idle CLI is left on its store. */
   private keepHosted(agents: readonly MachineAgent[]) {
     const ready = this.sharedLoginTurnsReady;
-    const hosted = this.session?.accountBrains?.brains;
+    const hosted = this.session?.accountBrains;
     for (const a of agents) hosted?.keepAccount(ready ? (a.account ?? null) : null, ready ? a.accounts : [], a.id);
   }
 
@@ -1117,9 +1137,10 @@ export class RunnerDaemon implements RequestObserver {
   start() {
     if (this.booted) return;
     this.booted = true;
-    void machineDevice().then((d) => {
+    void (this.opts.device ?? machineDevice)().then((d) => {
       this.device = d;
       this.queueStatus();
+      this.sayDevice();
     });
     this.agents = readAgents(this.opts.home);
     this.logo = readCachedLogo(this.opts.home);
@@ -1182,7 +1203,7 @@ export class RunnerDaemon implements RequestObserver {
             this.load.add(l && oomKills !== undefined ? { ...l, oomKills } : l, undefined, {
               ...diskFigures(d),
               ...(this.sharedGb === undefined ? {} : { sharedGb: this.sharedGb }),
-              ...(this.diskParts ? { diskParts: this.diskParts } : {}),
+              ...(this.diskParts ? { diskParts: this.diskParts.parts, diskAgents: this.diskParts.agents } : {}),
               ...(this.stored?.mode === "system" && process.platform === "linux"
                 ? { agentTmpRamGb: Math.round((agentTmpMemoryBytes() / 2 ** 30) * 10) / 10 }
                 : {}),
@@ -1285,6 +1306,7 @@ export class RunnerDaemon implements RequestObserver {
     this.session = null;
     if (s) await this.closeSession(s);
     this.holds?.close();
+    this.callPriority?.close();
     await this.phones?.stop();
     this.iphone?.stop();
     this.fixer?.stop();
@@ -1639,7 +1661,9 @@ export class RunnerDaemon implements RequestObserver {
       config.mode === "system"
         ? this.opts.workers
           ? undefined
-          : systemShared(config.managedBy === "host" ? agentId8(config.machineId) : undefined)
+          : config.managedBy === "host"
+            ? orgShared(home, config.machineId)
+            : systemShared()
         : null;
     this.shared = this.prepareShared(workspaceReal, sharedSpec);
     this.sharedGroup = sharedSpec && this.shared ? { path: this.shared, group: sharedSpec.group } : null;
@@ -1693,6 +1717,7 @@ export class RunnerDaemon implements RequestObserver {
       readyRoom,
       log,
     });
+    const voice = new VoiceBrains({ root: path.join(home, "voice-brains"), accounts: this.accounts, log });
     const codexRuns = new Map<string, McpTaskInfo>();
     // Codex turns on long-lived app-servers (live steering); `codex exec` where they can't run.
     const codexApp = new CodexAppServers({
@@ -1898,8 +1923,11 @@ export class RunnerDaemon implements RequestObserver {
         ...(config.managedBy === "host" || (this.opts.workers && !check)
           ? {}
           : {
-              prepareExisting: (existing: AgentUser[], signal: AbortSignal) =>
-                prepareAgentsInBackground(existing, prepareInBackground, policy, log, { signal }),
+              prepareExisting: (
+                existing: AgentUser[],
+                signal: AbortSignal,
+                onFailed: (agentId: string, err: unknown) => void,
+              ) => prepareAgentsInBackground(existing, prepareInBackground, policy, log, { signal, onFailed }),
             }),
         stopAccountScopes: (uid) => this.accountUsers?.stopScopes(uid),
         ...(this.opts.workers || !rootlessContainers()
@@ -1917,6 +1945,7 @@ export class RunnerDaemon implements RequestObserver {
         grokAuth: (accountId, auth) => this.accounts.keepGrokAuth(accountId, auth),
         desktop: (agent, use) => this.workerDesktop(agent, use),
         desktopViewers: (agentId) => this.desktops.status({ id: agentId }).streams,
+        desktopInCall: (agentId) => this.desktops.inCall(agentId),
         browserKept: (agentId) => this.holds?.kept(agentId) ?? false,
         account: (agentId) => this.agentAccount(agentId),
         accounts: (agentId) => this.agentAccounts(agentId),
@@ -1946,6 +1975,7 @@ export class RunnerDaemon implements RequestObserver {
             ) ?? Promise.resolve(),
         });
         this.holds.watch();
+        this.callPriority ??= new CallPriority({ users: () => readAgentUsers(home) });
       }
       if (this.accountUsers) {
         accountBrains = new AccountBrains({
@@ -2003,6 +2033,7 @@ export class RunnerDaemon implements RequestObserver {
       });
       this.phones.start();
     }
+    const callPriority = this.callPriority;
     const context: HandlerContext = {
       workspaceReal,
       ...(this.opts.platform ? { platform: this.opts.platform } : {}),
@@ -2027,17 +2058,20 @@ export class RunnerDaemon implements RequestObserver {
       gitCache: path.join(home, "git-cache"),
       tasks,
       brains,
+      voice,
       ...(accountBrains ? { accountBrains } : {}),
       // System mode: root runs only the CLIs of sign-ins several agents share; the others are their workers'.
       // Idle CLIs first (they restart in seconds), then idle Codex app-servers (their threads resume), then idle
       // agents' browsers (their logins stay on disk).
       reclaimBrains: supervisor
-        ? async (spare) =>
-            (await (accountBrains?.reclaim(spare) ?? supervisor.reclaimBrains(spare))) || supervisor.reclaimBrowsers()
-        : async (spare) => (await reclaimIdleCli(brains, codexApp, spare)) || browser.reclaimIdle(),
+        ? async (spare, count) =>
+            (await (accountBrains?.reclaim(spare, count) ?? supervisor.reclaimBrains(spare, count))) ||
+            supervisor.reclaimBrowsers()
+        : async (spare, count) => (await reclaimIdleCli(brains, codexApp, spare, count)) || browser.reclaimIdle(),
+      ...(callPriority ? { callWork: (agentId) => callPriority.hold(agentId) } : {}),
       warmBrain: supervisor
         ? async (spare) => accountBrains?.warm(spare) || supervisor.warmBrain(spare)
-        : async (spare) => brains.warm(spare),
+        : async (spare) => brains.warm(spare) || voice.warm(spare),
       codex: { runnerHome: home, mcp: mcpCommand, runs: codexRuns, app: codexApp },
       paused: () => this.stopping || this.pauseState().paused,
       setPause: (paused, until, by) => (paused ? this.pause(until, by) : this.resume()),
@@ -2095,17 +2129,23 @@ export class RunnerDaemon implements RequestObserver {
     this.accounts.refresh(true).catch(() => undefined);
     /** The accounts and usage the last `hello` carried (JSON). */
     let told: string | undefined;
+    /** The agents whose worker can't start, as the last `hello` said them (JSON). */
+    let toldFailed: string | undefined;
     const connection = new RunnerConnection({
       url: connectUrl(config.server),
       token: config.token,
       info: () => {
+        this.desktopsOutOfBox();
         const accounts = this.accounts.snapshot();
         const usage = this.ownUsage();
         told = JSON.stringify([accounts, usage]);
         const phones = this.phones?.list();
         if (phones) this.toldPhones = JSON.stringify(phones);
         const toolchains = this.toolchains?.get();
+        const workersFailed = supervisor?.workersFailed();
+        toldFailed = JSON.stringify(workersFailed);
         return {
+          ...(workersFailed ? { workersFailed } : {}),
           ...(phones ? { phones } : {}),
           ...(toolchains ? { toolchains } : {}),
           permissions: this.permissionNeeds.list(),
@@ -2172,8 +2212,11 @@ export class RunnerDaemon implements RequestObserver {
         this.flushDecisions();
         this.permissionNeeds.flush();
         this.permissionNeeds.start();
+        const failed = supervisor?.workersFailed();
+        if (failed && JSON.stringify(failed) !== toldFailed) this.send({ type: "workers.changed", failed });
         this.syncLogo(config);
         this.executorsChanged();
+        this.sayDevice();
         const accounts = this.accounts.snapshot();
         const usage = this.ownUsage();
         if (accounts && JSON.stringify([accounts, usage]) !== told) {
@@ -2204,6 +2247,7 @@ export class RunnerDaemon implements RequestObserver {
       workspaceReal,
       tasks,
       brains,
+      voice,
       accountBrains,
       codexApp,
       mcp,
@@ -2471,14 +2515,14 @@ export class RunnerDaemon implements RequestObserver {
       if (this.session === session && generation === this.egressGeneration) {
         const egress = this.egress.current;
         if (egress && egress !== before) session.connection.send({ type: "pong", at: this.now(), egress });
-        if (egress !== this.startPagesEgress) this.updateStartPages();
+        if (this.startPagesFailed) this.updateStartPages();
       } else if (this.session && !this.stopped) void this.sampleEgress();
     }
   }
 
   private startPageData(agentId: string): StartPageData {
     const { locale, look, accent } = this.agents.find((a) => a.id === agentId) ?? {};
-    return { locale, look, accent, egress: this.egress.current };
+    return { locale, look, accent };
   }
 
   private updateStartPages() {
@@ -2490,9 +2534,9 @@ export class RunnerDaemon implements RequestObserver {
           if (agent) prepareSystemStartPage(user, agent, this.startPageData(agent.id));
         }
       } else this.session.browser.updateStartPages();
-      this.startPagesEgress = this.egress.current;
+      this.startPagesFailed = false;
     } catch {
-      this.startPagesEgress = undefined;
+      this.startPagesFailed = true;
       this.opts.log("Could not update the browser start page");
     }
   }
@@ -2574,7 +2618,8 @@ export class RunnerDaemon implements RequestObserver {
     await s.supervisor?.close();
     s.tasks.close();
     s.brains.close();
-    s.accountBrains?.brains.close();
+    s.voice.close();
+    s.accountBrains?.close();
     this.parkedClis?.clear();
     s.codexApp.close();
     await s.browser.close().catch(() => undefined);
@@ -2622,7 +2667,7 @@ export class RunnerDaemon implements RequestObserver {
     if (kept) this.diskParts ??= keptDiskParts(this.opts.home, DISK_PARTS_MS);
     if (kept && this.diskParts) return;
     this.measuringDisk = true;
-    void measureDiskParts(diskLayout(workspace))
+    void measureDiskParts(diskLayout(workspace, readAgentUsers(this.opts.home)))
       .then((parts) => {
         if (!parts) return;
         this.diskParts = parts;
@@ -2685,6 +2730,8 @@ export class RunnerDaemon implements RequestObserver {
   /** What `hello` says (asked again on each connection). */
   private info(workspaceReal: string): RunnerInfo {
     const access = this.access();
+    const device = this.deviceSaid();
+    this.toldDevice = JSON.stringify(device);
     return {
       version: RUNNER_VERSION,
       protocol: MACHINE_PROTOCOL_VERSION,
@@ -2699,8 +2746,7 @@ export class RunnerDaemon implements RequestObserver {
       size: {
         ...machineSize(agentsDisk(workspaceReal, this.stored?.mode === "system")),
         ...this.specs,
-        ...(this.device?.model ? { model: this.device.model } : {}),
-        ...(this.device?.formFactor ? { formFactor: this.device.formFactor } : {}),
+        ...device,
         maxTasks: this.taskLimit(this.stored),
         ...this.taskRoom(),
       },
@@ -2708,6 +2754,20 @@ export class RunnerDaemon implements RequestObserver {
       ...(this.accounts.authEgressGroup() ? { authEgressGroup: true as const } : {}),
       ...(this.stored?.managedBy === "desktop" ? { app: true as const } : {}),
     };
+  }
+
+  /** What is known of its model and kind of box. */
+  private deviceSaid() {
+    const { model, formFactor } = this.device ?? {};
+    return { ...(model ? { model } : {}), ...(formFactor ? { formFactor } : {}) };
+  }
+
+  /** Read after `hello`: the server hears it now, or with `welcome` when it landed between the two. */
+  private sayDevice() {
+    const device = this.deviceSaid();
+    const said = JSON.stringify(device);
+    if (said === "{}" || said === this.toldDevice) return;
+    if (this.send({ type: "runner.state", paused: this.pauseState(), device })) this.toldDevice = said;
   }
 
   /** The computer's own sign-ins' usage, when anything is known (`hello`, `accounts.changed`). */
@@ -2739,10 +2799,30 @@ export class RunnerDaemon implements RequestObserver {
     return now;
   }
 
+  /**
+   * The agents' desktops out of the box: their packages installed by the runner where it can (`installMissing`), and
+   * the desktop switch on once they run, unless the person turned it off (`tools disable desktop`, the installer's
+   * `--no-desktop`), which also keeps the runner from installing them.
+   */
+  private desktopsOutOfBox() {
+    const chosen = this.stored?.access?.tools.desktop;
+    if (!this.opts.installDesktops || chosen === false) return;
+    if (this.desktops.info().available) {
+      if (chosen === undefined) this.writeAccess(setTool(this.access(), "desktop", true));
+    } else if (this.opts.installDesktops()) {
+      this.desktops
+        .installMissing(() => this.screensLook())
+        .catch((e) =>
+          this.opts.log(`installing the agents' desktops failed: ${e instanceof Error ? e.message : String(e)}`),
+        );
+    }
+  }
+
   /** The desktops became available (or not) since `hello`: a new one tells the server, which reads them nowhere else. */
   private screensLook() {
     const s = this.session;
     if (!s || this.toldScreens === "") return;
+    this.desktopsOutOfBox();
     const now = JSON.stringify({ desktop: this.desktops.info(), desktopUse: s.desktopUse.info() });
     if (now === this.toldScreens) return;
     this.opts.log("the agents' desktops changed on this computer: connecting again to say so");
@@ -2853,7 +2933,7 @@ export class RunnerDaemon implements RequestObserver {
       const deleted = new Set(Array.isArray(deletedIds) ? deletedIds : []);
       const hosted = this.session?.accountBrains;
       this.keepHosted(list);
-      for (const id of gone) hosted?.brains.keepAccount(null, [], id);
+      for (const id of gone) hosted?.keepAccount(null, [], id);
       for (const u of users) {
         const clear = deleted.has(u.id) && !here.has(u.id) && !this.swept.has(u.id);
         if (!clear && !gone.includes(u.id)) continue;

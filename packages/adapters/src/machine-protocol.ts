@@ -8,7 +8,7 @@ import type { PageLayout, PageLayoutRequest, PageSnapshot } from "./page-layout"
  */
 
 /** Bumped on breaking changes; the server refuses runners older than `MIN_RUNNER_PROTOCOL`. */
-export const MACHINE_PROTOCOL_VERSION = 123;
+export const MACHINE_PROTOCOL_VERSION = 124;
 export const MIN_RUNNER_PROTOCOL = 1;
 /** From this protocol on, requests carry `agent` and each agent works in its own folder. */
 export const AGENT_FOLDERS_PROTOCOL = 2;
@@ -333,6 +333,9 @@ export interface MachineSize {
 export const FORM_FACTORS = ["laptop", "desktop", "server"] as const;
 export type FormFactor = (typeof FORM_FACTORS)[number];
 
+/** The part of a computer's size that says which one it is (`runner.state.device`). */
+export type ReportedDevice = Pick<MachineSize, "model" | "formFactor">;
+
 /** A memory size as `MachineSize` says it: in GB (2^30 bytes), to 0.5. */
 export const halfGb = (bytes: number) => Math.round((bytes / 2 ** 30) * 2) / 2;
 
@@ -375,6 +378,11 @@ export interface MachineLoad {
    */
   diskParts?: DiskParts;
   /**
+   * What each agent's home holds, all kinds together (GB by agent id, one decimal, the largest `DISK_AGENTS_MAX`),
+   * measured with `diskParts`. Absent where it is, and from an older runner, as `oomKills`.
+   */
+  diskAgents?: Record<string, number>;
+  /**
    * What the agents' temporary folders hold in memory now (GB), ADR 0243: system mode on Linux. Absent from an older
    * runner: no protocol number, as `oomKills`.
    */
@@ -385,6 +393,9 @@ export interface MachineLoad {
 export const DISK_PARTS = ["projects", "apps", "agents", "caches", "system"] as const;
 export type DiskPart = (typeof DISK_PARTS)[number];
 export type DiskParts = Record<DiskPart, number>;
+
+/** The most agents `MachineLoad.diskAgents` names: the largest homes. */
+export const DISK_AGENTS_MAX = 200;
 
 /** How often the runner measures `diskParts`: `du` walks the whole disk. */
 export const DISK_PARTS_MS = 6 * 3600_000;
@@ -485,16 +496,32 @@ export interface BrowserSetup {
   queued?: number;
   desktop?: number;
   launch?: number;
+  /**
+   * What each command then took, in order, without those waits; the ones that shared a process are one
+   * (`click+wait+snapshot`). Names alone, never an argument. An older runner sends none.
+   */
+  commands?: { command: string; ms: number }[];
 }
+/** The steps of `BrowserSetup` a request waits on, before its commands. */
+export type BrowserWait = Exclude<keyof BrowserSetup, "commands">;
 
 /** A runner's `setup` as the server keeps it: the known steps, whole milliseconds up to an hour; null when none. */
 export function browserSetupOf(v: unknown): BrowserSetup | null {
   if (typeof v !== "object" || v === null) return null;
   const out: BrowserSetup = {};
+  const time = (ms: unknown): ms is number =>
+    typeof ms === "number" && Number.isInteger(ms) && ms >= 0 && ms <= 3_600_000;
   for (const key of ["worker", "install", "queued", "desktop", "launch"] as const) {
     const ms = (v as Record<string, unknown>)[key];
-    if (typeof ms === "number" && Number.isInteger(ms) && ms >= 0 && ms <= 3_600_000) out[key] = ms;
+    if (time(ms)) out[key] = ms;
   }
+  const { commands } = v as { commands?: unknown };
+  const ran = (Array.isArray(commands) ? commands.slice(0, BROWSER_LIMITS.batchCommands) : []).flatMap((c) =>
+    isObject(c) && typeof c.command === "string" && /^[a-z][\w:+-]{0,199}$/.test(c.command) && time(c.ms)
+      ? [{ command: c.command, ms: c.ms }]
+      : [],
+  );
+  if (ran.length > 0) out.commands = ran;
   return Object.keys(out).length > 0 ? out : null;
 }
 
@@ -890,6 +917,32 @@ export function parsePermissionNeeds(v: unknown): PermissionNeed[] {
   }
   return out;
 }
+/** At most this many agents are told of, and an error is cut to `WORKER_ERROR_CHARS`. */
+export const WORKER_FAILURES_MAX = 200;
+export const WORKER_ERROR_CHARS = 300;
+
+/** System mode: an agent whose worker can't start on this computer, so nothing it runs there starts (ADR 0096). */
+export interface WorkerFailure {
+  agentId: string;
+  /** When it first failed, since it last worked (ISO). */
+  since: string;
+  /** What the start said, for whoever takes care of the computer. */
+  error: string;
+}
+
+/** `hello.workersFailed` and `workers.changed`: one per agent. */
+export function parseWorkerFailures(v: unknown): WorkerFailure[] {
+  if (!Array.isArray(v)) return [];
+  const out = new Map<string, WorkerFailure>();
+  for (const f of v.slice(0, WORKER_FAILURES_MAX)) {
+    if (!isObject(f) || !isString(f.agentId) || !f.agentId || f.agentId.length > 64 || out.has(f.agentId)) continue;
+    if (!isString(f.since) || Number.isNaN(Date.parse(f.since))) continue;
+    const error = isString(f.error) ? f.error.slice(0, WORKER_ERROR_CHARS) : "";
+    out.set(f.agentId, { agentId: f.agentId, since: f.since, error });
+  }
+  return [...out.values()];
+}
+
 /**
  * From this protocol on, `access.pick`: someone who manages the computer asks, from the apps, for a folder to be
  * allowed there. The agentes.chat app on that computer shows who asks, and the person there picks the folder in the
@@ -1097,6 +1150,11 @@ export const CLI_RELEASES_PROTOCOL = 122;
  * runner reads the file whole and sends it in one request, so the server asks it for 256 MB at most.
  */
 export const PUSH_PARTS_PROTOCOL = 123;
+/**
+ * From this protocol on, `brain.turn` and `brain.warm` read `voice`: an agent's spoken answer in a call, by a process
+ * of its own that can use no tool. An older runner would run it as an ordinary turn, so the server never sends it one.
+ */
+export const VOICE_BRAIN_PROTOCOL = 124;
 /** A form summary's bounds: its fields, its submit controls and one label, in characters. */
 export const CAPTCHA_FORM_LIMITS = { fields: 24, submits: 8, label: 120 } as const;
 /** The most UTF-8 bytes one serialized CAPTCHA challenge takes. */
@@ -1733,7 +1791,7 @@ export const USAGE_PROBE_KINDS: readonly AccountKind[] = ["claude_code", "codex"
 export const isAccountId = (v: unknown): v is string =>
   typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 
-/** How hard a computer brain thinks (Claude Code `--effort`; Codex maps `xhigh`/`max` to `high`). */
+/** How hard a computer brain thinks (Claude Code `--effort`, Codex `model_reasoning_effort`). */
 export type BrainEffort = "low" | "medium" | "high" | "xhigh" | "max";
 export const BRAIN_EFFORTS: readonly BrainEffort[] = ["low", "medium", "high", "xhigh", "max"];
 export const isBrainEffort = (v: unknown): v is BrainEffort =>
@@ -2322,7 +2380,11 @@ export const STREAM_LIMITS = {
   /** A viewer's frame, and how many bytes a second a viewer may send. */
   clientFrameMax: 1 << 20,
   clientBytesPerSecond: 512 << 10,
-  viewersPerDesktop: 4,
+  /** An agent's screen shared in a call is watched by everyone there. */
+  viewersPerDesktop: 50,
+  viewersPerPhone: 4,
+  /** A controlling person's moves go to the others at most this often, and so do their clicks. */
+  personPointerMs: 50,
   /** An agent's terminals; from `TERMINAL_GROUP_PROTOCOL` on, those in its own folder (`OWN_TERMINAL_GROUP`). */
   terminalsPerAgent: 3,
   /**
@@ -2341,6 +2403,8 @@ export const STREAM_LIMITS = {
   opensPerMinute: 30,
   /** The server checks this often that whoever has an open stream may still have it. */
   accessRecheckMs: 30_000,
+  /** The same for a desktop someone watches only while it is shared in a call: it closes this soon after that ends. */
+  callRecheckMs: 2_000,
   /** A terminal's size, inclusive. */
   cols: [20, 400],
   rows: [5, 200],
@@ -2416,8 +2480,15 @@ export type DesktopMode = "watch" | "control";
  * the stream on the data socket. `start` (a desktop): one that isn't running
  * starts first; without it the runner refuses `desktop_off`, as runners before
  * it did. The server leaves it out while the agent may start nothing (held).
+ * `inCall` (a desktop): the people of a live call watch it, so the agent's browser hides its tabs meanwhile. No protocol
+ * step: a runner that doesn't read it shows them.
  */
-export type StreamOpenRequest = StreamRequest & { streamId: string; start?: boolean; phone?: PhoneTarget };
+export type StreamOpenRequest = StreamRequest & {
+  streamId: string;
+  start?: boolean;
+  phone?: PhoneTarget;
+  inCall?: boolean;
+};
 
 /** One of an agent's terminals in a group, as `terminal.list` (`TERMINAL_GROUP_PROTOCOL`) answers it. */
 export interface TerminalListed {
@@ -2467,6 +2538,8 @@ export interface StreamHello {
   egress?: { host: string; port: number };
 }
 
+export type PersonPointerAct = "move" | "click";
+
 /**
  * Text frames on a stream once it is ready (binary frames are the bytes): a
  * terminal's new size (viewer → runner) and how its shell ended (runner →
@@ -2485,6 +2558,11 @@ export type StreamControl =
    */
   | { type: "cwd_ignored" }
   | { type: "mode"; mode: DesktopMode }
+  /**
+   * Viewer → server, never on to the runner: where the pointer of the person in control is, at fractions (0 to 1) of
+   * the desktop, for the others who watch it in the call.
+   */
+  | { type: "pointer"; x: number; y: number; act: PersonPointerAct }
   /** Protocol 49: a browser view's frame arrived (server → runner), or a phone's picture was drawn (viewer → runner). */
   | { type: "ack" }
   /** A person in control of a phone's screen (viewer → runner), at fractions (0 to 1) of its width and height. */
@@ -3027,7 +3105,10 @@ export interface CursorModelInfo {
    * at no cost (`cost_tier` "Free").
    */
   free?: boolean;
-  /** Devin (protocol 89): the levels its variants name (`DEVIN_LEVELS`), least thinking first. */
+  /**
+   * Devin (protocol 89): the levels its variants name (`DEVIN_LEVELS`), least thinking first. Codex: the efforts its
+   * `model/list` says the model takes (an older runner sends none: up to `high`).
+   */
   efforts?: string[];
   /** Devin: it has a faster variant (Fast mode, priority, Lightning) for Velocidade. */
   fast?: boolean;
@@ -3070,6 +3151,13 @@ export interface BrainTurnTimings {
    * model or effort), and on `warm_mismatch` the block of its system text (the server's to name, by `warmMismatchAt`).
    */
   changed?: string[];
+  /**
+   * Before the turn's own start, which every measure below counts from: how long the computer took to make room for it
+   * (idle CLIs closing; left out when it had room at once), and in all from the server's ask to that start (the room, the
+   * agent's worker coming up).
+   */
+  roomMs?: number;
+  beforeMs?: number;
   initMs?: number;
   /**
    * Until the turn was handed to its CLI: on a process already open, the runner's own waits before it (the process's
@@ -3141,6 +3229,8 @@ export type BrainColdCause = (typeof BRAIN_COLD_CAUSES)[number];
 
 /** The measures of `BrainTurnTimings` past `warm`, each a whole number from 0 up to a day. */
 export const BRAIN_TURN_MEASURES = [
+  "roomMs",
+  "beforeMs",
   "initMs",
   "sentMs",
   "firstEventMs",
@@ -3435,6 +3525,12 @@ export interface BrainTurnRequest {
    */
   personWaiting?: boolean;
   /**
+   * The turn is work asked for in a live call the agent is in: its processes come first among the agents' while it runs
+   * (`CallPriority`), and it never waits for another person's turn to settle. No protocol step: a runner that doesn't
+   * read it runs the turn like any other.
+   */
+  inCall?: boolean;
+  /**
    * The IANA zone the turn's "Now" is in (the person's, else the workspace's, a routine's own): the CLI runs with it as
    * its `TZ`, so its own clock, and the date its system prompt states, match the person's day. The computer's own
    * zone stays as its egress sets it. No protocol step: a runner that doesn't read it keeps the computer's zone.
@@ -3448,6 +3544,21 @@ export interface BrainTurnRequest {
   answers?: "each";
   /** `HELD_TURN_PROTOCOL`: take over the turn of this run held on the computer, never start one; `stop`: and end it. */
   reattach?: boolean | "stop";
+  /** `VOICE_BRAIN_PROTOCOL`: a spoken answer in a call, instead of `system` and `prompt`; `runId` is the answer's own. */
+  voice?: VoiceTurn;
+}
+
+/** What a spoken answer is made from (`BrainTurnRequest.voice`), sent whole each time: the runner keeps count of what is new. */
+export interface VoiceTurn {
+  callId: string;
+  /** Read once per process: another text starts a new one. */
+  system: string;
+  /** The conversation as people heard it, oldest first. */
+  messages: { role: "user" | "assistant"; content: string }[];
+  /** What holds for this answer only; every earlier turn's notes are over. */
+  notes: string;
+  /** What people show now, as base64; `name` says whose and what, and the CLI gets one only when it changed. */
+  pictures?: { name: string; mediaType: "image/png" | "image/jpeg"; data: string }[];
 }
 
 /**
@@ -3633,6 +3744,32 @@ export const CLI_FETCH_FAILURES: readonly CliFetchFailure[] = [
   "failed",
 ];
 
+/** The words a failed fetch reads as in the runner's log, a turn's error and a sign-in's. */
+export const CLI_FETCH_WORDS: Readonly<Record<CliFetchFailure, string>> = {
+  offline: "this computer couldn't reach the download",
+  hash_mismatch: "the download didn't match the vendor's build, so it wasn't used",
+  no_build: "there is no build of it for this computer's system",
+  disk_full: "the disk is full",
+  failed: "the download didn't finish",
+};
+
+/** How a runner's refusal of a sign-in whose CLI isn't there, or that shows no link, reads (`signInRefusal`). */
+export const CLI_NOT_INSTALLED = "is not installed on this computer.";
+export const CLI_NO_LINK = "didn't show a sign-in link.";
+
+/**
+ * Why a computer couldn't start an account's sign-in, told from its runner's refusal: its CLI is missing, couldn't be
+ * fetched (and why), or ran and gave no link. Null: something else. By its words, the same since runners that say
+ * `internal` for all of them, so an older one is understood too.
+ */
+export function signInRefusal(code: string, message: string): "missing" | "no_link" | CliFetchFailure | null {
+  if (code === "tool_missing") return "missing";
+  if (code !== "internal" && code !== "not_found") return null;
+  if (message.endsWith(CLI_NOT_INSTALLED)) return "missing";
+  if (message.includes(CLI_NO_LINK)) return "no_link";
+  return CLI_FETCH_FAILURES.find((why) => message.endsWith(`${CLI_FETCH_WORDS[why]}.`)) ?? null;
+}
+
 /** Where a runner's fetch of one CLI stands (`hello.clis.fetch`, the `cli.fetch` frame). `total`: null when unknown. */
 export type CliFetchState =
   | { state: "fetching"; version: string; done: number; total: number | null }
@@ -3670,6 +3807,8 @@ export type BrainWarmRequest = Pick<
 > & {
   /** The run it warms for: the server signs its commits as the turn's (`agent.author`); the runner ignores it. */
   runId?: string;
+  /** `VOICE_BRAIN_PROTOCOL`: opens the process that speaks for the agent in this call; `end`: closes it. */
+  voice?: { callId: string; system: string; end?: true };
 };
 
 /** `open`: the session has a CLI now; `started`: this request started it. */
@@ -3941,6 +4080,8 @@ export interface RunnerInfo {
   toolchains?: RunnerToolchains;
   /** `OS_PERMISSIONS_PROTOCOL`: the OS permissions its agents' work waits on now (absent: older runner). */
   permissions?: PermissionNeed[];
+  /** System mode: the agents whose worker can't start there now (absent: an older runner, or not system mode). */
+  workersFailed?: WorkerFailure[];
   /** Protocol 50: the methods a new Claude sign-in for all agents can use here (`claudeLoginMethodsOf`). */
   claudeLoginMethods?: AuthMethod[];
   /** Why this computer doesn't list `cli_login` for all agents though it was switched on (its self-check's answer). */
@@ -4284,7 +4425,8 @@ export type MachineRequest = (
   | { op: "desktop.session.start" }
   /** Protocol 18: ends the agent's desktop, and its browser on it. */
   | { op: "desktop.session.stop" }
-  | { op: "desktop.session.status" }
+  /** `windows`: the answer says `hasWindow` too. */
+  | { op: "desktop.session.status"; windows?: boolean }
   /** Protocol 18: answered once the data socket for `streamId` got `stream.ready`. */
   | ({ op: "stream.open" } & StreamOpenRequest)
   /**
@@ -4587,6 +4729,8 @@ export interface MachineReplies {
     /** Protocol 52: the page size its browser emulates (`agentes:viewport`) after the command; absent at its own. */
     emulated?: NonNullable<BrowserViewport>;
     tabs?: BrowserTabs;
+    /** Asked on the agent's desktop, its browser runs without a window for now: nobody who watches that desktop sees it. */
+    offDesktop?: true;
   };
   /** `false`: there was no session. */
   "browser.stop": { stopped: boolean };
@@ -4606,6 +4750,7 @@ export interface MachineReplies {
     /** As `browser.act`'s, after the batch. */
     emulated?: NonNullable<BrowserViewport>;
     tabs?: BrowserTabs;
+    offDesktop?: true;
   };
   /** `false`: nothing was started (it runs or starts already, a person has the browser, or no room). */
   "browser.warm": { started: boolean; setup?: BrowserSetup };
@@ -4664,8 +4809,17 @@ export interface MachineReplies {
   "desktop.session.start": { display: number; width: number; height: number; startedAt: string; started: boolean };
   /** `false`: it wasn't running. */
   "desktop.session.stop": { stopped: boolean };
-  /** `streams`: the agent's open desktop and terminal streams. */
-  "desktop.session.status": { running: boolean; startedAt?: string; lastUsedAt?: string; streams: number };
+  /**
+   * `streams`: the agent's open desktop and terminal streams. `hasWindow` (asked with `windows`): whether an
+   * app's window is open on it; absent when its computer can't tell, or is an older runner.
+   */
+  "desktop.session.status": {
+    running: boolean;
+    startedAt?: string;
+    lastUsedAt?: string;
+    streams: number;
+    hasWindow?: boolean;
+  };
   "stream.open": { opened: true };
   /** `TERMINAL_GROUP_PROTOCOL`: read it with `parseTerminalList`. */
   "terminal.list": TerminalList;
@@ -4955,6 +5109,8 @@ export type RunnerFrame =
       maxTasks?: number;
       /** `TASK_ROOM_PROTOCOL`: the room for tasks, sent when it changed. */
       room?: TaskRoomReport;
+      /** Its model and kind of box, when they were read after `hello` went out. An older server leaves them out. */
+      device?: ReportedDevice;
     }
   /** Protocol 10: what the machine allows changed (the person granted, removed, or turned a tool on or off). */
   | { type: "access.changed"; access: RunnerAccess }
@@ -4974,6 +5130,8 @@ export type RunnerFrame =
    * ones that just ended because the person allowed them, so the agents that waited go on. An older runner omits it.
    */
   | { type: "permissions.changed"; permissions: PermissionNeed[]; allowed?: OsPermission[] }
+  /** What `hello.workersFailed` said changed (an agent's worker can't start, or works again), whole. An older server drops it. */
+  | { type: "workers.changed"; failed: WorkerFailure[] }
   /** `CLI_COPIES_PROTOCOL`: a fetch of `cli` moved on (throttled), ended or failed. An older server drops it. */
   | { type: "cli.fetch"; cli: FetchName; fetch: CliFetchState }
   /** `PHONES_PROTOCOL`: the phones it reaches changed (one came or went, a state or a holder changed), whole. */
@@ -5208,7 +5366,7 @@ const denialList = (v: unknown): TaskDenial[] => {
   return out;
 };
 
-/** A Devin model's levels, its fast variant and its window (protocol 89), checked; its variants never travel. */
+/** A model's levels (Devin, Codex), its fast variant and its window (Devin), checked; variants never travel. */
 function devinModelFields(m: Record<string, unknown>): Pick<CursorModelInfo, "efforts" | "fast" | "contextWindow"> {
   const efforts = Array.isArray(m.efforts)
     ? [...new Set(m.efforts.filter((e): e is string => isString(e) && /^[a-z]{1,12}$/.test(e)))].slice(0, 10)
@@ -5694,6 +5852,7 @@ export function parseRunnerFrame(raw: string): RunnerFrame | null {
         ...(Array.isArray(f.phones) ? { phones: parsePhones(f.phones) } : {}),
         ...(isObject(f.toolchains) ? { toolchains: parseToolchains(f.toolchains) } : {}),
         ...(Array.isArray(f.permissions) ? { permissions: parsePermissionNeeds(f.permissions) } : {}),
+        ...(Array.isArray(f.workersFailed) ? { workersFailed: parseWorkerFailures(f.workersFailed) } : {}),
         ...(isObject(f.holds) ? { holds: parseHolds(f.holds) } : {}),
       };
     }
@@ -5765,11 +5924,13 @@ export function parseRunnerFrame(raw: string): RunnerFrame | null {
       const paused = parsePause(f.paused);
       if (!paused) return null;
       const room = parseTaskRoom(f.room);
+      const device = parseReportedDevice(f.device);
       return {
         type: "runner.state",
         paused,
         ...(taskLimit(f.maxTasks) ? { maxTasks: f.maxTasks } : {}),
         ...(room ? { room } : {}),
+        ...(device.model || device.formFactor ? { device } : {}),
       };
     }
     case "access.changed": {
@@ -5787,6 +5948,8 @@ export function parseRunnerFrame(raw: string): RunnerFrame | null {
       return isObject(f.toolchains) ? { type: "toolchains.changed", toolchains: parseToolchains(f.toolchains) } : null;
     case "browser.changed":
       return isObject(f.browser) ? { type: "browser.changed", browser: parseBrowserInfo(f.browser) } : null;
+    case "workers.changed":
+      return Array.isArray(f.failed) ? { type: "workers.changed", failed: parseWorkerFailures(f.failed) } : null;
     case "permissions.changed":
       return Array.isArray(f.permissions)
         ? {
@@ -6428,7 +6591,8 @@ export function parseAccess(v: unknown): RunnerAccess | undefined {
       ...(typeof t.devin === "boolean" ? { devin: t.devin } : {}),
       commands: t.commands === true,
       ...(t.browser === true ? { browser: true } : {}),
-      ...(t.desktop === true ? { desktop: true } : {}),
+      // Kept off too: absent means never chosen, which the runner turns on once its desktops run.
+      ...(typeof t.desktop === "boolean" ? { desktop: t.desktop } : {}),
       ...(t.terminal === true ? { terminal: true } : {}),
     },
   };
@@ -6495,8 +6659,6 @@ export function parseMachineSize(v: unknown): MachineSize | null {
   const room = parseTaskRoom(v.room);
   const cpuModel = sizeName(v.cpuModel);
   const system = sizeName(v.system);
-  const model = sizeName(v.model);
-  const formFactor = FORM_FACTORS.find((f) => f === v.formFactor);
   return {
     cpus: v.cpus,
     memoryGb: v.memoryGb,
@@ -6507,9 +6669,16 @@ export function parseMachineSize(v: unknown): MachineSize | null {
     ...(cpuModel ? { cpuModel } : {}),
     ...(inRange(v.cores, [1, v.cpus]) ? { cores: v.cores } : {}),
     ...(system ? { system } : {}),
-    ...(model ? { model } : {}),
-    ...(formFactor ? { formFactor } : {}),
+    ...parseReportedDevice(v),
   };
+}
+
+/** A computer's model and kind of box, each only when it is a sane one. */
+function parseReportedDevice(v: unknown): ReportedDevice {
+  if (!isObject(v)) return {};
+  const model = sizeName(v.model);
+  const formFactor = FORM_FACTORS.find((f) => f === v.formFactor);
+  return { ...(model ? { model } : {}), ...(formFactor ? { formFactor } : {}) };
 }
 
 /** `MachineSize.cpuModel`, `system` and `model`: one printable line of at most 80 characters, else none. */
@@ -6537,8 +6706,14 @@ export function parseMachineLoad(v: unknown): MachineLoad | null {
     ...(between(v.agentTmpRamGb, 0, 1e6) ? { agentTmpRamGb: v.agentTmpRamGb } : {}),
     ...(between(v.diskGb, 0, 1e6) ? { diskGb: v.diskGb } : {}),
     ...(isDiskParts(v.diskParts) ? { diskParts: pickDiskParts(v.diskParts) } : {}),
+    ...(isDiskAgents(v.diskAgents) ? { diskAgents: v.diskAgents } : {}),
   };
 }
+
+const isDiskAgents = (v: unknown): v is Record<string, number> =>
+  isObject(v) &&
+  Object.keys(v).length <= DISK_AGENTS_MAX &&
+  Object.entries(v).every(([id, gb]) => isAccountId(id) && between(gb, 0, 1e6));
 
 const isDiskParts = (v: unknown): v is DiskParts => isObject(v) && DISK_PARTS.every((k) => between(v[k], 0, 1e6));
 const pickDiskParts = (v: DiskParts) => Object.fromEntries(DISK_PARTS.map((k) => [k, v[k]])) as DiskParts;
@@ -6612,6 +6787,11 @@ export function parseStreamControl(raw: string): StreamControl | null {
   const f = smallJson(raw, PHONE_VIEW.text * 6 + 100);
   if (!isObject(f) || (f.type !== "text" && raw.length > 200)) return null;
   const share = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
+  if (f.type === "pointer") {
+    return share(f.x) && share(f.y) && (f.act === "move" || f.act === "click")
+      ? { type: "pointer", x: f.x, y: f.y, act: f.act }
+      : null;
+  }
   if (f.type === "tap") return share(f.x) && share(f.y) ? { type: "tap", x: f.x, y: f.y } : null;
   if (f.type === "swipe") {
     const { x1, y1, x2, y2, ms } = f;

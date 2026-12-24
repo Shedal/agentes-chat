@@ -472,7 +472,7 @@ export function TaskManagerPage({
             </div>
             {shown.length === 0 ? (
               <EmptyState size="panel" actions={<Button onClick={() => setQ("")}>{t("filters.clearSearch")}</Button>}>
-                {t("taskManager.noResults")}
+                {t("common.noMatch", { q: q.trim() })}
               </EmptyState>
             ) : card ? (
               <TaskTable>
@@ -659,7 +659,11 @@ function CapacityStrip({
         lead: brain ? <ProviderLogo id={brain} size="xs" /> : <Icon name="clock" size={18} />,
         act: t("taskManager.capacity.usage"),
         onAct: () =>
-          void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "usage" } }),
+          void navigate({
+            to: "/org/$orgId/settings/$section",
+            params: { orgId: org.id, section: "usage" },
+            search: { tab: "usage" },
+          }),
       };
     }
     if (cause.kind === "computer")

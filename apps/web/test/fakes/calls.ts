@@ -7,16 +7,21 @@
 import type {
   ApiClient,
   CallJoin,
+  CallMeetingCard,
   CallRecapCard,
   CallRecordingView,
   CallsApi,
   CallTranscriptItem,
   CallView,
   CallVoiceOption,
+  MeetingInviteAnswer,
+  MeetingInviteCard,
+  Message,
 } from "@agenteschat/client";
 import { ApiError } from "@agenteschat/client";
-import { callIdentity } from "@agenteschat/client/lib/call-card";
+import { callIdentity, meetingInviteOf } from "@agenteschat/client/lib/call-card";
 import type { Caption } from "@agenteschat/client/lib/call-faces";
+import { forgetCallSeats } from "@agenteschat/client/lib/call-seat";
 import type { CallAgentActivity, CallMember } from "@agenteschat/client/lib/call-store";
 import type { CameraReaction } from "@agenteschat/ui";
 import { CallMediaError, type CallMediaHandlers, type ConnectCallMedia, savedBackground } from "../../src/calls/media";
@@ -42,10 +47,16 @@ export interface FakeRoom {
   fail?: "connect" | "no_webrtc";
   /** The media connection never answers: the call stays connecting. */
   hang?: boolean;
+  /** What stops the media once this tab lets go of the room (filled in by the fake). */
+  signal?: AbortSignal;
   /** The voice service doesn't answer: a fresh join (a rejoin) fails as busy. */
   down?: boolean;
   /** Once in, the same person joins from another device: the room lets this tab go. */
   moved?: boolean;
+  /** People whose connection to the call dropped. */
+  away?: string[];
+  /** People on a weak connection. */
+  weak?: string[];
   /** Raised hands: when each went up (ms). */
   hands?: Record<string, number>;
   /** Agents walking over to another's desk in their shared office: to whom, and how long ago they set off (ms). */
@@ -62,11 +73,6 @@ export interface FakeRoom {
   rtt?: number;
   /** Who speaks now, said once the room is up (my own identity too): for the small window and my caption line. */
   speakingLater?: string[];
-  /**
-   * Once the room is up the media server lets me go: `out`, an owner or admin took me out (my seat is left first, as
-   * core does); `seat`, my newer device took the seat (it stays mine).
-   */
-  letGo?: "out" | "seat";
   /** Once the room is up an owner or admin turns my microphone off. */
   mutedByHost?: boolean;
   /** Camera backgrounds picked on this device, in order; `backgroundFails`: this browser can't run one. */
@@ -94,31 +100,44 @@ export interface FakeVoiceCalls {
   recordAnswer?: "recording" | "starting" | `recording.${string}`;
   /** Whether the server records calls (`GET …/calls/available`'s `recording`); true unless a test turns it off. */
   recordable?: boolean;
+  /** Whether people outside a direct conversation may be invited into its call (a server from before: no). */
+  guests?: boolean;
+  /** Agents here speak on their own AI in calls (its `ownAi`); false unless a test turns it on. */
+  ownAi?: boolean;
+  /** Outside meetings by id, on a server that offers them; `meetingRefuses` refuses what is asked with this code. */
+  meetings?: Record<string, CallMeetingCard>;
+  meetingRefuses?: `meeting.${string}`;
+  /** What that refusal says with it (`params`). */
+  meetingRefusal?: Record<string, unknown>;
 }
 
-export const fakeVoiceCalls = (patch: Partial<FakeVoiceCalls> = {}): FakeVoiceCalls => ({
-  available: true,
-  live: [],
-  voices: [
-    { id: "v-warm", word: "warm" },
-    { id: "v-clear", word: "clear" },
-    { id: "v-bright", word: "bright" },
-    { id: "v-warm-2", word: "warm" },
-  ],
-  transcripts: {},
-  recaps: {},
-  ...patch,
-});
+export const fakeVoiceCalls = (patch: Partial<FakeVoiceCalls> = {}): FakeVoiceCalls => {
+  // Its calls share ids with the last ones made.
+  forgetCallSeats();
+  return {
+    available: true,
+    live: [],
+    voices: [
+      { id: "v-warm", word: "warm" },
+      { id: "v-clear", word: "clear" },
+      { id: "v-bright", word: "bright" },
+      { id: "v-warm-2", word: "warm" },
+    ],
+    transcripts: {},
+    recaps: {},
+    ...patch,
+  };
+};
 
 export function createFakeCalls(
-  state: { voiceCalls?: FakeVoiceCalls; me?: { user: { id: string } } | null },
+  state: { voiceCalls?: FakeVoiceCalls; me?: { user: { id: string } } | null; messages?: Message[] },
   record: (method: string, ...args: unknown[]) => void,
 ): CallsApi {
   const calls = () => (state.voiceCalls ??= fakeVoiceCalls({ available: false }));
   const join = (): CallJoin => ({
     kind: "sfu",
     iceServers: [{ urls: "stun:stun.example.com:3478" }],
-    expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
   });
   const find = (callId: string) => {
     const call = calls().live.find((c) => c.id === callId);
@@ -131,10 +150,18 @@ export function createFakeCalls(
     calls().live = calls().live.map((c) => (c.id === call.id ? next : c));
     return next;
   };
+  const meeting = (id: string, patch: Partial<CallMeetingCard> = {}) => {
+    const card = calls().meetings?.[id];
+    const code = calls().meetingRefuses ?? "meeting.off";
+    if (!card || calls().meetingRefuses) throw new ApiError(409, code, "Refused", calls().meetingRefusal);
+    return { ...card, ...patch };
+  };
   const client: CallsApi = {
     available: async () => ({
       available: calls().available,
       recording: calls().available && calls().recordable !== false,
+      ...(calls().guests === undefined ? {} : { guests: calls().guests }),
+      ...(calls().ownAi && { ownAi: true }),
     }),
     live: async () => calls().live.filter((c) => c.state === "live"),
     presence: async () =>
@@ -142,7 +169,7 @@ export function createFakeCalls(
         .live.filter((c) => c.state === "live")
         .flatMap((c) =>
           c.participants
-            .filter((p) => p.state === "in" || p.state === "joining")
+            .filter((p) => p.state === "in" || (p.state === "joining" && (p.kind === "person" || p.joinedAt)))
             .map((p) => ({ kind: p.kind, id: p.id, channelId: c.kind === "dm" ? null : c.channelId })),
         ),
     get: async (_orgId, callId) => find(callId),
@@ -214,6 +241,10 @@ export function createFakeCalls(
       record("calls.quietAgent", callId, agentId, quiet);
       return find(callId);
     },
+    stopAgentScreen: async (_orgId, callId, agentId) => {
+      record("calls.stopAgentScreen", callId, agentId);
+      return find(callId);
+    },
     removePerson: async (_orgId, callId, userId) => {
       record("calls.removePerson", callId, userId);
       const call = find(callId);
@@ -268,12 +299,54 @@ export function createFakeCalls(
         stoppedAt: new Date().toISOString(),
       };
     },
+    // Off unless a test gives `meetings`, as on a server that offers none.
+    meetingWays: async () => ({ guest: calls().meetings ? ["meet", "teams"] : [] }),
+    startMeeting: noMeetings,
+    meeting: async (_orgId, id) => meeting(id),
+    leaveMeeting: async (_orgId, id) => {
+      record("calls.leaveMeeting", id);
+      return meeting(id, { state: "ended", reason: "left", shown: null });
+    },
+    meetingAgain: async (_orgId, id) => {
+      record("calls.meetingAgain", id);
+      return { ...meeting(id), meetingId: `${id}-again`, state: "starting", reason: null };
+    },
+    showInMeeting: async (_orgId, id, fileId) => {
+      record("calls.showInMeeting", id, fileId);
+      return meeting(id, { shown: fileId ? { kind: "file", id: fileId } : null });
+    },
+    answerMeetingInvite: async (_orgId, id, answer) => {
+      record("calls.answerMeetingInvite", id, answer);
+      // On the newest message that speaks of it, as the server keeps it.
+      const message = state.messages?.findLast((m) => meetingInviteOf(m.meta)?.inviteId === id);
+      const card = meetingInviteOf(message?.meta);
+      const code = calls().meetingRefuses;
+      if (!message || !card || code)
+        throw new ApiError(409, code ?? "meeting.not_found", "Refused", calls().meetingRefusal);
+      const next = { ...card, ...ANSWERED[answer](card) };
+      message.meta = { ...message.meta, meetingInvite: next };
+      return next;
+    },
     voices: async () => calls().voices,
-    voicePreviewUrl: (orgId, voiceId, lang) => `/api/app/organizations/${orgId}/voices/${voiceId}/preview?lang=${lang}`,
+    voicePreviewUrl: (orgId, voiceId, lang, pace = "normal") =>
+      `/api/app/organizations/${orgId}/voices/${voiceId}/preview?lang=${lang}&pace=${pace}`,
   };
   fakeRooms.set(client, { calls, me });
   return client;
 }
+
+const ANSWERED: Record<MeetingInviteAnswer, (card: MeetingInviteCard) => Partial<MeetingInviteCard>> = {
+  yes: () => ({ state: "going", by: "yes" }),
+  always: () => ({ state: "going", by: "always" }),
+  no: () => ({ state: "no" }),
+  skip: () => ({ state: "skipped" }),
+  undo: (card) => (card.state === "skipped" ? { state: "going" } : { state: "asked", by: null }),
+  ask_first: () => ({ by: null }),
+};
+
+const noMeetings = async (): Promise<never> => {
+  throw new ApiError(409, "meeting.off", "Lodi can't join outside meetings on this server yet.");
+};
 
 const fakeRooms = new WeakMap<CallsApi, { calls: () => FakeVoiceCalls; me: () => string }>();
 
@@ -288,11 +361,12 @@ export const fakeMediaRooms: CallMediaHandlers[] = [];
  * dressed by `voiceCalls.room`; nothing is sent anywhere.
  */
 export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
-  return async (_join, { on, callId }) => {
+  return async (_join, { on, callId, signal }) => {
     const fake = fakeRooms.get(api.calls);
     const calls = fake?.calls();
     const call = await api.calls.get("", callId);
     const room = calls?.room ?? {};
+    room.signal = signal;
     if (room.fail) throw new CallMediaError(room.fail);
     if (room.hang) return new Promise<never>(() => {});
     fakeMediaRooms.push(on);
@@ -315,6 +389,8 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
             activity: p.kind === "agent" ? (room.activity?.[identity] ?? "listening") : null,
             voice: p.kind === "agent" ? (room.capped ? "capped" : "on") : null,
             hand: hands[identity] ?? null,
+            reconnecting: room.away?.includes(identity) ?? false,
+            weak: room.weak?.includes(identity) ?? false,
             quiet: room.quiet?.includes(identity) ?? false,
           };
         });
@@ -330,20 +406,9 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
         on.face(identity, { k: "walk", to: w.to, at: Date.now() - w.ago });
     });
     if (room.moved) setTimeout(() => on.status("moved"), 0);
-    // After the app took the room as connected (its own mic on first), as a host's action or a drop comes.
+    // After the app took the room as connected (its own mic on first), as a host's action comes.
     setTimeout(() => {
       if (room.mutedByHost) on.micOff();
-      if (room.letGo && fake && calls) {
-        if (room.letGo === "out") {
-          const mine = (p: CallView["participants"][number]) => p.kind === "person" && p.id === fake.me();
-          calls.live = calls.live.map((c) =>
-            c.id === call.id
-              ? { ...c, participants: c.participants.map((p) => (mine(p) ? { ...p, state: "left" as const } : p)) }
-              : c,
-          );
-        }
-        on.status("removed");
-      }
     }, 0);
     const level = { current: 0 };
     const volumes: Record<string, number> = {};
@@ -378,7 +443,12 @@ export function fakeCallMedia(api: ApiClient): ConnectCallMedia {
       setCameraDevice: async (deviceId) => {
         room.cameras = [...(room.cameras ?? []), deviceId];
       },
-      attachVideo: () => () => {},
+      attachVideo: (identity, source, el) => {
+        el.dataset.shows = `${identity} ${source}`;
+        return () => {
+          delete el.dataset.shows;
+        };
+      },
       // The voice service turns it and every device hears the new attribute: here, at once.
       setAgentCamera: async (agentId, cameraOn) => {
         const identity = callIdentity("agent", agentId);

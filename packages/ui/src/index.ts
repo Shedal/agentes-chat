@@ -135,7 +135,7 @@ export {
   type CallControlsProps,
   type CallControlsWords,
 } from "./components/CallControls";
-export { CallTile, type CallTileProps, type CallTileState } from "./components/CallTile";
+export { CallTile, CallTileNotice, type CallTileProps, type CallTileState } from "./components/CallTile";
 export { CallTileSky } from "./components/CallTileSky";
 export { CardHorizon, horizonCrest, horizonHeight, horizonTones } from "./components/CardHorizon";
 export { type CardCut, CardMore, useCardCut } from "./components/CardMore";
@@ -293,6 +293,7 @@ export {
   MessageLookContext,
   type MessageProps,
   MessageText,
+  MessageTimeUnder,
   MessageVia,
 } from "./components/Message";
 export { stopPlayback } from "./components/media-playback";
@@ -374,13 +375,9 @@ export {
   PlanStrip,
   type PlanStripCell,
   planCellPixel,
-  type RunBar,
-  RunKey,
-  RunLane,
   RunMark,
   type RunPixel,
   type RunPixelStatus,
-  RunStrip,
   SkyStrip,
   STRIP_CELL,
 } from "./components/RunPixels";
@@ -513,6 +510,7 @@ export {
   OPEN_LAYER,
   onScreenKeyboard,
   onScreenNow,
+  scrollerOf,
   trackInput,
   typingInField,
 } from "./device";
@@ -551,13 +549,13 @@ export {
   useHoverCard,
 } from "./hooks/useHoverCard";
 export { HOVERLESS, matchesNow, PHONE_QUERY, TOUCH, useMatchMedia, useSideWithRoom } from "./hooks/useMatchMedia";
-export { useNearScreen } from "./hooks/useNearScreen";
+export { useNearScreen, watchNear } from "./hooks/useNearScreen";
 export { useNow } from "./hooks/useNow";
 export { useScrollEdges } from "./hooks/useScrollEdges";
 export { type ScrollSides, useScrollSides } from "./hooks/useScrollSides";
 export { Icon, type IconName, type IconProps, iconNames, icons } from "./icons/Icon";
 export { arriveAfter, crossFade, glideHeight, MorphRoom, scrollMotion, useMorph } from "./motion";
-export { driveFolder, initialsOf, isIdHandle } from "./names";
+export { driveFolder, initialsOf, isIdHandle, mailLocalPart } from "./names";
 export {
   BGS as PERSON_BACKGROUNDS,
   CATALOG as PERSON_CATALOG,

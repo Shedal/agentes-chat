@@ -1,5 +1,6 @@
 import type { Machine, MachineAccessReduce, MachinePause, MachineToolName } from "@agenteschat/client";
 import {
+  opensComputer,
   profilesApply,
   useAllAgents,
   useAskMachineFolder,
@@ -60,7 +61,7 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOpenComputer } from "@/components/computer/open";
 import { MachineToolButton, useToolOneClick } from "@/components/devices/ToolOneClick";
@@ -69,6 +70,7 @@ import { ErrorState, LoadingList } from "@/components/Loading";
 import { SignedOutLines } from "@/components/NoAi";
 import { useOrg } from "@/components/org-context";
 import { OpenThisMacButton, ToolsOffHereNote, useIsThisMac } from "@/components/ThisMac";
+import { Trans } from "@/i18n/Trans";
 import { useToast } from "@/lib/toast";
 import { BrowserProfilesCard } from "./browser/BrowserProfiles";
 import { MachineBrowserCard } from "./browser/MachineBrowserCard";
@@ -762,7 +764,7 @@ function OpenComputerButton({ agentId, name, shown }: { agentId: string; name: s
   const openComputer = useOpenComputer();
   // Inside the row of the right hand's shared place (`SeatContext`), it is that place this asks about and opens.
   const seat = useSeat(agentId);
-  if (!useDesktopStatus(org.id, agentId).isSuccess) return null;
+  if (!opensComputer(useDesktopStatus(org.id, agentId))) return null;
   return (
     <Button
       size="sm"

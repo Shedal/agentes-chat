@@ -96,6 +96,8 @@ export const STORAGE_KEYS = {
   colorfulWidgets: "agentes.widgets.colorful",
   /** Prefix (`.<user id>.<org id>`): "1" or "0", the person opened or closed a channel's members column there. */
   membersColumn: "agentes.members.column",
+  /** Prefix (`.<user id>.<org id>`): the calendar's view that person left it on there (schedule, week or month). */
+  calendarView: "agentes.calendar.view",
   /** Prefix (`.<user id>.<org id>`): "1" or "0", the person opened or closed the sidebar of a DM with an agent there. */
   dmSidebar: "agentes.dm.sidebar",
   /** Prefix (`.<user id>.<org id>`): the width (px) the person dragged a live file's conversation to there. */
@@ -118,6 +120,8 @@ export const STORAGE_KEYS = {
   sideColumnWidth: "agentes.sideColumn.width",
   /** Prefix (`.<user id>.<org id>`): the width (px) of the column beside a call's tiles, its chat or its people. */
   callSideWidth: "agentes.call.sideWidth",
+  /** Prefix (`.<user id>.<org id>`): the height (px) of a call's captions (`PanelGrip`). */
+  callCaptionsHeight: "agentes.call.captionsHeight",
   /** Prefix (`.<user id>.<org id>`): the right column's sections that person folded there (JSON array of ids). */
   sideColumnFolded: "agentes.sideColumn.folded",
   /** The server release whose notice this browser already showed (`ServerUpdateNotice`). */
