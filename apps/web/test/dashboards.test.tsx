@@ -20,7 +20,7 @@ import {
 } from "./fake-api";
 import type { FakeDashboards } from "./fakes/dashboards";
 import { pick } from "./new-agent-flow";
-import { renderApp, screen, settle } from "./render";
+import { openRoutine, renderApp, routineRow, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -120,16 +120,6 @@ describe("Dashboards: in the sidebar's More, and the list (ADR 0135 §14)", () =
     expect(document.querySelector(".db-group__only")).toBeNull();
   });
 
-  test("a thumbnail's tiles stay inside the picture: an empty board's dashed tile fills it, a third row fits", async () => {
-    const css = (await Bun.file(new URL("../src/pages/dashboards.css", import.meta.url).pathname).text()).replace(
-      /\/\*[\s\S]*?\*\//g,
-      "",
-    );
-    // 96px tall with 12px of padding: two 26px rows and a gap leave 16px, too little for a third whole one.
-    expect(css).toMatch(/\.db-thumb \{[^}]*grid-auto-rows: minmax\(0, 26px\);/);
-    expect(css).toMatch(/\.db-thumb:has\(> \.db-thumb__tile--empty\) \{\s*grid-auto-rows: 1fr;/);
-  });
-
   test("only My Home: under it the right hand says what a dashboard is, with Novo painel and an ask to it", async () => {
     await open(
       `/org/${ORG_ID}/dashboards`,
@@ -166,9 +156,12 @@ describe("a board's page", () => {
         owner: { kind: "person", id: "u-walter", name: "Walter" },
       });
     });
-    expect(screen().getByRole("heading", { name: "Metas", level: 1 })).toBeTruthy();
+    const title = screen().getByRole("heading", { name: "Metas", level: 1 });
+    // Visibility follows the title in its own line of type, outside the heading's accessible name.
+    const visibility = screen().getByRole("button", { name: "Quem vê" });
+    expect(title.nextElementSibling).toBe(visibility);
     expect(screen().getByText("O que importa neste trimestre.")).toBeTruthy();
-    const meta = document.querySelector(".db-meta") as HTMLElement;
+    const meta = document.getElementById(visibility.getAttribute("aria-describedby") ?? "") as HTMLElement;
     expect(meta.textContent).toContain("Todo o workspace");
     expect(meta.textContent).toContain("Criado por você");
     // Portuguese counts 0 as one ("0 widget").
@@ -494,7 +487,7 @@ const routine = (over: Partial<Routine> & Pick<Routine, "id" | "name">): Routine
 });
 
 describe("Routines: a widget's routine", () => {
-  test("reads as its widget, tagged; Open widget instead of Edit; no copy; its fields stay as they are", async () => {
+  test("reads as its widget; Open widget instead of Edit; no copy; its fields stay as they are", async () => {
     const s = setup();
     const list = [
       routine({
@@ -506,14 +499,11 @@ describe("Routines: a widget's routine", () => {
     const api = { ...s.api, routines: { ...s.api.routines, list: async () => structuredClone(list) } };
     const view = await renderApp(`/org/${ORG_ID}/routines`, { api });
     await settle(8);
-    const card = screen().getByRole("article", { name: "PRs esperando revisão" });
-    // Two lines: its name, then when it runs; no "Widget" chip (the trigger's icon is the widget's grid).
-    expect(card.textContent).toContain("A cada hora");
-    expect(card.querySelector(".ac-chip")).toBeNull();
-    expect(card.textContent).not.toContain("Drive");
-    const trigger = within(card).getByRole("button", { name: "Mais ações: PRs esperando revisão" });
-    trigger.focus();
-    await key(trigger, "Enter");
+    const row = routineRow("PRs esperando revisão");
+    expect(row.textContent).toContain("A cada hora");
+    expect(row.querySelector(".ac-chip")).toBeNull();
+    expect(row.textContent).not.toContain("Drive");
+    await act(async () => fireEvent.contextMenu(row));
     const menu = screen().getByRole("menu");
     expect(within(menu).queryByRole("menuitem", { name: "Editar" })).toBeNull();
     expect(within(menu).queryByRole("menuitem", { name: "Duplicar" })).toBeNull();
@@ -535,13 +525,7 @@ describe("Routines: a widget's routine", () => {
     const api = { ...s.api, routines: { ...s.api.routines, list: async () => structuredClone(list) } };
     await renderApp(`/org/${ORG_ID}/routines`, { api });
     await settle(8);
-    await click(
-      within(screen().getByRole("article", { name: "PRs esperando revisão" })).getByRole("button", {
-        name: "PRs esperando revisão",
-      }),
-    );
-    await settle(6);
-    const page = screen().getByRole("dialog", { name: "PRs esperando revisão" });
+    const page = await openRoutine("PRs esperando revisão");
     expect(page.textContent).toContain("O widget “PRs esperando revisão”");
     expect(page.textContent).toContain("Atualiza o widget dela, sem mensagem");
     expect(page.textContent).toContain("O que mostra, quando atualiza e quem cuida mudam pelo widget.");

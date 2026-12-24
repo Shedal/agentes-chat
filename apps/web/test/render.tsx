@@ -17,6 +17,7 @@ import { createQueryClient } from "@/app/query-client";
 import type { RouterContext } from "@/app/router-context";
 import { backToSignIn } from "@/app/unauthorized";
 import type { AuthClient } from "@/auth/client";
+import type { ConnectCallMedia } from "@/calls/media";
 import { OrgProvider } from "@/components/org-context";
 import { forgetComposerDrafts } from "@/hooks/useComposerDraft";
 import { createI18n, type LocaleCode, setLocale } from "@/i18n";
@@ -64,6 +65,16 @@ export async function settle(times = 3) {
 export const afterSealing = (check: () => void) => waitFor(check, { timeout: 10_000 });
 
 export const screen = () => within(document.body);
+
+/** A routine's row, by its name. */
+export const routineRow = (name: string) =>
+  screen().getByText(name, { selector: ".routine-row__name > span" }).closest("li") as HTMLElement;
+/** Opens a row, and hands back the details. */
+export async function openRoutine(name: string) {
+  fireEvent.click(within(routineRow(name)).getByRole("button"));
+  await settle(4);
+  return screen().getByRole("dialog", { name });
+}
 
 /** Opens the ⋯ ("Mais opções") inside `scope` from the keyboard, as Radix menus open in a test, and returns the menu. */
 export async function openMore(scope: HTMLElement) {
@@ -165,7 +176,15 @@ export function talkState(line: Element | null | undefined) {
  * never answers): what streams only while on screen, like the browser card in the conversation, streams. Returns
  * the undo.
  */
-export function onScreen(selector: string) {
+export const onScreen = (selector: string) => observedAs(selector, true);
+
+/**
+ * Elements matching `selector` are out of view once observed: a request waiting for you (`[data-ask-id]`) is then
+ * one the activity bar speaks for. Returns the undo.
+ */
+export const offScreen = (selector: string) => observedAs(selector, false);
+
+function observedAs(selector: string, isIntersecting: boolean) {
   const native = globalThis.IntersectionObserver;
   globalThis.IntersectionObserver = class {
     answer: IntersectionObserverCallback;
@@ -174,7 +193,7 @@ export function onScreen(selector: string) {
     }
     observe(target: Element) {
       if (target.matches(selector))
-        this.answer([{ isIntersecting: true, target } as IntersectionObserverEntry], this as never);
+        this.answer([{ isIntersecting, target } as IntersectionObserverEntry], this as never);
     }
     unobserve() {}
     disconnect() {}
@@ -265,6 +284,8 @@ export async function renderApp(
     strict?: boolean;
     /** A reload of the same browser: keep what this browser wrote down (unsent composer text). */
     reload?: boolean;
+    /** Calls' media, when the test brings its own. */
+    connectCall?: ConnectCallMedia;
   },
 ) {
   // Unsent composer text lives in localStorage, a flow's way back in sessionStorage: an app starts like a fresh
@@ -283,6 +304,7 @@ export async function renderApp(
   const services: AppServices = makeServices(options.api, options.auth, options.createSocket ?? sockets.factory, () =>
     backToSignIn({ router, ...services }),
   );
+  if (options.connectCall) services.connectCall = options.connectCall;
   const router = createRouter({
     routeTree,
     history: createMemoryHistory({ initialEntries: [path] }),

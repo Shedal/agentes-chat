@@ -1,7 +1,7 @@
 import type { TrackerSend } from "@agenteschat/analytics";
 import type { AppLocale } from "@agenteschat/i18n/locale";
 import type { PlanModel } from "@agenteschat/providers/plans";
-import type { PackageCard, PackageDetails } from "@agenteschat/tokens/agent-package";
+import type { PackageCard, PackageChoices, PackageDetails } from "@agenteschat/tokens/agent-package";
 import type { DriveLinkMinutes } from "@agenteschat/tokens/files";
 import type { CallsApi } from "../calls/api";
 import type { CodeApi } from "../code/api";
@@ -137,11 +137,16 @@ import type {
   BrainScope,
   BrowserHandoff,
   BrowserPairing,
+  BrowserPairingInput,
   BrowserProfile,
   CalendarEvent,
   CalendarEventInput,
   CalendarEventPatch,
   CalendarRange,
+  CaptchaCancellation,
+  CaptchaPolicy,
+  CaptchaPolicyPatch,
+  CaptchaSettings,
   Channel,
   ChannelCard,
   ChannelInput,
@@ -354,9 +359,11 @@ import type {
   Routine,
   RoutineHook,
   RoutineInput,
+  RoutineModelView,
   RoutinePatch,
   RoutineRun,
   RoutineRunCall,
+  RoutineScriptDetail,
   RowHolders,
   RuleInfo,
   Run,
@@ -439,6 +446,11 @@ import type {
   WikiBulkFailed,
   WikiBulkTarget,
   WikiFolderAudience,
+  WikiGitConflictDetail,
+  WikiGitResolution,
+  WikiGitSync,
+  WikiGitSyncInput,
+  WikiGitSyncResult,
   WikiGraph,
   WikiImportInput,
   WikiImportResult,
@@ -455,6 +467,7 @@ import type {
   WorkspaceBootPart,
   WorkspaceLimits,
   WorkspaceMode,
+  WorkThreadResult,
   XcodeFixView,
 } from "./types";
 
@@ -669,7 +682,7 @@ export interface ApiClient {
     endpointModels(
       session: string,
       input: { style: EndpointStyle; baseURL: string; apiKey?: string },
-    ): Promise<{ baseURL: string; models: { id: string; label?: string }[]; error?: string }>;
+    ): Promise<{ baseURL: string; models: { id: string; label?: string; images?: boolean }[]; error?: string }>;
     /** Uses a row of what the person already has (`ViewConnectAi.have`), and ends the page. */
     pickHave(session: string, input: ViewHaveUse): Promise<{ label: string }>;
     /** Begins a plan's sign-in on the workspace's computer. `view.no_computer` (409) where there is none. */
@@ -692,13 +705,14 @@ export interface ApiClient {
   };
   /** Linking an outside chat surface to my account (ADR 0187). Per person, not per organization. */
   surfaces: {
-    /** The surface, whether I may link it, and my links; the "off" shape when the server bridges none. */
+    /** The surfaces, whether I may link each, and my links; the "off" shape when the server bridges none. */
     list(): Promise<SurfaceLinks>;
     /**
-     * A code to type on the surface, answering in `orgId` once confirmed. `surface.off` (404), `surface.not_allowed`
-     * or `forbidden` (403), `surface.no_assistant` (409), `rate_limited` (429).
+     * A code for `surface` (an id of `list().surfaces`; left out, the chat surface), answering in `orgId` once
+     * confirmed. `surface.off` (404), `surface.not_allowed` or `forbidden` (403), `surface.no_assistant` (409),
+     * `rate_limited` (429).
      */
-    mintCode(orgId: string): Promise<SurfaceLinkCode>;
+    mintCode(orgId: string, surface?: string): Promise<SurfaceLinkCode>;
     /**
      * The pending link's sender is me. An `asked` link takes `digits`, the two the surface's chat shows, checked
      * against all my waiting requests: the answer is the one they confirm, which may be another than `linkId`. Digits
@@ -916,7 +930,13 @@ export interface ApiClient {
      * Configurações › IA e uso › Uso (ADR 0296): will the AI last until it renews, and a period's use; `account` (a
      * `sources` key) narrows it to one account, null or absent is every one.
      */
-    usageOverview(orgId: string, period?: UsageOverviewPeriod, account?: string | null): Promise<UsageOverview>;
+    /** `zone`: the reader's time zone, for the hours of each part. */
+    usageOverview(
+      orgId: string,
+      period?: UsageOverviewPeriod,
+      account?: string | null,
+      zone?: string | null,
+    ): Promise<UsageOverview>;
     /** Uso › Pessoas (ADR 0141): each person's use, their limit and what they do now (`view_usage`). */
     peopleUsage(orgId: string, period?: { since?: string; until?: string }): Promise<PeopleUsage>;
     /** Where the CSV of `peopleUsage` downloads from, one row per person per day. */
@@ -1087,7 +1107,7 @@ export interface ApiClient {
     endpointModels(
       orgId: string,
       input: { style: EndpointStyle; baseURL: string; apiKey?: string },
-    ): Promise<{ baseURL: string; models: { id: string; label?: string }[]; error?: string }>;
+    ): Promise<{ baseURL: string; models: { id: string; label?: string; images?: boolean }[]; error?: string }>;
     /** Changes an endpoint's models and prices, then tests each again. */
     setEndpointModels(
       orgId: string,
@@ -1169,6 +1189,8 @@ export interface ApiClient {
      * `run.agent_busy` (the agent already works in that conversation).
      */
     continueRun(orgId: string, runId: string): Promise<{ runId: string }>;
+    /** Set the destination of a live job and its pending cards. */
+    setWorkThread(orgId: string, runId: string, inThread: boolean): Promise<WorkThreadResult>;
     /** Runs still active in a channel (reconciles the live rows); `null` while the server lacks the endpoint. */
     activeRuns(orgId: string, channelId: string): Promise<ActiveRun[] | null>;
     /** The questions agents asked other agents from a conversation, latest first; `[]` while the server lacks it. */
@@ -1359,7 +1381,14 @@ export interface ApiClient {
     get(orgId: string, approvalId: string): Promise<Approval>;
     /** `always`: also approve this kind for good (409 `approval.always_unavailable` where it isn't offered). */
     /** `via`: the right hand's approvals card it was decided from (the audit's "via", ADR 0137 §4). */
-    approve(orgId: string, approvalId: string, reason?: string, always?: boolean, via?: string): Promise<Approval>;
+    /** `always`: "Aprovar sempre"; `"everyone"`, on a plan ask (`answer_with_plan`): its plan answers everyone. */
+    approve(
+      orgId: string,
+      approvalId: string,
+      reason?: string,
+      always?: boolean | "everyone",
+      via?: string,
+    ): Promise<Approval>;
     refuse(orgId: string, approvalId: string, reason?: string, via?: string): Promise<Approval>;
     /** Withdraws an action approved ahead before its time: its routine's run won't do it. */
     cancel(orgId: string, approvalId: string): Promise<Approval>;
@@ -1500,8 +1529,13 @@ export interface ApiClient {
   /** Bring your own devices: computers people connect and the phones they reach, as agents' targets. */
   devices: {
     list(orgId: string): Promise<DevicesList>;
-    pairBrowser(orgId: string): Promise<BrowserPairing>;
-    updateBrowser(orgId: string, id: string, input: { name?: string; agentIds?: string[] }): Promise<void>;
+    /** A server older than `input` ignores it: the browser then joins with no agent. */
+    pairBrowser(orgId: string, input?: BrowserPairingInput): Promise<BrowserPairing>;
+    updateBrowser(
+      orgId: string,
+      id: string,
+      input: { name?: string; agentIds?: string[]; machineId?: string | null },
+    ): Promise<void>;
     removeBrowser(orgId: string, id: string): Promise<void>;
     updateComputer(orgId: string, machineId: string, input: ComputerDeviceInput): Promise<ComputerDevice>;
     /** Admins: people's computers may help when the workspace's is full or away, or none may. */
@@ -2174,6 +2208,12 @@ export interface ApiClient {
     /** Continuar agora on a run paused near its plan's or budget's limit (`usagePause`): it goes on now. */
     continueUsage(orgId: string, id: string): Promise<Routine>;
     runs(orgId: string, id: string): Promise<RoutineRun[]>;
+    /** Its script with its code (ADR 0317), for who reads its prompt; null without one. */
+    script(orgId: string, id: string): Promise<RoutineScriptDetail | null>;
+    /** What it may think with (ADR 0331), for who may change it; picked with `update`. */
+    model(orgId: string, id: string): Promise<RoutineModelView>;
+    /** "Voltar ao agente": retires its script, and its agent does every run again. */
+    undoScript(orgId: string, id: string): Promise<Routine>;
     /** The calls a webhook routine's run carried, as kept (who manages it). */
     runCalls(orgId: string, id: string, runId: string): Promise<RoutineRunCall[]>;
     /** A phrase → rule, its description, cron and next 5 runs. */
@@ -2261,6 +2301,13 @@ export interface ApiClient {
     import(orgId: string, input: WikiImportInput): Promise<WikiImportResult>;
     /** The Markdown notes behind a GitHub link and the files they may embed, as a zip (nothing is saved). */
     githubNotes(orgId: string, url: string): Promise<Blob>;
+    gitSync(orgId: string): Promise<WikiGitSync | null>;
+    configureGitSync(orgId: string, input: WikiGitSyncInput): Promise<WikiGitSync>;
+    runGitSync(orgId: string): Promise<WikiGitSyncResult>;
+    setGitSyncEnabled(orgId: string, enabled: boolean): Promise<WikiGitSync | null>;
+    removeGitSync(orgId: string): Promise<void>;
+    gitConflict(orgId: string, conflictId: string): Promise<WikiGitConflictDetail>;
+    resolveGitConflict(orgId: string, conflictId: string, resolution: WikiGitResolution): Promise<WikiGitSync | null>;
     /** Appends a block (e.g. a chat message) with a link back to where it came from. */
     append(
       orgId: string,
@@ -2378,15 +2425,24 @@ export interface ApiClient {
       orgId: string,
       input: { title: string; channelId?: string | null; folderId?: string | null; content: ArtifactContent },
     ): Promise<ArtifactDetail>;
-    /** Uploads a file as is (multipart, ≤ 256 MB) to the Drive or to a channel; `upload` reports the share sent. */
+    /**
+     * Uploads a file as is to the Drive or to a channel, up to the server's limit (`AuthConfig.maxFileBytes`): in parts
+     * past 8 MB (ADR 0328), where the same `File` sent again goes on from what arrived. `upload` reports the share sent.
+     */
     upload(
       orgId: string,
       file: File,
       options?: { title?: string; channelId?: string | null; threadId?: string | null; folderId?: string | null },
       upload?: UploadOptions,
     ): Promise<ArtifactDetail>;
-    /** A new version of an uploaded file (multipart, ≤ 256 MB). */
-    uploadVersion(orgId: string, id: string, file: File, options?: { note?: string }): Promise<ArtifactDetail>;
+    /** A new version of an uploaded file, sent as `upload` sends one. */
+    uploadVersion(
+      orgId: string,
+      id: string,
+      file: File,
+      options?: { note?: string },
+      upload?: UploadOptions,
+    ): Promise<ArtifactDetail>;
     /** The bytes of a file version (inline previews of images and PDFs). */
     fileBlob(orgId: string, id: string, version?: number): Promise<Blob>;
     /** Always a new version. `baseVersion` stale → 409. */
@@ -2425,6 +2481,11 @@ export interface ApiClient {
     restore(orgId: string, id: string): Promise<ArtifactDetail | undefined>;
     /** Out of the trash for good, now. */
     purge(orgId: string, id: string): Promise<void>;
+  };
+  captcha: {
+    get(orgId: string): Promise<CaptchaSettings>;
+    save(orgId: string, input: CaptchaPolicyPatch): Promise<CaptchaPolicy>;
+    cancel(orgId: string, attemptId: string): Promise<CaptchaCancellation>;
   };
   storage: {
     get(orgId: string): Promise<StorageConfig>;
@@ -2538,6 +2599,8 @@ export interface ApiClient {
       messageId: string,
       decision: "install" | "decline",
       digest: string,
+      /** What the sender left out and changed in the review (ADR 0301, addendum of 2026-12-17). */
+      choices?: PackageChoices,
     ): Promise<{ channelId: string; card: PackageCard }>;
   };
   /** "O que fez por você": what an agent did that involves the viewer (agent profile). */
@@ -2658,9 +2721,19 @@ export interface ApiClient {
     cancel(orgId: string, handoffId: string): Promise<BrowserHandoff>;
     /**
      * Take over while watching; the agent waits until handed back. `runId`: the run whose card it
-     * was taken from (the take over is bound to it, so its card stays in that conversation).
+     * was taken from (the take over is bound to it, so its card stays in that conversation). `callId`: a desktop taken
+     * from that live call, for its people to go on watching; only the answer's `callId` says it is shared. `from`: who
+     * has control of it in that call now, taken over from them (409 once it is someone else's).
      */
-    takeover(orgId: string, agentId: string, runId?: string, screen?: ScreenKind, seat?: Seat): Promise<BrowserHandoff>;
+    takeover(
+      orgId: string,
+      agentId: string,
+      runId?: string,
+      screen?: ScreenKind,
+      seat?: Seat,
+      callId?: string,
+      from?: string,
+    ): Promise<BrowserHandoff>;
     /**
      * The person in control opens a site (a bare host gets https://), or goes back, forward or reloads; a closed
      * browser opens. 409 `browser.not_in_control`, 403 `browser.not_allowed` (outside the agent's sites), 400

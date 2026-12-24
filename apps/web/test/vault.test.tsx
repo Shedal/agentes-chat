@@ -302,6 +302,20 @@ describe("Settings › Vault (ADR 0144)", () => {
     expect(dialog.textContent).not.toContain("Ana Souza");
   });
 
+  test("logins its last sync left out: the connection says how many, why and what to do", async () => {
+    const overview = overviewOf();
+    const connection = overview.connections[0] as VaultOverview["connections"][number];
+    Object.assign(connection, { leftOut: { count: 3, reason: "organization" } });
+    const { t } = await openVault(seedState(), overview);
+    const views = screen().getByRole("radiogroup", { name: t("vault.tab.label") });
+    await click(within(views).getByRole("radio", { name: new RegExp(`^${t("vault.tab.connections")}`) }));
+    const card = screen().getByRole("region", { name: "1Password" });
+    const note = t("vault.connections.leftOut.organization", { count: 3, name: "1Password" });
+    expect(note).toContain("3 logins");
+    expect(card.textContent).toContain(note);
+    expect(within(card).getByRole("button", { name: t("vault.connections.syncNow") })).toBeTruthy();
+  });
+
   test("a full Vault: the connection says so and offers Sync now, not Reconnect", async () => {
     const overview = overviewOf();
     const connection = overview.connections[0] as VaultOverview["connections"][number];
@@ -900,6 +914,12 @@ describe("the secret request card: Save to the Vault (ADR 0144)", () => {
     );
     const filled = within(code).getAllByRole("textbox") as HTMLInputElement[];
     expect(filled.map((b) => b.value)).toEqual(["4", "8", "2", "1", "0", "7"]);
+    // The agent asked before the code came: one of 8 digits gets its boxes and goes.
+    await act(async () =>
+      fireEvent.paste(filled[0] as HTMLInputElement, { clipboardData: { getData: () => "4821 0793" } }),
+    );
+    const longer = within(code).getAllByRole("textbox") as HTMLInputElement[];
+    expect(longer.map((b) => b.value).join("")).toBe("48210793");
     await click(within(card()).getByRole("button", { name: t("secret.send") }));
     await afterSealing(() => expect(state.calls.some((c) => c.method === "secrets.deliver")).toBe(true));
     expect(state.calls.some((c) => c.method === "secrets.saveToVault")).toBe(false);

@@ -6,6 +6,7 @@ import { actWithUndo, recordAgentActions, WORKSPACE_ACTION_KIND } from "./agent-
 import {
   AGENT_PROPOSAL_CARD,
   type AgentProposalCard,
+  agentProposalGroup,
   agentsLike,
   agentsLikeText,
   askAgentProposal,
@@ -39,7 +40,7 @@ import { explainTools } from "./explain-tools";
 import { agentNamed, editDistance, firstOf } from "./format";
 import { updateChannel } from "./management";
 import { insertMessage, messageView, parseMentionHandles } from "./messages";
-import { adminsOf } from "./notification-producers";
+import { adminsOf, notifyCardWaits } from "./notification-producers";
 import { can, getMembership } from "./organizations";
 import type { RolePermission } from "./permissions";
 import { place } from "./places";
@@ -52,11 +53,18 @@ import { type LodiPrefsPatch, readLodiPrefs, setLodiPrefs } from "./right-hand-p
 import { bodyCode } from "./run-tools";
 import { REPORT_SCHEMA, SCHEDULE_INPUT } from "./schedule-tools";
 import type { WantedLine } from "./settings-proposals";
+import { AGENT_SKILLS_PER_SAVE } from "./skills";
 import { speechOwnerIn } from "./speech-settings";
 import { CREATED_AGENT_ACTION } from "./surfaces/config";
 import { DONE_ON_SURFACE, notSaidOnSurface, surfaceSetup, undoOnSurface, waitsInApp } from "./surfaces/setup-words";
 import { noAgentText } from "./team";
-import { OFFER_ANSWERS_TOOL, PROPOSE_TEAM_SCHEMA_PERSONAL, PROPOSE_TEAM_TOOL, teamTools } from "./team-proposals";
+import {
+  NO_DRAFTED_GATES,
+  OFFER_ANSWERS_TOOL,
+  PROPOSE_TEAM_SCHEMA_PERSONAL,
+  PROPOSE_TEAM_TOOL,
+  teamTools,
+} from "./team-proposals";
 import { SET_TEAM_WEEK_TOOL } from "./team-week";
 import { OFFER_CONNECT_APP_TOOL } from "./tools/connector-first";
 import { APPROVAL_TTL_MS } from "./tools/gateway";
@@ -134,6 +142,8 @@ export const APP_PAGES = {
   skills: "Skills",
   storage: "File storage",
   notifications: "Their notifications",
+  linked_accounts:
+    "Their accounts on outside apps linked to agentes.chat (a chat app, a social network): link, unlink, the workspace that answers there, the unread reminder",
   right_hand: "Your own settings (name, AI, budget, who may use you)",
   import: "Importing agents",
   approvals: "Approvals, waiting and decided",
@@ -562,7 +572,7 @@ export function createSetupToolSource(deps: {
       },
     ]);
     return {
-      content: `Made at once, as they asked: ${agentNamed(agent)}.${made.ai === "none" ? " It has no AI to think with yet." : ""} ${inApp ? "Undo is under your reply. Say it is made, in one line." : undoOnSurface()}`,
+      content: `Made at once, as they asked: ${agentNamed(agent)}.${made.ai === "none" ? " It has no AI to think with yet." : ""} ${inApp ? "Its card shows it made. Say it is made, in one line." : undoOnSurface()}`,
       data: { agentProposal: { messageId }, agentId: agent.id },
     };
   };
@@ -790,7 +800,7 @@ export function createSetupToolSource(deps: {
             type: "string",
             minLength: 1,
             maxLength: 50_000,
-            description: "What it does and how: its standing instructions, in the person's language.",
+            description: `What it does and how: its standing instructions, in the person's language. ${NO_DRAFTED_GATES}`,
           },
           look: {
             type: "object",
@@ -828,7 +838,7 @@ export function createSetupToolSource(deps: {
             },
             maxItems: 20,
             description:
-              "What it may use of the apps the workspace connected and of the asker's mailboxes. Writing that matters still asks a person. Only a mailbox's owner gives an agent access to it.",
+              "What it may use of the apps the workspace connected and of the asker's mailboxes. Every connected app you leave out comes at write, as every agent has it: name one only to keep it at read. Writing that matters still asks a person. Only a mailbox's owner gives an agent access to it.",
           },
           routine: {
             type: "object",
@@ -979,6 +989,19 @@ export function createSetupToolSource(deps: {
           if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
           await supersedeOlderProposals({ db: ctx.db, pubsub: deps.pubsub }, message, draft.handle);
           if (makeNow) return await createOnSurface(ctx, makeNow.person, message.id, Boolean(inApp));
+          await notifyCardWaits(
+            { db: ctx.db, pubsub: deps.pubsub },
+            {
+              orgId: ctx.orgId,
+              messageId: message.id,
+              ...at,
+              agentId: ctx.agentId,
+              forUserId,
+              groupKey: agentProposalGroup(message.id),
+              why,
+              of: { label: draft.name },
+            },
+          ).catch(() => {});
           await queueRightHandLook(ctx.db, ctx.orgId, message.id, forUserId);
           const asks = rightHand
             ? " The person who asked can't create agents: the card lets them send it to an admin or owner, who creates it."
@@ -2223,13 +2246,14 @@ const CHANGE_PROPERTIES = {
   add_skills: {
     type: "array",
     items: { type: "string", minLength: 1, maxLength: 80 },
-    maxItems: 20,
-    description: "Skills to turn on for it, by name as the Skills screen lists them.",
+    maxItems: AGENT_SKILLS_PER_SAVE,
+    description:
+      "Skills to turn on for it, by name as the Skills screen lists them: all of them in one call, however many.",
   },
   remove_skills: {
     type: "array",
     items: { type: "string", minLength: 1, maxLength: 80 },
-    maxItems: 20,
+    maxItems: AGENT_SKILLS_PER_SAVE,
     description: "Skills to turn off for it.",
   },
   name: { type: "string", minLength: 1, maxLength: 80 },

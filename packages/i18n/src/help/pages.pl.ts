@@ -319,7 +319,7 @@ export const helpPl: Partial<Record<HelpSlug, HelpDocument>> = {
     archive:
       "Spakuj zawartość team z manifest.json w katalogu głównym jako `team.agentes`. Możesz też uruchomić ten kod w Pythonie 3 z folderu zawierającego team.",
     review:
-      "Dołącz jeden plik do wiadomości dla Lodi lub wspomnij @lodi na kanale. Wybierz **Sprawdź zawartość** i przejrzyj instrukcje, skrypty, połączenia i godziny. Tylko nadawca może wybrać **Zainstaluj pakiet**. Procedury stają się aktywne. Jeśli nazwa jest zajęta, nic się nie zainstaluje. Popraw pakiet i wyślij ponownie.",
+      "Dołącz jeden plik do wiadomości dla Lodi lub wspomnij @lodi na kanale. Wybierz **Sprawdź zawartość**, aby zobaczyć każdy element z jego tekstem, odznaczyć to, czego nie chcesz, i edytować agentów. Tylko nadawca może wybrać **Zainstaluj pakiet**. Procedury stają się aktywne. Agent, którego @ jest zajęty, dostaje następny wolny, na przykład @luma-2. Jeśli nazwa umiejętności lub kolumny jest zajęta, nic się nie zainstaluje. Pomiń ten element albo popraw pakiet i wyślij ponownie.",
   }),
   import: {
     title: "Przenieś swoich agentów",
@@ -662,7 +662,7 @@ export const helpPl: Partial<Record<HelpSlug, HelpDocument>> = {
               "Stronę lub ekran, których używa agent, łącznie ze zrzutami ekranu",
             ],
           },
-          "TypeSafe uruchamia Jeva w Stanach Zjednoczonych i nie trenuje swoich modeli na tym, co wysyłasz. Przechowuje dane tak długo, jak potrzebuje do świadczenia usługi. Zerowa retencja jest dostępna w planach dla firm.",
+          "TypeSafe uruchamia Jeva w Stanach Zjednoczonych i w innych regionach, w których działa, i nie trenuje swoich modeli na tym, co wysyłasz. Przechowuje dane tak długo, jak potrzebuje do świadczenia usługi. Zerowa retencja jest dostępna w planach dla firm.",
           "Polityka prywatności TypeSafe: https://typesafe.ai/legal/privacy-policy. Umowa powierzenia przetwarzania danych: https://typesafe.ai/legal/data-processing.",
           "Z kluczem OpenRouter te same zapytania przechodzą przez OpenRouter w drodze do TypeSafe, na warunkach OpenRouter i według twoich ustawień prywatności w tym serwisie: https://openrouter.ai/privacy.",
         ],
@@ -902,7 +902,7 @@ export const helpPl: Partial<Record<HelpSlug, HelpDocument>> = {
           {
             code: "docker compose stop agentes\ndocker compose exec -T postgres dropdb -U agentes --force agentes\ndocker compose exec -T postgres createdb -U agentes agentes\ndocker compose exec -T postgres pg_restore -U agentes -d agentes --exit-on-error < agentes.dump\ndocker compose start agentes",
           },
-          "Przywracaj do wersji, która zrobiła zrzut, albo do nowszej.",
+          "Przywracaj do wersji, która zrobiła zrzut, albo do nowszej. Kopie ciągłe, które przywracają bazę do dowolnej chwili (`BACKUP_MODE=pitr`, z WAL-G), opisuje pełny przewodnik poniżej.",
         ],
       },
       {
@@ -1075,6 +1075,15 @@ export const helpPl: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "skills",
+        heading: "Umiejętności osobiste i zespołowe",
+        blocks: [
+          "Każdy może poprosić agenta „Zrób z tego umiejętność dla zespołu” albo „Zapisz tę umiejętność tylko dla mnie”. Jeśli w przestrzeni roboczej jest kilka osób i tego nie określisz, przed zapisem agent poprosi Cię o wybór **Tylko ja** lub **Cały zespół**.",
+          "Aby udostępnić umiejętność osobistą, poproś „Udostępnij zespołowi moją umiejętność raport-tygodniowy”. Możesz też zmienić stworzoną przez siebie umiejętność zespołową w osobistą. Link i bieżące pliki zostają. Poprzednie wersje i historia użycia pozostają oddzielne.",
+          "Wszyscy widzą umiejętności zespołu w sekcji **Umiejętności**. Tylko osoby, które mogą edytować agenta, mogą je dla niego włączyć. Agent korzysta z umiejętności osobistej tylko dla właściciela.",
+        ],
+      },
+      {
         id: "sectors",
         heading: "Działy",
         blocks: [
@@ -1131,6 +1140,52 @@ export const helpPl: Partial<Record<HelpSlug, HelpDocument>> = {
               "Przenieść agentów z innej aplikacji albo zabrać tę przestrzeń roboczą: **Ustawienia\u00a0›\u00a0Import i eksport**.",
             ],
           },
+        ],
+      },
+    ],
+  },
+  "right-hand": {
+    title: "Lodi, twoja prawa ręka",
+    summary: "Jeden asystent dla całej przestrzeni roboczej. Pracuje dla osoby, która z nim rozmawia, z jej dostępami.",
+    sections: [
+      {
+        id: "what",
+        heading: "Czym jest Lodi",
+        blocks: [
+          "Każda przestrzeń robocza ma Lodiego, swoją prawą rękę. Razem z tobą tworzy agentów, odpowiada na pytania o przestrzeń roboczą i wykonuje zadania za ciebie.",
+          "Każdy ma własny, prywatny czat z Lodim.",
+        ],
+      },
+      {
+        id: "access",
+        heading: "Czyich dostępów używa",
+        blocks: [
+          "Lodi działa z dostępami osoby, która z nim rozmawia, nigdy większymi. Jeśli ty nie możesz otworzyć kanału, aplikacji ani pliku, Lodi też nie otworzy go za ciebie.",
+          "Pamięta tylko twój własny czat z nim. To, co ktoś inny powie Lodiemu, zostaje przy tej osobie.",
+          "Aplikacje i bazy danych, które admin dał Lodiemu, działają dla każdego, kto z nim rozmawia.",
+        ],
+      },
+      {
+        id: "channels",
+        heading: "Na kanałach i w rozmowach",
+        blocks: [
+          "Lodi nigdy nie jest członkiem kanału i nie trzeba go dodawać. Wspomnij go przez @ na dowolnym kanale, a odpowie tam w imieniu osoby, która poprosiła.",
+          "Możesz zaprosić Lodiego do rozmowy jak każdego agenta.",
+        ],
+      },
+      {
+        id: "ai",
+        heading: "Z jaką AI myśli",
+        blocks: [
+          "W twoim czacie Lodi myśli z twoim własnym planem AI, jeśli jest połączony. W przeciwnym razie używa AI przestrzeni roboczej.",
+        ],
+      },
+      {
+        id: "name",
+        heading: "Jego nazwa",
+        blocks: [
+          "Lodi zachowuje nazwę i @, żeby każdy docierał do niego tak samo w aplikacji i w połączonych czatach, takich jak WhatsApp. Przestrzeń robocza, która wcześniej zmieniła mu nazwę, zachowuje tę nazwę.",
+          "Admini wybierają na jego stronie, kto może używać Lodiego.",
         ],
       },
     ],

@@ -318,7 +318,7 @@ export const helpZhHans: Partial<Record<HelpSlug, HelpDocument>> = {
     archive:
       "压缩 team 文件夹中的内容，确保 manifest.json 在根目录，保存为 `team.agentes`。也可以在 team 的上级文件夹中用 Python 3 运行以下代码。",
     review:
-      "每条消息附加一个文件，发送给 Lodi 或在频道中提及 @lodi。选择**查看内容**并检查指令、脚本、连接和计划。只有发送者能选择**安装此包**。例程会随即启用。如果名称已被占用，则不会安装任何内容。请修改后重新发送。",
+      "每条消息附加一个文件，发送给 Lodi 或在频道中提及 @lodi。选择**查看内容**查看每一项及其文本，取消勾选不需要的内容并编辑智能体。只有发送者能选择**安装此包**。例程会随即启用。如果智能体的 @ 已被占用，会改用下一个可用的，例如 @luma-2。如果技能或列的名称已被占用，则不会安装任何内容。请去掉该项，或修改包后重新发送。",
   }),
   import: {
     title: "带上你的智能体",
@@ -651,7 +651,7 @@ export const helpZhHans: Partial<Record<HelpSlug, HelpDocument>> = {
               "智能体正在使用的页面或屏幕，包括屏幕截图",
             ],
           },
-          "TypeSafe 在美国运行 Jev，不会用你发送的内容训练它的模型。它只在提供服务所需的时间内保留数据。它的企业版套餐提供零数据保留。",
+          "TypeSafe 在美国及其开展业务的其他地区运行 Jev，不会用你发送的内容训练它的模型。它只在提供服务所需的时间内保留数据。它的企业版套餐提供零数据保留。",
           "TypeSafe 的隐私政策：https://typesafe.ai/legal/privacy-policy 。它的数据处理协议：https://typesafe.ai/legal/data-processing 。",
           "使用 OpenRouter 密钥时，同样的请求会经由 OpenRouter 发往 TypeSafe，适用 OpenRouter 的条款和你在那里的隐私设置：https://openrouter.ai/privacy。",
         ],
@@ -889,7 +889,7 @@ export const helpZhHans: Partial<Record<HelpSlug, HelpDocument>> = {
           {
             code: "docker compose stop agentes\ndocker compose exec -T postgres dropdb -U agentes --force agentes\ndocker compose exec -T postgres createdb -U agentes agentes\ndocker compose exec -T postgres pg_restore -U agentes -d agentes --exit-on-error < agentes.dump\ndocker compose start agentes",
           },
-          "恢复到做这份导出的版本，或者更新的版本。",
+          "恢复到做这份导出的版本，或者更新的版本。如需可恢复到任意时刻的连续备份（`BACKUP_MODE=pitr`，使用 WAL-G），请参阅下面的完整指南。",
         ],
       },
       {
@@ -1061,6 +1061,15 @@ export const helpZhHans: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "skills",
+        heading: "个人技能与团队技能",
+        blocks: [
+          "任何人都可以告诉智能体“把这个做成团队技能”或“把这个技能存为仅我可用”。如果工作区里有多个人，而你没有指定使用范围，智能体会在保存前请你选择**只有我**或**整个团队**。",
+          "要分享个人技能，可以说“把我的 weekly-report 技能分享给团队”。你也可以让智能体把你创建的团队技能改回个人技能。原链接和当前文件会保留，旧版本和使用记录不会一并转移。",
+          "所有人都可以在**技能**中看到团队技能。只有能编辑某个智能体的人才能为它启用技能。智能体只会为个人技能的所有者使用该技能。",
+        ],
+      },
+      {
         id: "sectors",
         heading: "部门",
         blocks: [
@@ -1117,6 +1126,50 @@ export const helpZhHans: Partial<Record<HelpSlug, HelpDocument>> = {
               "从别的应用迁入智能体，或带走这个工作区：**设置\u00a0›\u00a0导入和导出**。",
             ],
           },
+        ],
+      },
+    ],
+  },
+  "right-hand": {
+    title: "Lodi，你的得力助手",
+    summary: "整个工作区共用的助手。谁和它说话，它就以那个人的权限为那个人做事。",
+    sections: [
+      {
+        id: "what",
+        heading: "Lodi 是什么",
+        blocks: [
+          "每个工作区都有 Lodi 这位得力助手。它和你一起设置智能体，回答关于工作区的问题，并替你完成工作。",
+          "每个人都有自己和 Lodi 的私人聊天。",
+        ],
+      },
+      {
+        id: "access",
+        heading: "它用谁的权限",
+        blocks: [
+          "Lodi 以和它说话的人的权限做事，绝不超出。你打不开的频道、应用或文件，Lodi 也不能替你打开。",
+          "它只记得你自己和它的聊天。别人告诉 Lodi 的事只属于那个人。",
+          "管理员给 Lodi 的应用和数据库，对所有和它说话的人都可用。",
+        ],
+      },
+      {
+        id: "channels",
+        heading: "在频道和通话中",
+        blocks: [
+          "Lodi 不会成为任何频道的成员，你也不需要添加它。在任何频道用 @ 提及它，它就会在那里回答，为提问的人做事。",
+          "你可以像邀请其他智能体一样邀请 Lodi 加入通话。",
+        ],
+      },
+      {
+        id: "ai",
+        heading: "它用哪个 AI 思考",
+        blocks: ["在你的聊天里，如果你连接了自己的 AI 套餐，Lodi 就用它思考；否则使用工作区的 AI。"],
+      },
+      {
+        id: "name",
+        heading: "它的名字",
+        blocks: [
+          "Lodi 的名字和 @ 保持不变，这样每个人在应用里和 WhatsApp 等已关联的聊天中都能用同样的方式找到它。之前已经改过名字的工作区会保留那个名字。",
+          "管理员可以在 Lodi 的页面上选择谁能使用它。",
         ],
       },
     ],

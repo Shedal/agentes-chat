@@ -319,7 +319,7 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
     archive:
       "Compacte o conteúdo da pasta team, deixando manifest.json no topo. Salve como `team.agentes`. Se preferir, execute este código com Python 3 na pasta que contém team.",
     review:
-      "Anexe um arquivo por mensagem na conversa com o Lodi ou mencione @lodi no canal. Abra **Conferir conteúdo** e revise instruções, scripts, conexões e horários. Só quem enviou pode escolher **Instalar pacote**. As rotinas ficam ativas. Se um nome estiver em uso, nada é instalado. Corrija o pacote e envie de novo.",
+      "Anexe um arquivo por mensagem na conversa com o Lodi ou mencione @lodi no canal. Abra **Conferir conteúdo** para revisar cada item e seu texto, desmarcar o que não quiser e editar os agentes. Só quem enviou pode escolher **Instalar pacote**. As rotinas ficam ativas. Um agente cujo @ já está em uso recebe o próximo livre, como @luma-2. Se o nome de uma skill ou coluna estiver em uso, nada é instalado. Deixe esse item de fora ou corrija o pacote e envie de novo.",
   }),
   import: {
     title: "Trazer os seus agentes",
@@ -664,7 +664,7 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
               "A página ou a tela que um agente está usando, inclusive capturas",
             ],
           },
-          "A TypeSafe roda o Jev nos Estados Unidos e não treina os modelos dela com o que você envia. Ela guarda os dados pelo tempo necessário para operar o serviço. A TypeSafe oferece retenção zero nos planos enterprise.",
+          "A TypeSafe roda o Jev nos Estados Unidos e em outras regiões onde opera, e não treina os modelos dela com o que você envia. Ela guarda os dados pelo tempo necessário para operar o serviço. A TypeSafe oferece retenção zero nos planos enterprise.",
           "Política de privacidade da TypeSafe: https://typesafe.ai/legal/privacy-policy. Contrato de tratamento de dados: https://typesafe.ai/legal/data-processing.",
           "Com uma chave do OpenRouter, os mesmos pedidos passam pelo OpenRouter a caminho da TypeSafe, sob os termos do OpenRouter e as suas configurações de privacidade lá: https://openrouter.ai/privacy.",
         ],
@@ -903,7 +903,7 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
           {
             code: "docker compose stop agentes\ndocker compose exec -T postgres dropdb -U agentes --force agentes\ndocker compose exec -T postgres createdb -U agentes agentes\ndocker compose exec -T postgres pg_restore -U agentes -d agentes --exit-on-error < agentes.dump\ndocker compose start agentes",
           },
-          "Restaure na versão que fez a cópia ou numa mais nova.",
+          "Restaure na versão que fez a cópia ou numa mais nova. Para backups contínuos, que restauram para qualquer momento (`BACKUP_MODE=pitr`, com WAL-G), veja o guia completo abaixo.",
         ],
       },
       {
@@ -1076,6 +1076,15 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
         ],
       },
       {
+        id: "skills",
+        heading: "Skills pessoais e do time",
+        blocks: [
+          "Qualquer pessoa pode pedir a um agente que crie uma skill. Diga “Transforme isso numa skill para o time” ou “Guarde essa skill só para mim”. Em workspaces com mais de uma pessoa, se você não disser para quem é, o agente pergunta antes de salvar. Escolha **Só eu** ou **Todo o time**.",
+          "Para compartilhar uma skill pessoal, peça “Compartilhe minha skill relatorio-semanal com o time”. Se você criou uma skill do time, também pode pedir para torná-la pessoal. A skill mantém o link e os arquivos atuais. As versões anteriores e o histórico de uso ficam de fora.",
+          "Todos veem as skills do time em **Skills**. Só quem pode editar um agente pode ativá-las nele. O agente usa uma skill pessoal apenas para quem é dono dela.",
+        ],
+      },
+      {
         id: "sectors",
         heading: "Setores",
         blocks: [
@@ -1132,6 +1141,52 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
               "Trazer agentes de outro app, ou levar este workspace: **Configurações\u00a0›\u00a0Importar e exportar**.",
             ],
           },
+        ],
+      },
+    ],
+  },
+  "right-hand": {
+    title: "Lodi, seu braço direito",
+    summary: "Um assistente para o workspace todo. Ele trabalha para quem fala com ele, com os acessos dessa pessoa.",
+    sections: [
+      {
+        id: "what",
+        heading: "O que é o Lodi",
+        blocks: [
+          "Todo workspace vem com o Lodi, o braço direito dele. O Lodi monta agentes com você, responde dúvidas sobre o workspace e resolve tarefas por você.",
+          "Cada pessoa tem a sua própria conversa privada com o Lodi.",
+        ],
+      },
+      {
+        id: "access",
+        heading: "De quem são os acessos que ele usa",
+        blocks: [
+          "O Lodi age com os acessos de quem está falando com ele, nunca mais do que isso. Se você não consegue abrir um canal, um app ou um arquivo, o Lodi também não abre para você.",
+          "Ele só lembra da sua própria conversa com ele. O que outra pessoa conta ao Lodi fica com ela.",
+          "Apps e bancos de dados que um admin deu ao Lodi funcionam para todo mundo que fala com ele.",
+        ],
+      },
+      {
+        id: "channels",
+        heading: "Nos canais e nas chamadas",
+        blocks: [
+          "O Lodi nunca é membro de um canal, e você não precisa adicioná-lo. Mencione o @ dele em qualquer canal e ele responde ali, agindo por quem pediu.",
+          "Você pode convidar o Lodi para uma chamada como qualquer agente.",
+        ],
+      },
+      {
+        id: "ai",
+        heading: "A IA com que ele pensa",
+        blocks: [
+          "Na sua conversa, o Lodi pensa com o seu próprio plano de IA, se você conectou um. Se não, usa a IA do workspace.",
+        ],
+      },
+      {
+        id: "name",
+        heading: "O nome dele",
+        blocks: [
+          "O Lodi mantém o nome e o @, para todo mundo chamar ele do mesmo jeito no app e nos chats conectados, como o WhatsApp. Um workspace que já tinha mudado o nome dele fica com esse nome.",
+          "Os admins escolhem quem pode usar o Lodi na página dele.",
         ],
       },
     ],

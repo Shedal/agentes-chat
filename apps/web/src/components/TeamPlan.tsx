@@ -181,7 +181,7 @@ export function TeamPlanBody({
   const [open, setOpen] = useState(false);
   const routines = teamRoutines(plan);
   const channelOf = (a: TeamAgentDraft) => (personal ? "" : a.channel);
-  const more = routines.length > 0 || plan.skills.length > 0 || Boolean(plan.approvals);
+  const more = routines.length > 0 || plan.skills.length > 0 || Boolean(plan.approvals) || Boolean(plan.apps?.length);
   const shown = !folded || open;
   return (
     <div className="tp-body">
@@ -258,6 +258,17 @@ export function TeamPlanBody({
           </ul>
         </section>
       )}
+      {shown && plan.apps?.length ? (
+        <section className="tp-section" aria-label={t("newAgent.preview.uses")}>
+          <h4 className="tp-section__title">{t("newAgent.preview.uses")}</h4>
+          <ul>
+            <li className="ac-iconline">
+              <Icon name="plug" size={14} />
+              <span>{t("newAgent.preview.readsWrites", { name: plan.apps.join(", ") })}</span>
+            </li>
+          </ul>
+        </section>
+      ) : null}
       {shown && plan.approvals && (
         <p className="tp-note ac-iconline">
           <Icon name="shield" size={16} />
@@ -914,7 +925,7 @@ export function TeamTemplatesDialog({
               className="ac-link"
               onClick={() => {
                 onClose();
-                void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "import" } });
+                newAgent?.importAgents();
               }}
             >
               {t("teamPlan.templates.import")}
@@ -925,8 +936,7 @@ export function TeamTemplatesDialog({
               onClick={() => {
                 onClose();
                 // One agent from scratch: the new agent's dialog (ADR 0164).
-                if (newAgent) newAgent.open();
-                else void navigate({ to: "/org/$orgId/agents/new", params: { orgId: org.id } });
+                newAgent?.open();
               }}
             >
               {t("teamPlan.templates.scratch")}

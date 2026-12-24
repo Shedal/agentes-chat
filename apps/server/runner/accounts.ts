@@ -25,6 +25,8 @@ import {
   type AccountSignOut,
   type AuthMethod,
   accountCodeAad,
+  CLI_NO_LINK,
+  CLI_NOT_INSTALLED,
   CURSOR_KEY_PROVIDER,
   type CursorModelInfo,
   isAccountId,
@@ -101,6 +103,7 @@ import {
 } from "./executors";
 import { readSmallJson, writeJson } from "./json-file";
 import {
+  antigravityUsage,
   checkClaudeSignIn,
   checkClaudeToken,
   codexUsage,
@@ -2071,6 +2074,7 @@ export class AccountManager {
       (kind === "claude_code" || kind === "codex" || kind === "antigravity" || kind === "grok" || kind === "opencode");
     const cliShared = forAll && canCliShare && (method === "cli_login" || keepsCliShare);
     const dir = this.dirOf(kind, loginId);
+    let toToken = false;
     if (again) {
       if (!existsSync(dir) || existsSync(path.join(dir, SIGNING_IN))) {
         throw new RunnerError("not_found", "That account is no longer on this computer");
@@ -2078,7 +2082,7 @@ export class AccountManager {
       const kept = this.keptMethod(kind, loginId);
       // Claude's own login that can't run here now signs in again with a token (`CLAUDE_RELOGIN_TOKEN_PROTOCOL`): the
       // server asks only then, and its row takes the new method.
-      const toToken = forAll && method === "setup_token" && this.isCliShared(kind, loginId);
+      toToken = forAll && method === "setup_token" && this.isCliShared(kind, loginId);
       // Its store goes for the token's sign-in: never while the check settles, when the login may still come back.
       if (toToken && this.opts.sharedLogin?.settling()) throw new RunnerError("unsupported", SHARED_LOGIN_STARTING);
       if (method && kept && kept !== method && !toToken) {
@@ -2086,11 +2090,6 @@ export class AccountManager {
       }
       if (cliShared && existsSync(path.join(dir, TOKEN_FILE))) {
         throw new RunnerError("bad_request", "This account signs in another way");
-      }
-      // What an agent's user could write is never run or written by root, and a sign-in for all agents never
-      // keeps one agent's login (nor the other way round): it starts over, as root's.
-      if (toToken || this.lentTo(kind, loginId) !== null || forAll !== this.isShared(kind, loginId)) {
-        await this.startOver(kind, loginId);
       }
     } else {
       if (this.logins.has(loginId) || ACCOUNT_KINDS.some((k) => existsSync(this.dirOf(k, loginId)))) {
@@ -2100,8 +2099,25 @@ export class AccountManager {
         throw new RunnerError("bad_request", "This computer already has too many accounts. Remove one first.");
       }
     }
-    // The CLI it signs in with, before anything is written: the runner may bring the Antigravity or Devin CLI itself.
-    if (kind === "antigravity" || kind === "devin") await this.opts.prepare?.(kind);
+    // The CLI it signs in with, before anything is written or emptied: the runner may bring it itself (ADR 0228 §6), and
+    // the server lets a computer without it sign in for that reason. A turn would bring it too, but needs an account
+    // first. A key's sign-in runs no CLI.
+    if (!cliKey && (!provider || enterprise)) await this.opts.prepare?.(kind);
+    // Asked again, since that can take minutes: a runner that is stopping, or another sign-in on this account that got
+    // here first, must not have the folder emptied under it.
+    if (this.closed) throw new RunnerError("internal", "The runner is stopping");
+    if (this.logins.get(loginId)?.state === "waiting") {
+      throw new RunnerError("bad_request", "This sign-in already exists");
+    }
+    if (again) {
+      // Read only now: while the CLI was fetched the account may have been removed, or lent to an agent's user.
+      if (!existsSync(dir)) throw new RunnerError("not_found", "That account is no longer on this computer");
+      // What an agent's user could write is never run or written by root, and a sign-in for all agents never
+      // keeps one agent's login (nor the other way round): it starts over, as root's.
+      if (toToken || this.lentTo(kind, loginId) !== null || forAll !== this.isShared(kind, loginId)) {
+        await this.startOver(kind, loginId);
+      }
+    }
     // Claude Code and the Antigravity CLI: the key the browser seals the pasted code (or a plan's key) to; the private
     // half stays in memory.
     const pair =
@@ -2169,9 +2185,7 @@ export class AccountManager {
       const why = err instanceof Error ? err.message : String(err);
       throw new RunnerError(
         "internal",
-        errnoCode(err) === "ENOENT"
-          ? `${LABEL[kind]} is not installed on this computer.`
-          : `${LABEL[kind]} couldn't start: ${why}`,
+        errnoCode(err) === "ENOENT" ? `${LABEL[kind]} ${CLI_NOT_INSTALLED}` : `${LABEL[kind]} couldn't start: ${why}`,
       );
     }
     this.logins.set(loginId, login);
@@ -2211,14 +2225,15 @@ export class AccountManager {
     if (!found || login.state !== "waiting") {
       const missing = login.spawnError === "ENOENT";
       const message = missing
-        ? `${LABEL[kind]} is not installed on this computer.`
-        : `${LABEL[kind]} didn't show a sign-in link. Update it, or add the account from the agentes app on this computer.`;
+        ? `${LABEL[kind]} ${CLI_NOT_INSTALLED}`
+        : `${LABEL[kind]} ${CLI_NO_LINK} Update it, or add the account from the agentes app on this computer.`;
       this.log(`account sign-in ${loginId.slice(0, 8)} (${kind}) didn't start`);
       // Nobody polls a sign-in that never started.
       this.settle(login, "failed", message);
       this.logins.delete(loginId);
       await this.drop(login);
-      throw new RunnerError("internal", message);
+      // `tool_missing`: the apps say the CLI isn't on this computer, not that the computer didn't answer.
+      throw new RunnerError(missing ? "tool_missing" : "internal", message);
     }
     login.started = true;
     this.log(`account sign-in ${loginId.slice(0, 8)} (${kind}) started`);
@@ -2407,6 +2422,23 @@ export class AccountManager {
       return this.keepCliKey(login, login.provider, code);
     }
     if (login.provider) return this.keepKey(login, login.provider, code);
+    return this.typeCode(login, code);
+  }
+
+  /**
+   * The code typed in this computer's own app (control `account.code`): it never leaves the computer, so nothing seals
+   * it. Only a CLI's sign-in that waits for a pasted code takes one, never a key.
+   */
+  async localCode(loginId: string, code: string): Promise<void> {
+    const login = this.waiting(loginId);
+    if ((login.kind !== "claude_code" && login.kind !== "antigravity" && login.kind !== "devin") || login.provider) {
+      throw new RunnerError("bad_request", "This sign-in doesn't take a code");
+    }
+    return this.typeCode(login, String(code ?? "").trim());
+  }
+
+  /** A sign-in code handed to the CLI waiting for it, as a terminal sends a paste. */
+  private typeCode(login: Login, code: string) {
     if (!code || code.length > MAX_CODE_CHARS || /[\r\n]/.test(code)) {
       throw new RunnerError("bad_request", "That doesn't look like a sign-in code");
     }
@@ -2646,7 +2678,7 @@ export class AccountManager {
         const printed = this.printed(login);
         const said = saidIn(printed);
         if (login.spawnError === "ENOENT") {
-          this.failWith(login, "failed", "not_installed", `${LABEL[login.kind]} is not installed on this computer.`);
+          this.failWith(login, "failed", "not_installed", `${LABEL[login.kind]} ${CLI_NOT_INSTALLED}`);
         } else {
           this.failWith(
             login,
@@ -3374,8 +3406,8 @@ export class AccountManager {
   }
 
   /**
-   * Root's Gemini sign-in for all agents, read once root's own CLI is done in its folder (`cliOps`): the status look
-   * refreshes the file in place, and a read meanwhile could find half of it.
+   * Root's Gemini sign-in for all agents, read once root's own CLI is done in its folder (`cliOps`): the status look and
+   * `/usage` refresh the file in place, and a read meanwhile could find half of it.
    */
   private agySignIn(id: string): Promise<AgySignIn | null> {
     return this.serial(id, async () => agySignInOf(this.dirOf("antigravity", id)), this.cliOps);
@@ -3653,8 +3685,8 @@ export class AccountManager {
       });
     }
     // A token makes model requests only: its usage comes from its turns, or, stuck at its limit, from one check on the
-    // cheapest model the server asked for (`list.recheck`).
-    const shared = this.isShared(target.kind, id);
+    // cheapest model the server asked for (`list.recheck`). Gemini's for all agents is its CLI's own.
+    const shared = this.isShared(target.kind, id) && target.kind !== "antigravity";
     const check = this.tokenChecks.delete(id);
     if (!own && check && shared && target.kind === "claude_code" && this.lentTo(target.kind, id) === null) {
       const token = await tokenOf(target.cwd);
@@ -3677,6 +3709,13 @@ export class AccountManager {
       shared && target.kind === "codex" && codexProbeSafe(target.cwd, (this.opts.now ?? Date.now)());
     if (!own && (this.lentTo(target.kind, id) !== null || (shared && !codexReadable))) return null;
     const probe = { command: this.command(target.kind, Boolean(own)), cwd: target.cwd, env: target.env, ...limits };
+    // The Antigravity CLI answers `/usage` itself in print mode: the plan's quotas and when they refresh. Any CLI that
+    // answers otherwise, or not at all, leaves no reading.
+    if (target.kind === "antigravity") {
+      if (own) return null;
+      const r = await runCli(probe.command, ["-p", "/usage"], probe.env, timeoutMs ?? STATUS_TIMEOUT_MS);
+      return r.status === 0 ? antigravityUsage(r.stdout, "probe") : null;
+    }
     const found = await (target.kind === "codex"
       ? probeCodexUsage(probe, this.usage.get(id))
       : probeClaudeUsage(probe));

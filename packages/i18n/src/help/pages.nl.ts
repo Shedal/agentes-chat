@@ -322,7 +322,7 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
     archive:
       "Zip de inhoud van team met manifest.json bovenaan en sla op als `team.agentes`. Je kunt deze code ook met Python 3 uitvoeren vanuit de map die team bevat.",
     review:
-      "Stuur Lodi één bestand per bericht of vermeld @lodi in een kanaal. Kies **Inhoud controleren** en controleer instructies, scripts, verbindingen en tijden. Alleen de afzender kan **Pakket installeren** kiezen. Routines worden actief. Is een naam bezet, dan wordt niets geïnstalleerd. Pas het pakket aan en stuur het opnieuw.",
+      "Stuur Lodi één bestand per bericht of vermeld @lodi in een kanaal. Kies **Inhoud controleren** om elk onderdeel met zijn tekst te zien, uit te vinken wat je niet wilt en de agents te bewerken. Alleen de afzender kan **Pakket installeren** kiezen. Routines worden actief. Een agent met een bezette @ krijgt de volgende vrije, zoals @luma-2. Is de naam van een skill of kolom bezet, dan wordt niets geïnstalleerd. Laat dat onderdeel weg of pas het pakket aan en stuur het opnieuw.",
   }),
   import: {
     title: "Je agents meenemen",
@@ -669,7 +669,7 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
               "De pagina of het scherm dat een agent gebruikt, schermafbeeldingen inbegrepen",
             ],
           },
-          "TypeSafe draait Jev in de Verenigde Staten en traint zijn modellen niet op wat je stuurt. Het bewaart gegevens zo lang als nodig is om de dienst te leveren. Met de enterprise-abonnementen kun je ervoor kiezen dat er niets wordt bewaard.",
+          "TypeSafe draait Jev in de Verenigde Staten en andere regio's waar het actief is, en traint zijn modellen niet op wat je stuurt. Het bewaart gegevens zo lang als nodig is om de dienst te leveren. Met de enterprise-abonnementen kun je ervoor kiezen dat er niets wordt bewaard.",
           "Het privacybeleid van TypeSafe: https://typesafe.ai/legal/privacy-policy. De verwerkersovereenkomst: https://typesafe.ai/legal/data-processing.",
           "Met een OpenRouter-sleutel gaan dezelfde verzoeken via OpenRouter naar TypeSafe, onder de voorwaarden van OpenRouter en je privacyinstellingen daar: https://openrouter.ai/privacy.",
         ],
@@ -908,7 +908,7 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
           {
             code: "docker compose stop agentes\ndocker compose exec -T postgres dropdb -U agentes --force agentes\ndocker compose exec -T postgres createdb -U agentes agentes\ndocker compose exec -T postgres pg_restore -U agentes -d agentes --exit-on-error < agentes.dump\ndocker compose start agentes",
           },
-          "Herstel in de versie die de dump maakte, of in een nieuwere.",
+          "Herstel in de versie die de dump maakte, of in een nieuwere. Voor doorlopende back-ups die naar elk gewenst moment terugzetten (`BACKUP_MODE=pitr`, met WAL-G), zie de volledige handleiding hieronder.",
         ],
       },
       {
@@ -1082,6 +1082,15 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "skills",
+        heading: "Persoonlijke skills en teamskills",
+        blocks: [
+          "Iedereen kan een agent vragen “Maak hier een skill voor het team van” of “Bewaar deze skill alleen voor mij”. Zijn er meerdere mensen in de werkruimte en geef je geen voorkeur aan, dan vraagt de agent voor het opslaan of je **Alleen ik** of **Het hele team** bedoelt.",
+          "Vraag bijvoorbeeld “Deel mijn skill weekverslag met het team”. Je kunt ook een teamskill die je zelf hebt gemaakt weer persoonlijk maken. De link en de huidige bestanden blijven behouden. Eerdere versies en de gebruiksgeschiedenis gaan niet mee.",
+          "Iedereen ziet de teamskills onder **Skills**. Alleen wie een agent mag bewerken kan ze voor die agent aanzetten. Een agent gebruikt een persoonlijke skill alleen voor de eigenaar.",
+        ],
+      },
+      {
         id: "sectors",
         heading: "Afdelingen",
         blocks: [
@@ -1138,6 +1147,52 @@ export const helpNl: Partial<Record<HelpSlug, HelpDocument>> = {
               "Agents uit een andere app halen, of deze werkruimte meenemen: **Instellingen\u00a0›\u00a0Importeren en exporteren**.",
             ],
           },
+        ],
+      },
+    ],
+  },
+  "right-hand": {
+    title: "Lodi, je rechterhand",
+    summary: "Eén assistent voor de hele workspace. Lodi werkt voor wie ermee praat, met de toegang van die persoon.",
+    sections: [
+      {
+        id: "what",
+        heading: "Wat Lodi is",
+        blocks: [
+          "Elke workspace heeft Lodi, de rechterhand. Lodi zet samen met jou agents op, beantwoordt vragen over de workspace en doet werk voor je.",
+          "Iedereen heeft een eigen privéchat met Lodi.",
+        ],
+      },
+      {
+        id: "access",
+        heading: "Wiens toegang Lodi gebruikt",
+        blocks: [
+          "Lodi handelt met de toegang van de persoon die ermee praat, nooit meer. Kun jij een kanaal, app of bestand niet openen, dan kan Lodi dat ook niet voor je.",
+          "Lodi onthoudt alleen jouw eigen chat. Wat iemand anders Lodi vertelt, blijft bij die persoon.",
+          "Apps en databases die een admin aan Lodi gaf, werken voor iedereen die met Lodi praat.",
+        ],
+      },
+      {
+        id: "channels",
+        heading: "In kanalen en gesprekken",
+        blocks: [
+          "Lodi is nooit lid van een kanaal en je hoeft Lodi niet toe te voegen. Noem Lodi met de @ in elk kanaal en Lodi antwoordt daar, voor wie het vroeg.",
+          "Je kunt Lodi net als elke agent uitnodigen voor een gesprek.",
+        ],
+      },
+      {
+        id: "ai",
+        heading: "De AI waarmee Lodi denkt",
+        blocks: [
+          "In jouw chat denkt Lodi met je eigen AI-abonnement als je er een hebt gekoppeld. Anders gebruikt Lodi de AI van de workspace.",
+        ],
+      },
+      {
+        id: "name",
+        heading: "De naam",
+        blocks: [
+          "Lodi houdt dezelfde naam en @, zodat iedereen Lodi op dezelfde manier bereikt in de app en in gekoppelde chats zoals WhatsApp. Een workspace die de naam al had veranderd, houdt die naam.",
+          "Admins kiezen op de pagina van Lodi wie Lodi mag gebruiken.",
         ],
       },
     ],

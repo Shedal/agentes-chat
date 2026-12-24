@@ -320,7 +320,7 @@ export const helpJa: Partial<Record<HelpSlug, HelpDocument>> = {
     archive:
       "team の中身を manifest.json が直下に来るように圧縮し、`team.agentes` として保存します。team の親フォルダーで次のコードを Python 3 で実行する方法もあります。",
     review:
-      "Lodi へのメッセージごとに 1 ファイルを添付するか、チャンネルで @lodi にメンションします。**内容を確認** で指示、スクリプト、接続、予定を確認します。**パッケージをインストール** を選べるのは送信者だけです。ルーチンは有効になります。名前が重複すると何もインストールされません。修正して再送してください。",
+      "Lodi へのメッセージごとに 1 ファイルを添付するか、チャンネルで @lodi にメンションします。**内容を確認** で各項目と本文を確認し、不要なもののチェックを外してエージェントを編集できます。**パッケージをインストール** を選べるのは送信者だけです。ルーチンは有効になります。@ が使用中のエージェントには、@luma-2 のように次の空いている @ が付きます。スキルや列の名前が重複すると何もインストールされません。その項目を外すか、パッケージを修正して再送してください。",
   }),
   import: {
     title: "エージェントを連れてくる",
@@ -669,7 +669,7 @@ export const helpJa: Partial<Record<HelpSlug, HelpDocument>> = {
               "エージェントが使っているページや画面 (スクリーンショットを含む)",
             ],
           },
-          "TypeSafe は Jev を米国で運用しており、送信された内容をモデルの学習に使いません。データはサービスの運用に必要な期間だけ保持します。データを保持しないオプションは、エンタープライズプランで利用できます。",
+          "TypeSafe は Jev を米国および同社が事業を行うその他の地域で運用しており、送信された内容をモデルの学習に使いません。データはサービスの運用に必要な期間だけ保持します。データを保持しないオプションは、エンタープライズプランで利用できます。",
           "TypeSafe のプライバシーポリシー: https://typesafe.ai/legal/privacy-policy 。データ処理契約: https://typesafe.ai/legal/data-processing 。",
           "OpenRouter のキーを使う場合、同じリクエストが OpenRouter を経由して TypeSafe に届き、OpenRouter の規約とそこでのプライバシー設定が適用されます: https://openrouter.ai/privacy",
         ],
@@ -908,7 +908,7 @@ export const helpJa: Partial<Record<HelpSlug, HelpDocument>> = {
           {
             code: "docker compose stop agentes\ndocker compose exec -T postgres dropdb -U agentes --force agentes\ndocker compose exec -T postgres createdb -U agentes agentes\ndocker compose exec -T postgres pg_restore -U agentes -d agentes --exit-on-error < agentes.dump\ndocker compose start agentes",
           },
-          "復元先は、ダンプを作ったバージョンかそれより新しいバージョンにします。",
+          "復元先は、ダンプを作ったバージョンかそれより新しいバージョンにします。任意の時点に復元できる継続的なバックアップ（`BACKUP_MODE=pitr`、WAL-G を使用）は、下の完全なガイドを参照してください。",
         ],
       },
       {
@@ -1082,6 +1082,15 @@ export const helpJa: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "skills",
+        heading: "個人用とチーム用のスキル",
+        blocks: [
+          "誰でもエージェントに「これをチーム用のスキルにして」「このスキルは自分用に保存して」と頼めます。複数人のワークスペースで指定がない場合は、保存前にエージェントが尋ねます。**自分だけ**か**チーム全体**を選んでください。",
+          "個人用のスキルを共有するには「私のスキル weekly-report をチームと共有して」と頼みます。自分が作ったチーム用のスキルを個人用に戻すこともできます。リンクと現在のファイルはそのままです。以前のバージョンと利用履歴は引き継がれません。",
+          "チーム用のスキルは全員が**スキル**で確認できます。エージェントに設定できるのは、そのエージェントを編集できる人だけです。個人用のスキルは所有者のためにだけ使われます。",
+        ],
+      },
+      {
         id: "sectors",
         heading: "部署",
         blocks: [
@@ -1138,6 +1147,52 @@ export const helpJa: Partial<Record<HelpSlug, HelpDocument>> = {
               "ほかのアプリからエージェントを移す、またはこのワークスペースを持ち出す：**設定\u00a0›\u00a0インポートとエクスポート**。",
             ],
           },
+        ],
+      },
+    ],
+  },
+  "right-hand": {
+    title: "あなたの右腕、Lodi",
+    summary: "ワークスペース全体のアシスタントです。話しかけた人のために、その人のアクセス権で動きます。",
+    sections: [
+      {
+        id: "what",
+        heading: "Lodiとは",
+        blocks: [
+          "どのワークスペースにも右腕のLodiがいます。一緒にエージェントを用意し、ワークスペースについての質問に答え、あなたの代わりに作業を進めます。",
+          "Lodiとのチャットは一人ひとり別々で、ほかの人には見えません。",
+        ],
+      },
+      {
+        id: "access",
+        heading: "誰のアクセス権で動くか",
+        blocks: [
+          "Lodiは話しかけた人のアクセス権で動き、それ以上のことはしません。あなたが開けないチャンネル、アプリ、ファイルは、Lodiもあなたのために開けません。",
+          "Lodiが覚えているのはあなたとのチャットだけです。ほかの人がLodiに伝えたことは、その人だけのものです。",
+          "管理者がLodiに渡したアプリとデータベースは、Lodiに話しかける全員に使えます。",
+        ],
+      },
+      {
+        id: "channels",
+        heading: "チャンネルと通話で",
+        blocks: [
+          "Lodiはどのチャンネルのメンバーにもならず、追加する必要もありません。どのチャンネルでも@でメンションすれば、頼んだ人のためにその場で答えます。",
+          "ほかのエージェントと同じように、Lodiを通話に招待できます。",
+        ],
+      },
+      {
+        id: "ai",
+        heading: "Lodiが使うAI",
+        blocks: [
+          "あなたとのチャットでは、あなたがAIのプランを接続していればそれを使います。なければワークスペースのAIを使います。",
+        ],
+      },
+      {
+        id: "name",
+        heading: "名前",
+        blocks: [
+          "Lodiの名前と@は変わりません。アプリでもWhatsAppなどの連携したチャットでも、誰もが同じ方法でLodiに話しかけられます。以前に名前を変えたワークスペースは、その名前のままです。",
+          "Lodiを使える人は、管理者がLodiのページで選べます。",
         ],
       },
     ],

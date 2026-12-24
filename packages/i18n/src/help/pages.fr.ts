@@ -322,7 +322,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
     archive:
       "Compressez le contenu de team avec manifest.json à la racine et enregistrez `team.agentes`. Vous pouvez aussi exécuter ce code avec Python 3 depuis le dossier parent de team.",
     review:
-      "Joignez un fichier par message à Lodi ou mentionnez @lodi dans un canal. Choisissez **Vérifier le contenu** et relisez les instructions, scripts, connexions et horaires. Seule la personne qui a envoyé le fichier peut choisir **Installer le pack**. Les routines deviennent actives. Si un nom existe déjà, rien n’est installé. Corrigez et renvoyez le fichier.",
+      "Joignez un fichier par message à Lodi ou mentionnez @lodi dans un canal. Choisissez **Vérifier le contenu** pour voir chaque élément avec son texte, décocher ce que vous ne voulez pas et modifier les agents. Seule la personne qui a envoyé le fichier peut choisir **Installer le pack**. Les routines deviennent actives. Un agent dont le @ est déjà pris reçoit le suivant libre, comme @luma-2. Si le nom d’une compétence ou d’une colonne existe déjà, rien n’est installé. Retirez cet élément ou corrigez le fichier et renvoyez-le.",
   }),
   import: {
     title: "Importer vos agents",
@@ -673,7 +673,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
               "La page ou l’écran qu’un agent utilise, captures d’écran comprises",
             ],
           },
-          "TypeSafe fait tourner Jev aux États-Unis et n’entraîne pas ses modèles sur ce que vous envoyez. Il conserve les données le temps nécessaire au fonctionnement du service. La rétention zéro est disponible dans ses offres entreprise.",
+          "TypeSafe fait tourner Jev aux États-Unis et dans d’autres régions où il opère, et n’entraîne pas ses modèles sur ce que vous envoyez. Il conserve les données le temps nécessaire au fonctionnement du service. La rétention zéro est disponible dans ses offres entreprise.",
           "Politique de confidentialité de TypeSafe : https://typesafe.ai/legal/privacy-policy. Son accord de traitement des données : https://typesafe.ai/legal/data-processing.",
           "Avec une clé OpenRouter, les mêmes requêtes passent par OpenRouter avant d'arriver chez TypeSafe, selon les conditions d'OpenRouter et vos réglages de confidentialité chez lui : https://openrouter.ai/privacy.",
         ],
@@ -913,7 +913,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
           {
             code: "docker compose stop agentes\ndocker compose exec -T postgres dropdb -U agentes --force agentes\ndocker compose exec -T postgres createdb -U agentes agentes\ndocker compose exec -T postgres pg_restore -U agentes -d agentes --exit-on-error < agentes.dump\ndocker compose start agentes",
           },
-          "Restaurez dans la version qui a fait la sauvegarde, ou une plus récente.",
+          "Restaurez dans la version qui a fait la sauvegarde, ou une plus récente. Pour des sauvegardes continues qui restaurent à n'importe quel moment (`BACKUP_MODE=pitr`, avec WAL-G), voyez le guide complet ci-dessous.",
         ],
       },
       {
@@ -1087,6 +1087,15 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "skills",
+        heading: "Compétences personnelles et d’équipe",
+        blocks: [
+          "Tout le monde peut demander à un agent « Crée une compétence pour l’équipe à partir de ça » ou « Garde cette compétence pour moi ». Si vous êtes plusieurs et que vous ne précisez rien, l’agent vous propose **Moi seulement** ou **Toute l'équipe** avant d’enregistrer.",
+          "Pour partager une compétence personnelle, demandez « Partage ma compétence rapport-hebdo avec l’équipe ». Vous pouvez aussi rendre personnelle une compétence d’équipe que vous avez créée. Le lien et les fichiers actuels sont conservés. Les anciennes versions et l’historique d’utilisation restent à part.",
+          "Tout le monde voit les compétences d’équipe dans **Compétences**. Seules les personnes qui peuvent modifier un agent peuvent les activer pour lui. Une compétence personnelle ne sert qu’à son propriétaire.",
+        ],
+      },
+      {
         id: "sectors",
         heading: "Services",
         blocks: [
@@ -1143,6 +1152,52 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
               "Amener des agents d'une autre app, ou emporter cet espace de travail : **Paramètres\u00a0›\u00a0Importer et exporter**.",
             ],
           },
+        ],
+      },
+    ],
+  },
+  "right-hand": {
+    title: "Lodi, votre bras droit",
+    summary: "Un assistant pour tout l'espace de travail. Il travaille pour la personne qui lui parle, avec ses accès.",
+    sections: [
+      {
+        id: "what",
+        heading: "Ce qu'est Lodi",
+        blocks: [
+          "Chaque espace de travail est livré avec Lodi, son bras droit. Il crée des agents avec vous, répond aux questions sur l'espace de travail et fait des tâches pour vous.",
+          "Chacun a sa propre conversation privée avec Lodi.",
+        ],
+      },
+      {
+        id: "access",
+        heading: "Les accès qu'il utilise",
+        blocks: [
+          "Lodi agit avec les accès de la personne qui lui parle, jamais plus. Si vous ne pouvez pas ouvrir un canal, une app ou un fichier, Lodi ne peut pas l'ouvrir pour vous non plus.",
+          "Il ne se souvient que de votre propre conversation avec lui. Ce qu'une autre personne dit à Lodi reste avec elle.",
+          "Les apps et bases de données qu'un admin a données à Lodi fonctionnent pour tous ceux qui lui parlent.",
+        ],
+      },
+      {
+        id: "channels",
+        heading: "Dans les canaux et les appels",
+        blocks: [
+          "Lodi n'est jamais membre d'un canal, et vous n'avez pas besoin de l'ajouter. Mentionnez-le par son @ dans n'importe quel canal et il répond là, pour la personne qui a demandé.",
+          "Vous pouvez inviter Lodi à un appel comme n'importe quel agent.",
+        ],
+      },
+      {
+        id: "ai",
+        heading: "L'IA avec laquelle il réfléchit",
+        blocks: [
+          "Dans votre conversation, Lodi réfléchit avec votre propre forfait d'IA si vous en avez connecté un. Sinon, il utilise l'IA de l'espace de travail.",
+        ],
+      },
+      {
+        id: "name",
+        heading: "Son nom",
+        blocks: [
+          "Lodi garde son nom et son @, pour que tout le monde le trouve de la même façon dans l'app et dans les chats liés, comme WhatsApp. Un espace de travail qui l'avait déjà renommé garde ce nom.",
+          "Les admins choisissent qui peut utiliser Lodi sur sa page.",
         ],
       },
     ],

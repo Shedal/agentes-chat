@@ -22,8 +22,10 @@ import {
   allowsInApp,
   commandInReason,
   computerKind,
+  computerShape,
   computerState,
   machineReasonText,
+  screensLack,
   toolOnCommand,
 } from "@agenteschat/client/lib/machines";
 import {
@@ -53,12 +55,12 @@ import {
   OptionList,
   SettingNote,
 } from "@agenteschat/ui";
-import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NO_COMPUTER, useNoComputer } from "@/components/AgentComputer";
 import { usePlanHold } from "@/components/ai/plan-hold";
 import { SiteIcon } from "@/components/browser/SiteIcon";
+import { useConnectAi } from "@/components/connect-ai-context";
 import { ToolOffWayOut, useToolOneClick } from "@/components/devices/ToolOneClick";
 import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
@@ -248,16 +250,16 @@ export function WorkNotes() {
 }
 
 /**
- * The agent may use apps on its desktop, and its Linux computer says what that still lacks there (ADR 0062):
- * the computer's own words, with the command in them to copy. Mac and Windows computers never have it.
+ * The agent may use apps on its desktop, and its Linux computer says what that still lacks there (ADR 0062), its
+ * desktops' packages first: the computer's own words, with the command in them to copy. Mac and Windows computers never have it.
  */
 function DesktopUseNote({ machine: m }: { machine: Machine }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const { g } = useAgentEdit();
-  const use = m.desktopUse;
-  if (m.os !== "linux" || !use || use.available || !use.reason) return null;
-  const command = commandInReason(use.reason);
+  const lack = m.os === "linux" ? screensLack(m) : null;
+  if (!lack?.info.reason) return null;
+  const command = commandInReason(lack.info.reason);
   return (
     <div className="brw-note ac-iconline">
       <Icon name="computer" size={16} />
@@ -265,7 +267,7 @@ function DesktopUseNote({ machine: m }: { machine: Machine }) {
         <span style={{ display: "block" }}>
           {t("desktop.use.agent", { ...g, computer: computerNameOf(t, org.name, m.name, isPersonal(org)) })}
         </span>
-        <span className="small muted">{machineReasonText(t, use, "desktop_use_install")}</span>
+        <span className="small muted">{machineReasonText(t, lack.info, lack.install)}</span>
         {command && <CommandBlock command={command} />}
       </div>
     </div>
@@ -403,15 +405,17 @@ export function BrowserSteps({ computer, machineId }: { computer: string; machin
 export function WorkDialogs({
   open,
   brainAt,
+  onOpen,
   onClose,
 }: {
   open: WorkDialog | null;
   /** The screen "Quem pensa" opens on, from a link; its first one otherwise. */
   brainAt?: BrainLink;
+  onOpen: (dialog: WorkDialog) => void;
   onClose: () => void;
 }) {
   // Who thinks has its own dialog, under the sky like Connect's (ADR 0032 §5, addendum 2026-11-10).
-  if (open === "brain") return <BrainDialog onClose={onClose} at={brainAt} />;
+  if (open === "brain") return <BrainDialog onClose={onClose} onReopen={() => onOpen("brain")} at={brainAt} />;
   if (open === "computer") return <ComputerDialog onClose={onClose} />;
   if (open === "browser") return <BrowserDialog onClose={onClose} />;
   return null;
@@ -471,6 +475,7 @@ function ComputerForm({ onClose }: { onClose: () => void }) {
   const work = useWork();
   const pickable = usePickable();
   const setTarget = useSetComputerTarget(org.id);
+  const connect = useConnectAi();
   const noComputer = useNoComputer();
   const listed = noComputer.pending ? pickable.filter((m) => m.kind !== "managed") : pickable;
   const none = noComputer.choice(work.machineId === NO_COMPUTER);
@@ -602,7 +607,7 @@ function ComputerForm({ onClose }: { onClose: () => void }) {
                 value: m.id,
                 leading: (
                   <span className="machine-row__pic">
-                    <ComputerPortrait kind={computerKind(m.os)} state={computerState(m)} />
+                    <ComputerPortrait kind={computerShape(m)} state={computerState(m)} />
                   </span>
                 ),
                 title: m.name,
@@ -618,14 +623,12 @@ function ComputerForm({ onClose }: { onClose: () => void }) {
           thisMacFree ? (
             <ThisMacButton orgId={org.id} canPair folders={false} onConnected={setChoice} />
           ) : (
-            <Link
-              to="/org/$orgId/settings/$section"
-              params={{ orgId: org.id, section: "devices" }}
-              className="small agp-wdlg__link"
-            >
-              <Icon name="plus" size={14} />
-              {t("agentPage.work.computer.connect")}
-            </Link>
+            connect &&
+            canDo(org, "pair_computers") && (
+              <Button variant="link" icon="plus" onClick={connect.pairComputer}>
+                {t("agentPage.work.computer.connect")}
+              </Button>
+            )
           )
         }
         disabled={choice === work.machineId}
