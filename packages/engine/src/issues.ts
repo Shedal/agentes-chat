@@ -8,6 +8,7 @@ import {
   eq,
   inArray,
   isNull,
+  notInArray,
   or,
   rowsOf,
   type SQL,
@@ -433,7 +434,8 @@ async function agentReaches(db: Database, actor: AgentActor, orgId: string, t: T
     return row?.yes === true || row?.yes === "t";
   }
   const channelId = t.channelId as string;
-  if ((await agentSearchChannels(db, orgId, actor.agentId, actor.channelId)).includes(channelId)) return true;
+  if ((await agentSearchChannels(db, orgId, actor.agentId, actor.channelId, actor.runId)).includes(channelId))
+    return true;
   // In a task's conversation, an agent of the place it's tied to reads what's tied there (a step made here). One
   // assigned from outside reaches its own task only.
   const [sibling] = await db
@@ -1161,6 +1163,8 @@ export async function getIssueDetail(
 
 export interface IssueFilters {
   q?: string;
+  /** Only the open tasks with this title, whatever its case, accents and punctuation. */
+  openTitle?: string;
   status?: IssueStatus;
   columnId?: string;
   /** Only the tasks this person or agent is on, alone or with others. */
@@ -1170,6 +1174,9 @@ export interface IssueFilters {
   projectId?: string;
   limit?: number;
 }
+
+const foldedTitle = (title: SQL) =>
+  sql`btrim(regexp_replace(lower(search_fold(${title})), '[[:punct:][:space:]]+', ' ', 'g'))`;
 
 /** The most tasks one list reads. */
 const MAX_LISTED = 500;
@@ -1231,6 +1238,12 @@ async function visibleIssues(
               sql`${issues.title} ilike ${`%${q}%`}`,
               sql`${issues.description} ilike ${`%${q}%`}`,
               /^#?\d+$/.test(q) ? eq(issues.number, Number(q.replace("#", ""))) : undefined,
+            )
+          : undefined,
+        filters.openTitle
+          ? and(
+              notInArray(issues.status, ["done", "canceled"]),
+              sql`${foldedTitle(sql`${issues.title}`)} = ${foldedTitle(sql`${filters.openTitle}::text`)}`,
             )
           : undefined,
       ),

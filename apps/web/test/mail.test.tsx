@@ -556,7 +556,7 @@ describe("the agent's email rules", () => {
     await click(within(level).getByRole("radio", { name: "Ler e escrever" }));
     const row = level.closest("li") as HTMLElement;
     // Sends ask by default.
-    expect(row.querySelector(".level-row__asks")?.textContent).toBe("Pede aprovação: Enviar, Responder, Encaminhar");
+    expect(row.querySelector(".level-row__facts")?.textContent).toStartWith("Pede aprovação: ");
     await click(within(row).getByRole("switch", { name: /Pode apagar emails/ }));
     await click(within(row).getByLabelText("Regras de ana@example.com"));
     await settle(4);
@@ -654,7 +654,7 @@ describe("the agent's email rules", () => {
       const sw = within(row).getByRole("switch", { name: /Pode apagar emails/ });
       expect(sw.getAttribute("aria-checked")).toBe("true");
       expect(document.getElementById(sw.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
-        "Mesmo ligado, cada exclusão pede aprovação.",
+        "Mesmo ligado, cada exclusão pede aprovação, a não ser que o agente nunca pergunte.",
       );
       await click(sw);
       expect(

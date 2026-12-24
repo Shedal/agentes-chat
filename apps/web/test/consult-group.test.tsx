@@ -238,12 +238,12 @@ describe("guidance during a delegation", () => {
   test("stays read only without permission or after the exchange closes", async () => {
     const denied = await openGuidance([]);
     expect(denied.dialog.queryByRole("combobox")).toBeNull();
-    expect(denied.dialog.getByText("Só leitura.")).toBeTruthy();
+    expect(denied.dialog.getByRole("button", { name: "Falar com a Ada" })).toBeTruthy();
     cleanup();
 
     const closed = await openGuidance([ADA_ID, ATLAS_ID], { status: "answered", answer: ANSWER });
     expect(closed.dialog.queryByRole("combobox")).toBeNull();
-    expect(closed.dialog.getByText("Só leitura.")).toBeTruthy();
+    expect(closed.dialog.getByRole("button", { name: "Falar com a Ada" })).toBeTruthy();
   });
 });
 
@@ -624,9 +624,9 @@ describe("the talk line before the reply that asked (ConsultPairRow)", () => {
     expect(rowButton().getAttribute("aria-pressed")).toBe("true");
     // A row of one: no choice between agents, the dialog as it always was.
     expect(within(side).queryByRole("radio")).toBeNull();
-    // Read only: no composer there, a note instead.
+    // Read only: no composer there, only the button that talks to who asked.
     expect(within(side).queryByRole("combobox")).toBeNull();
-    expect(side.textContent).toContain("Só leitura.");
+    expect(within(side).getByRole("button", { name: "Falar com a Ada" })).toBeTruthy();
   });
 
   test("still out: the dialog says Atlas works on it; 'Falar com a Ada' closes it and mentions her", async () => {

@@ -138,7 +138,8 @@ export type ClaimedJob = OutboxJob & { long: boolean; background: boolean };
  * Kinds that can hold a slot for minutes, or that sweeps queue by the hundred with nobody waiting on them
  * (ADR 0053 §10). They share the long slots, so a quick job (a message's routing, its notifications, search
  * indexing, push, email) never waits behind them. Every other kind is quick. Background work is long too. A call's
- * recap is quick: one model call its people wait on as the call ends, never behind a busy workspace's agent runs.
+ * recap is quick, though on a plan it takes turns of minutes: its people wait on it as the call ends, never behind a
+ * busy workspace's agent runs, and a workspace holds only its share of the quick slots (`workspaceCapOf`).
  */
 export const LONG_JOB_KINDS = [
   "agent_run.execute",
@@ -173,19 +174,26 @@ export const LONG_JOB_KINDS = [
   "clis.releases",
   // A file uploaded in parts is read whole, as a stream, for its hash.
   "file.hash",
-  // An agent's inbox at the email provider: a workspace renamed or purged queues one per agent (`agent-mail/`).
+  // An agent's inbox at the email provider: a workspace renamed or purged queues one per agent (`agent-mail/`). And
+  // its own domain: looked at there and in DNS, and all its agents moved onto it.
   "agent_mail.provision",
   "agent_mail.release",
   "agent_mail.rename",
+  "agent_mail.domain",
+  "agent_mail.domain_release",
+  "agent_mail.move",
+  // An email read back from the provider: after an outage the catch-up queues them by the hundred.
+  "agent_mail.received",
 ];
 
 const longJobSql = inArray(outbox.kind, LONG_JOB_KINDS);
 
 /**
  * Kinds only a process serving the app runs (`SERVER_ROLE=all`), never a worker: a push waits while its person has the
- * app open, and in core only the process holding their socket knows that (`Presence`, in memory).
+ * app open, and in core only the process holding their socket knows that (`Presence`, in memory); a look at the agents'
+ * AI in a call reads what their answers found, and opens what those use (`calls/voice-ai.ts`, in memory too).
  */
-export const APP_JOB_KINDS = ["push.send"];
+export const APP_JOB_KINDS = ["push.send", "call.ai"];
 
 /** The id under `key` in a job's payload (null for a malformed payload). */
 const payloadId = (key: "runId" | "routineRunId") => {
@@ -578,6 +586,8 @@ export interface OutboxPump {
   pump(): Promise<number>;
   /** Jobs running now. */
   inFlight(): number;
+  /** The agent runs whose job runs now. */
+  runs(): string[];
   /** Resolves when every running job has finished. */
   idle(): Promise<void>;
   /**
@@ -872,7 +882,7 @@ export function createOutboxPump(
     long: capOf(s.long),
     background: capOf(backgroundSlotsOf(s.long)),
   });
-  const running = new Set<Promise<void>>();
+  const running = new Map<Promise<void>, OutboxJob>();
   let backgroundRunning = 0;
   const noWaits = (): Record<Lane, number[]> => ({ quick: [], long: [], background: [] });
   let waits = noWaits();
@@ -911,15 +921,19 @@ export function createOutboxPump(
           if (job.background) backgroundRunning--;
           options.onSlotFree?.();
         });
-        running.add(p);
+        running.set(p, job);
       }
       peak.quick = Math.max(peak.quick, running.size - longRunning);
       peak.long = Math.max(peak.long, longRunning);
       return jobs.length;
     },
     inFlight: () => running.size,
+    runs: () =>
+      [...running.values()].flatMap(({ kind, payload }) =>
+        kind === RUN_JOB && typeof payload.runId === "string" ? [payload.runId] : [],
+      ),
     async idle() {
-      while (running.size > 0) await Promise.all(running);
+      while (running.size > 0) await Promise.all(running.keys());
     },
     async tune({ now = new Date(), lateBeats = 0, rssBytes = process.memoryUsage().rss } = {}) {
       const [due, dbMs] = [
