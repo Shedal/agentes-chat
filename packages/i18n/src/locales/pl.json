@@ -3911,6 +3911,10 @@
       "workspace_accent_default": "Przywróć domyślny kolor akcentu przestrzeni roboczej",
       "usage_limits": "Zmień miesięczne limity wydatków na AI dla osób",
       "sandbox_settings": "Zmień piaskownicę kodu przestrzeni roboczej",
+      "set_email_domain_add": "Poproś o domenę <b>{{name}}</b> na e-maile agentów",
+      "set_email_domain_use": "Przenieś adresy e-mail agentów na <b>{{name}}</b>",
+      "set_email_domain_stop": "Zdejmij adresy e-mail agentów z <b>{{name}}</b>",
+      "set_email_domain_remove": "Usuń domenę <b>{{name}}</b> i na zawsze skasuj jej skrzynki",
       "computer_rename": "Zmień nazwę komputera <b>{{name}}</b>",
       "computer_pause": "Wstrzymaj komputer <b>{{name}}</b>",
       "computer_resume": "Wznów komputer <b>{{name}}</b>",
@@ -4558,7 +4562,10 @@
     "ownAgents_one": "{{count}} agent ma własny wybór i się nie zmieni.",
     "ownAgents_few": "{{count}} agenci mają własny wybór i się nie zmienią.",
     "ownAgents_many": "{{count}} agentów ma własny wybór i się nie zmieni.",
-    "ownAgents_other": "{{count}} agenta ma własny wybór i się nie zmieni."
+    "ownAgents_other": "{{count}} agenta ma własny wybór i się nie zmieni.",
+    "actsAlone": "Agenci działają bez pytania cię o zatwierdzenie. Zmienisz to w Ustawienia › Ogólne.",
+    "actsAloneAgent": "{{name}} działa bez pytania cię o zatwierdzenie. Zmienisz to w Ustawienia › Ogólne.",
+    "actsAloneOwn": "{{name}} działa bez pytania cię o zatwierdzenie. Zmienisz to na stronie agenta."
   },
   "brakes": {
     "title": "Praca, o którą nikt nie prosił",
@@ -5002,6 +5009,10 @@
       "changed_workspace_accent_default": "Przywrócono domyślny kolor akcentu przestrzeni roboczej",
       "changed_usage_limits": "Zmieniono miesięczne limity wydatków na AI dla osób",
       "changed_sandbox_settings": "Zmieniono piaskownicę kodu przestrzeni roboczej",
+      "changed_set_email_domain_add": "Dodano domenę <b>{{name}}</b> na e-maile agentów",
+      "changed_set_email_domain_use": "Przeniesiono adresy e-mail agentów na <b>{{name}}</b>",
+      "changed_set_email_domain_stop": "Zdjęto adresy e-mail agentów z <b>{{name}}</b>",
+      "changed_set_email_domain_remove": "Usunięto domenę <b>{{name}}</b> i jej skrzynki",
       "changed_computer_rename": "Zmieniono nazwę komputera <b>{{name}}</b>",
       "changed_computer_pause": "Wstrzymano komputer <b>{{name}}</b>",
       "changed_computer_resume": "Wznowiono komputer <b>{{name}}</b>",
@@ -8544,7 +8555,9 @@
         "todoPersonal": "Połącz swoje aplikacje.",
         "todoDescPersonal": "Poczta, kalendarz i pliki. Czytanie nigdy niczego nie zmienia.",
         "titlePersonal": "Twoje aplikacje",
-        "descPersonal": "Najpierw te, których używaliby twoi agenci. Czytanie nigdy niczego nie zmienia, a wysyłanie, usuwanie i płacenie wymagają twojej zgody."
+        "descPersonal": "Najpierw te, których używaliby twoi agenci. Czytanie nigdy niczego nie zmienia, a wysyłanie, usuwanie i płacenie wymagają twojej zgody.",
+        "read": "Czytanie nigdy niczego nie zmienia.",
+        "readPersonal": "Najpierw te, których używaliby twoi agenci. Czytanie nigdy niczego nie zmienia."
       },
       "people": {
         "todo": "Zaproś osoby, z którymi pracujesz.",
@@ -9696,11 +9709,11 @@
     },
     "github_actions_run": {
       "label": "Uruchamianie workflow",
-      "description": "Uruchamianie workflow GitHub Actions (mogą wdrażać). Zawsze prosi o zatwierdzenie."
+      "description": "Uruchamianie workflow GitHub Actions (mogą wdrażać). Prosi o zatwierdzenie, chyba że agent nigdy nie pyta."
     },
     "github_repo_admin": {
       "label": "Zarządzanie repozytoriami",
-      "description": "Tworzenie repozytoriów i ochrona ich gałęzi zestawami reguł. Usunięcie repozytorium i dodanie zestawu reguł zawsze wymagają zatwierdzenia."
+      "description": "Tworzenie repozytoriów i ochrona ich gałęzi zestawami reguł. Usunięcie repozytorium i dodanie zestawu reguł wymagają zatwierdzenia, chyba że agent nigdy nie pyta."
     },
     "github_discussions_read": {
       "label": "Czytanie dyskusji",
@@ -9864,7 +9877,7 @@
     },
     "meta_ads_ads_write": {
       "label": "Zarządzanie reklamami",
-      "description": "Tworzenie kampanii, zestawów reklam i reklam (zawsze wstrzymanych), edycja i wstrzymywanie. Włączenie i zmiana budżetu zawsze pytają. Archiwizacja i usuwanie pytają."
+      "description": "Tworzenie kampanii, zestawów reklam i reklam (zawsze wstrzymanych), edycja i wstrzymywanie. Włączenie, zmiana budżetu, archiwizacja i usuwanie pytają o zatwierdzenie, chyba że agent nigdy nie pyta."
     },
     "tiktok_videos_read": {
       "label": "Czytanie filmów",
@@ -10164,8 +10177,9 @@
       "criteriaFound_few": "{{count}} kryteria akceptacji",
       "criteriaFound_many": "{{count}} kryteriów akceptacji",
       "criteriaFound_other": "{{count}} kryterium akceptacji",
-      "agentStarts": "{{name}} zacznie, gdy tylko zadanie zostanie utworzone. Wszystko, co wrażliwe, poprosi o twoje zatwierdzenie.",
-      "agentStartsAll": "{{name}} zacznie, gdy tylko zadanie zostanie utworzone, z opisem, kryteriami i załącznikami. Wszystko, co wrażliwe, poprosi o twoje zatwierdzenie.",
+      "agentStarts": "{{name}} zacznie, gdy tylko zadanie zostanie utworzone.",
+      "agentStartsAll": "{{name}} zacznie, gdy tylko zadanie zostanie utworzone, z opisem, kryteriami i załącznikami.",
+      "asks": "Wszystko, co wrażliwe, poprosi o twoje zatwierdzenie.",
       "titleShort": "Tytuł zadania",
       "quickPlaceholder": "Opisz, czego potrzeba. Wklej zrzuty ekranu, przeciągnij pliki. Wiersze zaczynające się od „-” stają się kryteriami akceptacji.",
       "pasteHint": "Wklej zrzut ekranu skrótem {{keys}} albo przeciągnij tu pliki.",
@@ -10594,7 +10608,7 @@
     },
     "ownActions": {
       "hint": "Każde uruchomienie robi to w twoich połączonych aplikacjach bez pytania, a także inne zwykłe zmiany. Inne wysyłki, usunięcia, płatności i zaproszenia najpierw proszą osobę o zgodę. Jeśli agent zawsze pyta, wszystko prosi o zgodę. Jeśli nigdy nie pyta, nic nie prosi.",
-      "none": "W połączonych aplikacjach wprowadza zwykłe zmiany bez pytania, jak na czacie. Usuwanie, wysyłanie, płacenie, zapraszanie i to, co administrator ustawił na pytanie, najpierw wymaga zgody osoby. Żeby wysyłała sama, powiedz agentowi na czacie, jakie akcje może wykonywać. Jeśli agent zawsze pyta, wszystko prosi o zgodę.",
+      "none": "W połączonych aplikacjach wprowadza zwykłe zmiany bez pytania, jak na czacie. Usuwanie, wysyłanie, płacenie, zapraszanie i to, co administrator ustawił na pytanie, najpierw wymaga zgody osoby. Żeby wysyłała sama, powiedz agentowi na czacie, jakie akcje może wykonywać. Jeśli agent zawsze pyta, wszystko prosi o zgodę. Jeśli nigdy nie pyta, nic o nią nie prosi.",
       "hintShort": "Każde uruchomienie robi to bez pytania.",
       "noneShort": "Prosi osobę o zgodę tylko przed wysyłaniem, płaceniem lub trwałym usuwaniem.",
       "remove": "Znowu pytaj przed: {{action}}"
@@ -13263,6 +13277,8 @@
     "consultable_female": "Inni agenci mogą konsultować się z {{name}}",
     "consultableHint": "Osobom spoza listy odpowiada tylko za pośrednictwem agenta, który pytał, nigdy bezpośrednio. Wrażliwe akcje nadal wymagają zatwierdzenia przez osoby, które się nim opiekują.",
     "consultableHint_female": "Osobom spoza listy odpowiada tylko za pośrednictwem agenta, który pytał, nigdy bezpośrednio. Wrażliwe akcje nadal wymagają zatwierdzenia przez osoby, które się nią opiekują.",
+    "consultableHintAlone": "Osobom spoza listy odpowiada tylko za pośrednictwem agenta, który pytał, nigdy bezpośrednio.",
+    "consultableHintAlone_female": "Osobom spoza listy odpowiada tylko za pośrednictwem agenta, który pytał, nigdy bezpośrednio.",
     "agents": {
       "consulted": "Dotyczy tylko osób. Inni agenci nadal mogą konsultować się z {{name}} w sprawie osób spoza listy.",
       "blocked": "Dotyczy też agentów. Żaden inny agent nie skontaktuje się z {{name}} w sprawie osób spoza listy.",
@@ -16269,11 +16285,11 @@
   "repos": {
     "merge": {
       "label": "Może scalać bez pytania",
-      "none": "Nie wybrano repozytoriów. Każde scalanie prosi o zatwierdzenie.",
+      "none": "Nie wybrano repozytoriów. Każde scalanie prosi o zatwierdzenie, chyba że agent nigdy nie pyta.",
       "help": "W tych repozytoriach scalanie odbywa się bez karty zatwierdzenia, trafia do audytu i zostawia potwierdzenie w rozmowie. Agent, który zawsze pyta, nadal pyta.",
       "short": "W tych repozytoriach scalanie odbywa się bez karty zatwierdzenia.",
       "dialogTitle": "Gdzie {{name}} scala bez pytania",
-      "dialogDesc": "Tylko repozytoria, których {{name}} już używa. Scalanie gdzie indziej wymaga zatwierdzenia."
+      "dialogDesc": "Tylko repozytoria, których {{name}} już używa. Scalanie gdzie indziej wymaga zatwierdzenia, chyba że {{name}} nigdy nie pyta."
     },
     "label": "Które repozytoria",
     "all": "Wszystkie repozytoria",
@@ -18735,7 +18751,7 @@
     "rulesLater": "Możesz to później zmienić na stronie każdego agenta.",
     "rulesRead": "Co czyta",
     "rulesSend": "Co wysyła",
-    "toolsLead": "Co agenci mogą robić w {{name}}. Wyłącz to, czego żaden agent nie powinien robić, albo wymagaj zatwierdzenia także dla wersji roboczych i porządkowania. Wysyłanie, odpowiadanie i przekazywanie zawsze wymaga zatwierdzenia na czacie, z adresatem i treścią.",
+    "toolsLead": "Co agenci mogą robić w {{name}}. Wyłącz to, czego żaden agent nie powinien robić, albo wymagaj zatwierdzenia także dla wersji roboczych i porządkowania. Wysyłanie, odpowiadanie i przekazywanie wymaga zatwierdzenia na czacie, z adresatem i treścią, chyba że agent nigdy nie pyta.",
     "toolsShort": "Wybierz, co agenci robią z tą skrzynką.",
     "group": {
       "read": "Odczyt",
@@ -18778,7 +18794,7 @@
       },
       "delete": {
         "name": "Usuń",
-        "text": "Każdy agent potrzebuje własnego uprawnienia, a i tak prosi o zatwierdzenie."
+        "text": "Każdy agent potrzebuje własnego uprawnienia i prosi o zatwierdzenie, chyba że nigdy nie pyta."
       }
     },
     "whoLead": "Reguły każdego agenta (foldery, nadawcy, do kogo wysyła) są na stronie agenta.",
@@ -18814,7 +18830,7 @@
       "title": "Poczta",
       "none": "{{org}} nie ma jeszcze podłączonej poczty.",
       "canDelete": "Może usuwać e-maile",
-      "canDeleteHelp": "Nawet gdy to włączone, każde usunięcie wymaga zatwierdzenia.",
+      "canDeleteHelp": "Nawet gdy to włączone, każde usunięcie wymaga zatwierdzenia, chyba że agent nigdy nie pyta.",
       "rules": "Reguły",
       "rulesOf": "Reguły dla {{address}}",
       "rulesCount_one": "{{count}} reguła",
@@ -18849,11 +18865,11 @@
       "windowUnit": "dni",
       "windowHelp": "Puste = bez limitu czasu.",
       "recipients": "Wysyłaj tylko do",
-      "recipientsHelp": "Adresy lub @domena.com. Puste = do każdego, zawsze z prośbą o zatwierdzenie.",
+      "recipientsHelp": "Adresy lub @domena.com. Puste = do każdego, z prośbą o zatwierdzenie, chyba że agent nigdy nie pyta.",
       "cap": "Dzienny limit wysyłek",
       "sendWithoutAsking": "Wysyłaj bez prośby o zatwierdzenie",
       "sendWithoutAskingHelp": "Tylko do osób z listy „Wysyłaj tylko do”, do dziennego limitu.",
-      "sendWithoutAskingLocked": "Najpierw wypełnij pole „Wysyłaj tylko do”. Bez tej listy każda wysyłka wymaga zatwierdzenia.",
+      "sendWithoutAskingLocked": "Najpierw wypełnij pole „Wysyłaj tylko do”. Bez tej listy każda wysyłka wymaga zatwierdzenia, chyba że agent nigdy nie pyta.",
       "from": "Wysyłaj jako",
       "fromHelp": "Automatycznie: odpowiedzi wychodzą z adresu, na który wysłano e-mail. Nowe e-maile wychodzą z {{address}}.",
       "fromAuto": "Automatycznie"
@@ -19264,6 +19280,14 @@
       "card": "Tej karty nie można zastosować w obecnej postaci. Poproś agenta o nową.",
       "conflict": "Teraz nie można tego zrobić. Odśwież i spróbuj ponownie.",
       "computer": "Komputer nie mógł tego teraz zrobić. Sprawdź, czy jest włączony, i spróbuj ponownie."
+    },
+    "emailDomain": {
+      "invalid": "Wpisz własną domenę, na przykład example.com.",
+      "taken": "Tej domeny nie można tu użyć.",
+      "hasEmail": "E-maile tej domeny trafiają już gdzie indziej. Użyj {{suggestion}}.",
+      "exists": "Ta przestrzeń robocza ma już domenę {{domain}}. Najpierw ją usuń.",
+      "notReady": "Brakuje jeszcze rekordów domeny.",
+      "limit": "Na dziś wystarczy nowych domen. Spróbuj ponownie jutro."
     },
     "codeSession": {
       "noComputer": "Ten agent nie ma jeszcze komputera. Daj mu go w jego ustawieniach, żeby z nim programować.",
@@ -20125,6 +20149,14 @@
       "agentCount_other": "{{count}} agenta",
       "noAgents": "Brak agentów"
     },
+    "workFailed": {
+      "title_one": "{{count}} agent nie może nic uruchomić na {{computer}}",
+      "title_few": "{{count}} agenci nie mogą nic uruchomić na {{computer}}",
+      "title_many": "{{count}} agentów nie może nic uruchomić na {{computer}}",
+      "title_other": "{{count}} agenta nie może nic uruchomić na {{computer}}",
+      "next": "Polecenia, zadania i przeglądarka się tam nie uruchamiają. Uruchom komputer ponownie, a jeśli to się powtarza, zaktualizuj na nim agentes.chat.",
+      "said": "Komunikat komputera: {{error}}"
+    },
     "permission": {
       "title": "Czeka na uprawnienie {{permission}} na {{computer}}",
       "next": "Zezwól na to w aplikacji agentes.chat na tym komputerze.",
@@ -20192,6 +20224,13 @@
     "renameTitle": "Zmień nazwę urządzenia",
     "name": "Nazwa",
     "nameHelp": "Tak widzą je osoby i agenci.",
+    "description": {
+      "title": "Opis",
+      "hint": "Do czego służy, żeby agenci wybrali właściwe. Czytają go jako opis, nigdy jako polecenie.",
+      "none": "Brak opisu",
+      "placeholder": "Np. Serwer testowy, tylko aplikacje testowe",
+      "saved": "Opis zapisany."
+    },
     "remove": "Usuń",
     "removeTitle": "Usunąć {{name}}?",
     "removeText": "Agenci przestaną go używać. Ponowne podłączenie wymaga nowego linku.",
@@ -20372,6 +20411,7 @@
       "wifi_asleep": "iPhone nie odpowiedział przez Wi-Fi",
       "tunnel_down": "Połączenie Wi-Fi z iPhone'em zostało przerwane",
       "wifi_untrusted": "iPhone nie ufa temu Macowi",
+      "work_failed": "Agenci nie mogą tam nic uruchomić",
       "other": "Coś trzeba zrobić na urządzeniu",
       "iosTooOld": "Ma iOS {{version}}, agenci potrzebują iOS 17 lub nowszego"
     },
@@ -20401,6 +20441,7 @@
       "wifi_asleep": "Wybudź i odblokuj iPhone'a",
       "tunnel_down": "Trzymaj go blisko Maca albo podłącz kabel",
       "wifi_untrusted": "Podłącz go raz i stuknij Zaufaj",
+      "work_failed": "Uruchom komputer ponownie",
       "other": "Zobacz, czego potrzebuje"
     },
     "facts": {
@@ -23358,9 +23399,9 @@
       "provider_back": "Moja AI wróciła.",
       "confidential_removed": "Usunięto: poufny tekst jest przechowywany przez {{days}} dni.",
       "brain_queued": "Nadal czekam w kolejce. Odpowiem, gdy tylko przyjdzie moja kolej.",
-      "brain_interrupted": "{{brain}} przerwał przed zakończeniem. Poproś ponownie, żeby kontynuować.",
-      "brain_interrupted_timeout": "{{brain}} przekroczył limit czasu i przerwał przed zakończeniem. Poproś ponownie, żeby kontynuować.",
-      "brain_interrupted_computer": "Komputer zatrzymał {{brain}} przed zakończeniem. Poproś ponownie, żeby kontynuować.",
+      "brain_interrupted": "{{brain}} przerwał przed zakończeniem.",
+      "brain_interrupted_timeout": "{{brain}} przekroczył limit czasu i przerwał przed zakończeniem.",
+      "brain_interrupted_computer": "Komputer zatrzymał {{brain}} przed zakończeniem.",
       "plan_limit_cut": "Praca zatrzymana na limicie planu {{plan}}. Wrócę do niej w tym samym miejscu {{when}}, gdy limit się odnowi.",
       "plan_limit_cut_unknown": "Praca zatrzymana na limicie planu {{plan}}. Wrócę do niej w tym samym miejscu, gdy tylko limit się odnowi.",
       "plan_limit_wait": "Plan {{plan}} osiągnął limit. Odpowiem {{when}}, gdy się odnowi. Jeśli zostanie odblokowany wcześniej w {{plan}}, zauważę to i od razu odpowiem.",
@@ -23478,7 +23519,7 @@
         "updated": "Zaktualizowano pamięć: {{text}}",
         "remembered": "Zaktualizowano pamięć: {{text}}"
       },
-      "interrupted": "Przerwane przez restart serwera. Poproś ponownie, żeby kontynuować.",
+      "interrupted": "Przerwane przez restart serwera.",
       "step_limit": "Skończył mi się limit kroków przed zakończeniem.",
       "stuck": "Praca utknęła i została przerwana przed zakończeniem."
     }
@@ -26004,7 +26045,7 @@
   "agentPackage": {
     "how": "Tworzenie pliku .agentes",
     "apps": "Połączenia MCP",
-    "grant": "Twoje konto osobiste daje dostęp do odczytu i zapisu dla {{agents}}. Wrażliwe działania nadal wymagają zatwierdzenia.",
+    "grant": "Twoje konto osobiste daje dostęp do odczytu i zapisu dla {{agents}}. Wrażliwe działania wymagają zatwierdzenia, chyba że agent nigdy nie pyta.",
     "access": "Sprawdź dostęp",
     "progress": "{{ready}} z {{total}}",
     "showApps": "Pokaż wszystkie aplikacje ({{total}})",

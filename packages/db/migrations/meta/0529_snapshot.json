@@ -1,5 +1,5 @@
 {
-  "id": "524ff3ad-be26-42a4-9d0e-f4d061f0ca62",
+  "id": "02184e2c-d254-4420-8e6e-8d45d5dd5464",
   "prevId": "1b3a8f09-4741-473f-9f3b-ec8d27f4c9fb",
   "version": "7",
   "dialect": "postgresql",
@@ -1130,12 +1130,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "native_delegation": {
-          "name": "native_delegation",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
         "browser_allowed_domains": {
           "name": "browser_allowed_domains",
           "type": "text[]",
@@ -1781,7 +1775,7 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'risky'"
+          "default": "'never'"
         },
         "devices_help": {
           "name": "devices_help",

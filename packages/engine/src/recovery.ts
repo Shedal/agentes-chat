@@ -4,7 +4,7 @@ import { textOf } from "@agenteschat/providers";
 import { announceAgentStatus } from "./agent-status";
 import { publishApproval } from "./approvals";
 import { executesHere, RUN_STALE_MS } from "./cancel";
-import { onConsultedRunFinished } from "./consultations";
+import { answersAnotherAgent, onConsultedRunFinished } from "./consultations";
 import { ValidationError } from "./errors";
 import { publishChannelEvent, publishMessageCreated } from "./events";
 import type { Transcript } from "./executor";
@@ -201,11 +201,14 @@ export async function recoverStaleRuns(
 const thinksOnComputer = (run: Pick<AgentRun, "brain" | "brainSessionId">) =>
   run.brain ? run.brain !== "model" : Boolean(run.brainSessionId);
 
-/** The tools that ran since the run's last model call (its steps, newest first): what a cut computer turn did. */
+/**
+ * The tools that ran since the run's last finished turn (its steps, newest first): what a cut computer turn did, and
+ * before it the turns that paused for a person (`paused`), whose work the pause left half done.
+ */
 function ranSinceLastCall(steps: { kind: string; data: Record<string, unknown> }[]) {
   const names: string[] = [];
   for (const s of steps) {
-    if (s.kind === "model_call") break;
+    if (s.kind === "model_call" && s.data.paused !== true) break;
     if (s.kind === "tool_result" && s.data.isError !== true && typeof s.data.name === "string")
       names.unshift(s.data.name);
   }
@@ -358,6 +361,13 @@ async function failInterrupted(deps: RecoveryDeps, run: AgentRun, at: SweepTime)
       .returning();
     const closedSecrets = await cancelSecretRequests(tx, run.id);
     for (const row of closedSecrets) await syncSecretMessage(tx, row);
+    // Work another agent handed it: its asker hears it failed and decides what comes next, so nobody continues it here.
+    const [channel] = await tx
+      .select({ kind: channels.kind, dmKey: channels.dmKey })
+      .from(channels)
+      .where(and(eq(channels.orgId, run.orgId), eq(channels.id, run.channelId)));
+    const handed = channel ? await answersAnotherAgent(tx, run, channel) : false;
+    const continuable = Boolean(t.messages?.length) && !handed;
     // A routine's background run never posts by itself (ADR 0053 §5): its ledger says it was cut off.
     const post = (thread: string | null) =>
       insertMessage(tx, {
@@ -367,7 +377,8 @@ async function failInterrupted(deps: RecoveryDeps, run: AgentRun, at: SweepTime)
         author: { type: "agent", agentId: run.agentId, runId: run.id, hop: run.hop },
         body: said ? `${said}\n\n${note}` : note,
         // `text`: what the agent wrote; the app explains the interruption in the person's language.
-        meta: { interrupted: { reason: "deploy", text: said } },
+        // `continuable`: Continuar goes on from here (`continueRun`), when there is a conversation to go on with.
+        meta: { interrupted: { reason: "deploy", text: said, ...(continuable ? { continuable: true } : {}) } },
       });
     let message: Awaited<ReturnType<typeof post>> | null = null;
     // Background work has its own terminal message below. A generic interruption posted first would
