@@ -561,7 +561,7 @@ export const SCHEDULE_INPUT = {
   minLength: 1,
   maxLength: 300,
   description:
-    'When it runs, in the workspace\'s time zone: words in any language ("dias úteis às 9h") or a 5-field cron expression ("0 9 * * 1-5"). Cron always works.',
+    'When it runs, in the workspace\'s time zone: words in any language ("dias úteis às 9h") or a 5-field cron expression ("0 9 * * 1-5"). Cron always works for what repeats; one date goes in words ("25/12 às 9h"), since a cron with a day and a month runs again every year.',
 };
 
 const TRIGGER_SCHEMA = {
@@ -715,7 +715,8 @@ async function pickedModel(deps: RoutineDeps, orgId: string, requester: string, 
 /**
  * After a routine is made on its agent's model: the lighter ones worth suggesting, for the person to pick. "" when
  * there is none (its agent is on Automático, or already on the lightest), or when nobody reads the card here (a
- * conversation between agents): the agent would pick by itself.
+ * conversation between agents): the agent would pick by itself. The reply people see is what it writes after the card
+ * (text before a call is narration), so it is told to say there what it did.
  */
 async function suggestModelText(ctx: ToolContext, deps: RoutineDeps, requester: string, routineId: string) {
   if (!(await someoneAnswers(ctx))) return "";
@@ -725,7 +726,7 @@ async function suggestModelText(ctx: ToolContext, deps: RoutineDeps, requester: 
   // Measured on routines (ADR 0331): a much smaller model gets facts of a longer report wrong.
   const fits = (m: RoutineModelOffer) =>
     `${priced(m)} (${(m.ratio ?? 1) < SMALL_BELOW ? "only to watch one thing and answer short" : "a summary or a judgment too"})`;
-  return ` Its runs think with its agent's model, ${models.agents}. Lighter ones it could use: ${lighter.map(fits).join("; ")}. If its job is simple or it runs many times a day, suggest the one that fits and ask the person once, with ${ASK_CHOICES_TOOL}: why in a few words, ${models.agents} among the options, and a line saying the routine is already on whatever they pick. That card ends your turn, so do everything else they asked for first (every other routine too: one card for all of them). Change it (update_routine, \`model\`) only when they pick one; until then it stays as it is.`;
+  return ` Its runs think with its agent's model, ${models.agents}. Lighter ones it could use: ${lighter.map(fits).join("; ")}. If its job is simple or it runs many times a day, suggest the one that fits and ask the person once, with ${ASK_CHOICES_TOOL}: why in a few words, ${models.agents} among the options, and a line saying the routine is already on whatever they pick. That card ends your turn, so do everything else they asked for first (every other routine too: one card for all of them). Your reply after the card is still the whole answer, with all of the above in it. Change it (update_routine, \`model\`) only when they pick one; until then it stays as it is.`;
 }
 
 /** What one routine thinks with and what else it could, in `list_routines` with its `id`. */
@@ -1342,6 +1343,10 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
             maxLength: 36,
             description: "The id of one you prepared before: it is canceled (its time stays unless you give another)",
           },
+          again: {
+            type: "boolean",
+            description: "True only when the person wants this same action done more than once, at different times",
+          },
           title: { type: "string", minLength: 1, maxLength: 120 },
           why: {
             type: "string",
@@ -1410,7 +1415,13 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
               isError: true,
             };
           }
-          const prepared = await prepare({ tool: str(input.tool), input: args, why: str(input.why), slot });
+          const prepared = await prepare({
+            tool: str(input.tool),
+            input: args,
+            why: str(input.why),
+            slot,
+            once: !routineId && !replaced && input.again !== true,
+          });
           if (!prepared.ok) return { content: prepared.message, isError: true };
           // Changed content or time: the earlier approval covers nothing any more.
           if (replaced) await cancelAheadApproval(routineDeps(ctx), requester, ctx.orgId, replaced.id);
