@@ -477,8 +477,8 @@ export interface NotificationLatest {
   round?: number;
   rounds?: number;
   /**
-   * `routine_paused`: why it paused itself; `routine_failed`: its failed run's code (coded reasons the app
-   * translates).
+   * `routine_paused`: why it paused itself; `routine_failed`: its failed run's code; `routine_stalled`: `waiting_ai`
+   * when its computer is there and the agent's AI can't run on it (coded reasons the app translates).
    */
   reason?: string;
   /**
@@ -522,7 +522,7 @@ export interface NotificationLatest {
   reminder?: boolean;
   /** `run_failed`: every run it stands for (`joinRunFailure`), one per agent and conversation. */
   failures?: RunFailure[];
-  /** `run_failed` on a computer brain: the plan's name its cause may name ("the Claude account was disconnected"). */
+  /** `run_failed` on a computer brain: the plan's name its cause may name ("the Claude account was signed out"). */
   plan?: string;
   /** `plan_model_dropped`: the model the agent's turns run now. */
   nowModel?: string;
@@ -978,7 +978,7 @@ export async function readConversationNotifications(
 
 /**
  * Runs failing for one cause this close together (a signed-out account, a computer refusing turns) share one
- * `run_failed` row while it is open: "15 agents couldn't go on: the Claude account was disconnected".
+ * `run_failed` row while it is open: "15 agents couldn't go on: the Claude account was signed out".
  */
 export const RUN_FAILED_GROUP_MS = 15 * 60_000;
 /** How many runs a row lists (`count` goes on counting). */
