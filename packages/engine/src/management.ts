@@ -2,6 +2,7 @@ import type { PubSub } from "@agenteschat/adapters";
 import { and, asc, type Database, desc, eq, gte, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
 import { MODEL_TIERS, type ModelTier, nanoUsdToUsd } from "@agenteschat/providers";
 import { othersPersonalTools } from "./agent-audit";
+import { renameInboxes } from "./agent-mail/addresses";
 import { getAgent } from "./agents";
 import { decidableBySql } from "./approvals";
 import { listsAgentSql, managesAgent, ownsAgent } from "./audience";
@@ -25,6 +26,7 @@ import { proposalsWaitingFor } from "./context/proposals";
 import { invalidateDefaults, modelInfoFor } from "./credentials";
 import { ConflictError, ForbiddenError, isUniqueViolation, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent, publishChannelsChanged } from "./events";
+import { billedToPlatform } from "./limits";
 import { followWorkspaceName } from "./machine-provisioning";
 import {
   AGENT_MEDIA_LEVELS,
@@ -239,6 +241,7 @@ export async function updateOrgSettings(
       );
     if (!cred) throw new ValidationError("defaultCredentialId does not belong to this organization");
   }
+  let renamed = false;
   await db.transaction(async (tx) => {
     // The mode before this change, read in the transaction: a switch is audited with where it came from.
     const modeBefore =
@@ -257,7 +260,10 @@ export async function updateOrgSettings(
         .where(eq(organizationSettings.orgId, orgId));
       return (row?.autoModels ?? {}) as AutoModels;
     };
-    if (input.name !== undefined) await followWorkspaceName(tx, orgId, input.name.trim());
+    if (input.name !== undefined) {
+      const name = input.name.trim();
+      renamed = (await followWorkspaceName(tx, orgId, name)) !== name;
+    }
     if (input.name !== undefined || input.context !== undefined) {
       await tx
         .update(organizations)
@@ -313,6 +319,8 @@ export async function updateOrgSettings(
       });
     }
   });
+  // Once committed: an inbox saved meanwhile then either is found here or reads the new name itself.
+  if (renamed) await renameInboxes(db, orgId);
   caches.orgs.delete(`${orgId}:`);
   caches.membership.deletePrefix(`${orgId}:`);
   caches.orgs.delete(`${orgId}:agent-budget`);
@@ -999,9 +1007,7 @@ export async function usageReport(db: Database, actorId: string, orgId: string, 
   const [platform] = await db
     .select({ calls: sql<number>`count(*)::int`, cost: sql<string>`coalesce(sum(${usageRecords.costNanoUsd}), 0)` })
     .from(usageRecords)
-    .where(
-      and(eq(usageRecords.orgId, orgId), gte(usageRecords.createdAt, since), eq(usageRecords.billedTo, "platform")),
-    );
+    .where(and(eq(usageRecords.orgId, orgId), gte(usageRecords.createdAt, since), billedToPlatform));
   const perAgent = await db
     .select({
       agentId: agents.id,
