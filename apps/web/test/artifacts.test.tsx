@@ -336,6 +336,74 @@ describe("a file card's right click (desktop app)", () => {
   });
 });
 
+describe("the opened picture's right click (desktop app)", () => {
+  test("Copiar imagem puts the picture on the clipboard as a PNG, in its own size", async () => {
+    const w = window as { __agentesDesktop?: unknown; __TAURI_INTERNALS__?: unknown };
+    w.__agentesDesktop = { version: "0.6.0" };
+    w.__TAURI_INTERNALS__ = { invoke: async (cmd: string) => (cmd === "this_mac" ? { orgs: [] } : {}) };
+    const g = globalThis as { ClipboardItem?: unknown };
+    const had = g.ClipboardItem;
+    const written: Record<string, Promise<Blob>>[] = [];
+    g.ClipboardItem = class {
+      constructor(items: Record<string, Promise<Blob>>) {
+        written.push(items);
+      }
+    };
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (v: string) => void copied.push(v), write: async () => undefined },
+    });
+    const sizes: number[][] = [];
+    const toBlob = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (this: HTMLCanvasElement, done: BlobCallback, type?: string) {
+      sizes.push([this.width, this.height]);
+      done(new Blob(["drawn"], { type }));
+    };
+    try {
+      const state = seedState();
+      const api = createFakeApi(state);
+      const shot = await api.artifacts.upload(ORG_ID, new File(["jpg"], "tela.jpg", { type: "image/jpeg" }), {
+        channelId: ENG_ID,
+      });
+      state.messages.push({
+        id: "m-pic",
+        channelId: ENG_ID,
+        threadId: null,
+        author: { type: "agent", id: ATLAS_ID },
+        body: "A tela.",
+        mentionedAgentIds: [],
+        agentRunId: "r-pic",
+        meta: { artifacts: [{ id: shot.id, version: 1 }] },
+        createdAt: new Date().toISOString(),
+      });
+      await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+      await settle(8);
+      const dialog = await openCard("tela.jpg");
+      await settle(4);
+      const img = dialog.querySelector(".izoom__img") as HTMLImageElement;
+      Object.defineProperty(img, "naturalWidth", { value: 640 });
+      Object.defineProperty(img, "naturalHeight", { value: 360 });
+      await act(async () => fireEvent.load(img));
+      await act(async () => fireEvent.contextMenu(img, { clientX: 40, clientY: 60 }));
+      await settle(2);
+      await click(screen().getByRole("menuitem", { name: "Copiar imagem" }));
+      await settle(4);
+      expect((await written.at(-1)?.["image/png"])?.type).toBe("image/png");
+      expect(sizes).toEqual([[640, 360]]);
+      expect(screen().getByText("Imagem copiada.")).toBeTruthy();
+    } finally {
+      HTMLCanvasElement.prototype.toBlob = toBlob;
+      g.ClipboardItem = had;
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: async (v: string) => void copied.push(v) },
+      });
+      delete w.__agentesDesktop;
+      delete w.__TAURI_INTERNALS__;
+    }
+  });
+});
+
 describe("artifact viewer", () => {
   test("an uploaded text file (HTML, JSON, code): the head keeps Baixar; its name's menu has Copiar texto and Enviar nova versão", async () => {
     const api = createFakeApi(seedState());
@@ -1279,6 +1347,36 @@ describe("html shim", () => {
       URL.revokeObjectURL = revoke;
     }
   }, 15_000);
+
+  test("where a blob is refused, the frame's address stays small and the page reaches only the frame that asks", async () => {
+    const create = URL.createObjectURL;
+    // No blob URLs here: straight to the next way.
+    (URL as { createObjectURL?: unknown }).createObjectURL = undefined;
+    try {
+      const html = `<h1>big</h1><!--${"x".repeat(200_000)}-->`;
+      const { container } = render(<HtmlFrame html={html} title="card" thumbnail />);
+      await settle(1);
+      const src = container.querySelector("iframe")?.getAttribute("src") ?? "";
+      expect(src.startsWith("data:text/html")).toBe(true);
+      // WebKit keeps this address in every back-forward entry: it must not grow with the page.
+      expect(src.length).toBeLessThan(2_000);
+      const key = /agentesLoad:"([^"]+)"/.exec(decodeURIComponent(src))?.[1];
+      const ask = (agentesLoad: unknown) => {
+        const got: unknown[] = [];
+        const source = { postMessage: (m: unknown) => got.push(m) } as unknown as MessageEventSource;
+        window.dispatchEvent(new MessageEvent("message", { source, data: { agentesLoad } }));
+        return got;
+      };
+      expect(ask("another")).toEqual([]);
+      expect(ask(key)).toEqual([{ agentesPage: withShim(html) }]);
+      // The page reloaded itself: it gets its content again.
+      expect(ask(key)).toHaveLength(1);
+      cleanup();
+      expect(ask(key)).toEqual([]);
+    } finally {
+      URL.createObjectURL = create;
+    }
+  });
 
   test("the card's frame loads the page behind the policy", async () => {
     const pages: Blob[] = [];

@@ -352,9 +352,14 @@ async function neverFires(ctx: ToolContext, trigger: RoutineTriggerInput, what: 
 
 /** What a routine that can't run yet needs (state `needs_webhook`), for the agent to tell the person; else "". */
 function needsText(r: RoutineView) {
-  if (r.state !== "needs_webhook") return "";
+  // A run manages no routine (ADR 0053): a step that names those tools could never be done, and it would fire forever.
+  const step = /\b(?:create|update|delete)_routine\b|\brun_routine_now\b/.exec(r.prompt ?? "")?.[0];
+  const never = step
+    ? ` Its instructions name ${step}, which a routine's own run never has: it can't change, pause or end a routine, itself included. Rewrite that step now (update_routine, \`prompt\`), and if it waits for one thing to happen, have its report say when that is done and ask the person to pause or delete it.`
+    : "";
+  if (r.state !== "needs_webhook") return never;
   const name = hookName(r);
-  return ` It can't run yet: no ${name} webhook sends this workspace its events, so nothing starts it. Tell the person what it needs: someone who manages connectors opens this routine in Rotinas and follows the ${name} webhook steps shown there. Until then it never runs; if they'd rather not wait, offer a schedule that checks instead.`;
+  return `${never} It can't run yet: no ${name} webhook sends this workspace its events, so nothing starts it. Tell the person what it needs: someone who manages connectors opens this routine in Rotinas and follows the ${name} webhook steps shown there. Until then it never runs; if they'd rather not wait, offer a schedule that checks instead.`;
 }
 
 /** One run, coded: "2026-10-20 09:00 failed (provider_error)". */
@@ -364,7 +369,9 @@ function runText(run: RoutineRunView, zone: string) {
   const status = run.refused
     ? "reported, but text from outside the team started it and a call of it was refused: not everything ran"
     : run.status;
-  return `${at} ${status}${run.code ? ` (${run.code}${by})` : ""}`;
+  const { brain, provider, detail } = run.codeParams ?? {};
+  const why = [brain ?? provider, detail].filter(Boolean).join(": ");
+  return `${at} ${status}${run.code ? ` (${run.code}${by}${why ? `: ${cutText(why.replace(/\s+/g, " "), 160)}` : ""})` : ""}`;
 }
 
 /** How many of a routine's last runs `list_routines` shows. */
@@ -561,7 +568,7 @@ export const SCHEDULE_INPUT = {
   minLength: 1,
   maxLength: 300,
   description:
-    'When it runs, in the workspace\'s time zone: words in any language ("dias úteis às 9h") or a 5-field cron expression ("0 9 * * 1-5"). Cron always works.',
+    'When it runs, in the workspace\'s time zone: words in any language ("dias úteis às 9h") or a 5-field cron expression ("0 9 * * 1-5"). Cron always works for what repeats; one date goes in words ("25/12 às 9h"), since a cron with a day and a month runs again every year.',
 };
 
 const TRIGGER_SCHEMA = {
@@ -993,7 +1000,8 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
             .where(and(eq(agents.orgId, ctx.orgId), isNull(agents.archivedAt)));
           const byId = new Map(team.map((a) => [a.id, a]));
           let agentId: string | undefined = ctx.agentId;
-          if (handle === "all") agentId = undefined;
+          // An id says which one, whoever's it is: the filter below still keeps it to agents this person may talk to.
+          if (handle === "all" || (!handle && str(input.id))) agentId = undefined;
           else if (handle) {
             const found = team.find((a) => a.handle === handle);
             if (!found) return { content: await noAgentText(ctx, [handle]), isError: true };
@@ -1012,7 +1020,10 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
           );
           if (list.length === 0) {
             if (str(input.id))
-              return { content: `No routine ${str(input.id)} here. Use list_routines.`, isError: true };
+              return {
+                content: `No routine ${str(input.id)} that you can see${handle && handle !== "all" ? ` among @${handle}'s` : ""}: it was deleted, it isn't a routine, or its agent isn't one the person can talk to. list_routines with agent "all" and no id shows the ones you can, with their ids.`,
+                isError: true,
+              };
             return {
               content: mineOnly
                 ? "You have no routines."
@@ -1343,6 +1354,10 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
             maxLength: 36,
             description: "The id of one you prepared before: it is canceled (its time stays unless you give another)",
           },
+          again: {
+            type: "boolean",
+            description: "True only when the person wants this same action done more than once, at different times",
+          },
           title: { type: "string", minLength: 1, maxLength: 120 },
           why: {
             type: "string",
@@ -1411,7 +1426,13 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
               isError: true,
             };
           }
-          const prepared = await prepare({ tool: str(input.tool), input: args, why: str(input.why), slot });
+          const prepared = await prepare({
+            tool: str(input.tool),
+            input: args,
+            why: str(input.why),
+            slot,
+            once: !routineId && !replaced && input.again !== true,
+          });
           if (!prepared.ok) return { content: prepared.message, isError: true };
           // Changed content or time: the earlier approval covers nothing any more.
           if (replaced) await cancelAheadApproval(routineDeps(ctx), requester, ctx.orgId, replaced.id);
