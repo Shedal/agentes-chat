@@ -1840,6 +1840,12 @@ export type AgentProposalDecision = Pick<
   "state" | "agentId" | "decidedByUserId" | "decidedAt" | "applied" | "routineId" | "askedAt"
 >;
 
+/** `POST …/agents/{agentId}/duplicate`. `left`: what the copy goes without (`ai`: it thinks through the API). */
+export interface AgentCopy {
+  agent: Agent;
+  left: ("group" | "reports_to" | "mailbox" | "database" | "computer" | "ai")[];
+}
+
 /** `GET …/agent-proposals/{messageId}`: the card, where it is and what the viewer may do. */
 export interface AgentProposal extends AgentProposalCard {
   messageId: string;
@@ -3017,6 +3023,18 @@ export interface ApprovalEmail {
   body: string;
   /** The message it answers or forwards (its sender may be unknown). */
   original: { subject: string; from: string | null } | null;
+  /** The files that leave with it; absent from an older server. */
+  files?: ApprovalEmailFile[];
+}
+
+export interface ApprovalEmailFile {
+  /** The Drive's, which whoever reads the card may not see; null: one the forwarded message came with. */
+  id: string | null;
+  /** The version that leaves; null for a file people edit live, which opens as it is now. */
+  version: number | null;
+  /** As it is attached, its extension included. */
+  name: string;
+  size: number;
 }
 
 /** Who asked when nobody was watching (`approvals.origin`). */
@@ -5330,6 +5348,8 @@ export interface IssueWork {
   agentId: string;
   runId: string | null;
   state: "running" | "waiting_approval" | "waiting_input" | "stalled";
+  /** The live run is a routine's: stopped, it can't be continued. */
+  background?: boolean;
   since: string;
   /** The run's last tool calls, oldest first; a computer command's check says when it was refused or waits. */
   steps: { tool: string; detail?: string; at: string; outcome?: "refused" | "waiting" }[];
@@ -5374,6 +5394,13 @@ export interface Issue {
   /** The GitHub issue or pull request it is about: only a link, nothing syncs. */
   githubUrl: string | null;
   artifacts: { id: string; title: string; createdBy: Actor }[];
+  /** Visible open work linked to this task by a handoff or a child assignment. */
+  downstream?: {
+    number: number;
+    title: string;
+    agentId: string;
+    state: "running" | "waiting_approval" | "waiting_input" | "in_review";
+  }[];
   work?: IssueWork | null;
   /** Background work stopped on something (ADR 0121): a badge, the card stays in its stage. */
   blocked?: { reason: string; since: string; text?: string } | null;
@@ -5390,6 +5417,8 @@ export interface Issue {
   after?: { id: string; number: number; title: string | null; status: IssueStatus } | null;
   /** On the detail: its sub-issues. */
   subIssues?: { id: string; number: number; title: string; status: IssueStatus; assignees: Actor[] }[];
+  /** When it last changed, once nobody touched it for a month and nothing holds it. Absent on an older server. */
+  idleSince?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -5419,7 +5448,10 @@ export interface IssueActivity {
   event?: string;
   /** An `assigned` event: who was put on the task, or taken off it (`textCode` `unassigned`). */
   assignee?: Actor;
-  /** The event in the app's words: `issues.event.{textCode}` with `textParams`. */
+  /**
+   * The event in the app's words: `issues.event.{textCode}` with `textParams`. `textParams.login`: the GitHub account
+   * that did it, nobody's here: its name goes where the author's would.
+   */
   textCode?: string;
   textParams?: Record<string, string>;
   /** The system moved it on its own (the agent's runs, a linked PR). */
@@ -5559,8 +5591,11 @@ export type RoutineTrigger =
       timezone: string;
       description: string;
     }
-  /** `github`: a pull request event's filters, the defaults filled in. */
-  | { type: "event"; event: RoutineEvent; github?: GitHubRoutineFilter }
+  /**
+   * `github`: a pull request event's filters, the defaults filled in. `lacks`: what keeps a Telegram one from starting,
+   * no `bot` its creator may use or its agent's `access` to one. Null (older servers leave it out): nothing.
+   */
+  | { type: "event"; event: RoutineEvent; github?: GitHubRoutineFilter; lacks?: "bot" | "access" | null }
   /** A one-off (reminders, "amanhã às 9h"): fires once at `at`, then the routine is inactive. */
   | { type: "once"; at: string; timezone: string; description: string }
   | RoutineEmailTrigger
@@ -5703,14 +5738,16 @@ export type RoutineState =
   | "failing"
   | "needs_webhook";
 
-/** Why the server paused a routine (the app says it, with its one-tap fix); null: a person paused it. */
+/** Why a routine paused with no person pausing it (the app says it, with its one-tap fix); null: a person did. */
 export type RoutinePausedReason =
   | "creator_left"
   | "creator_no_access"
   | "agent_archived"
   | "agent_not_in_channel"
   | "audience"
-  | "failing";
+  | "failing"
+  /** Its agent ended it: the one thing it waited for happened. */
+  | "done";
 
 export interface Routine {
   id: string;
@@ -6065,6 +6102,30 @@ export interface CalendarRange {
   proposals: CalendarProposal[];
 }
 
+/** An event of the viewer's own Google Calendar: only shown, and changed at Google. */
+export interface ExternalEvent {
+  id: string;
+  /** "" when it has none. */
+  title: string;
+  start: string;
+  end: string;
+  allDay: boolean;
+  /** All-day events: `YYYY-MM-DD`, the end inclusive. */
+  startDate: string | null;
+  endDate: string | null;
+  location: string | null;
+  /** The Google Meet it is held in, where its location names no meeting. */
+  meetUrl: string | null;
+  /** Its page at Google. */
+  url: string | null;
+}
+
+export interface ExternalCalendar {
+  events: ExternalEvent[];
+  /** The connection to sign in to again: until then there is nothing to show. */
+  reconnectId: string | null;
+}
+
 export interface CalendarEventInput {
   title: string;
   description?: string;
@@ -6103,6 +6164,11 @@ export interface AccessTool {
   scope: string;
   /** Always asks a person, whatever the grant. */
   sensitive: boolean;
+  /**
+   * What an "Aprovar sempre" rule keeps it by (`ApprovalRule.tool`), and what `approvals.addRule` takes. Absent: it never
+   * asks, each action it runs is approved on its own card, or the server is older.
+   */
+  rule?: string;
   state: AccessState;
 }
 
@@ -7406,6 +7472,8 @@ export interface BundleAgent {
    * exported themselves, and the server sets it only for who manages agents.
    */
   approvals?: "always" | "never";
+  /** Its department's name there, when it is made: the plan says which one it goes to (`ImportItemResult.department`). */
+  department?: string;
 }
 
 export interface BundleSkill {
@@ -7497,6 +7565,8 @@ export interface ImportItemResult {
   targetId?: string;
   /** A new agent's own approvals level from the bundle; none: it follows the workspace's. */
   approvals?: "always" | "never";
+  /** The department a new agent goes to: the workspace's own of that name (as it writes it), else one made with it. */
+  department?: string;
 }
 
 export interface ImportInput {
@@ -9033,6 +9103,11 @@ export type NotificationKind =
    */
   | "plan_model_dropped"
   /**
+   * A plan the person connected is almost at its weekly or monthly limit, once per limit and renewal: `latest.plan`,
+   * `latest.provider`, `latest.percent`, `latest.window`, `latest.resetsAt`. Opens their AI accounts.
+   */
+  | "plan_near_limit"
+  /**
    * Someone else's plan left an agent and its owner's own sign-in answers only them, so only its owner talks to it now
    * (the agent's owner, one per agent while unread). `source.agentId` and its name in `source.label`.
    */
@@ -9197,7 +9272,7 @@ export interface NotificationSource {
   routineId?: string;
   /** `skill_update`: the skill. */
   skillId?: string;
-  /** `plan_lent`: the plan's account. */
+  /** `plan_lent`, `plan_near_limit`: the plan's account. */
   accountId?: string;
   /** `machine_connected`: the computer. */
   machineId?: string;
@@ -9286,11 +9361,19 @@ export interface NotificationLatest {
   created?: Record<string, number>;
   /** `run_failed`: every run the row stands for, failed for one cause close together (`latest.reason`). */
   failures?: RunFailure[];
-  /** `run_failed` on a computer brain: the plan's name its cause names ("Claude"). */
+  /** `run_failed` on a computer brain: the plan's name its cause names ("Claude"); `routine_waiting_plan`, `plan_near_limit`: the plan's. */
   plan?: string;
+  /** `routine_waiting_plan`, `plan_near_limit`: when the plan's limit resets (ISO), when the plan said. */
+  resetsAt?: string;
+  /** `plan_near_limit`: its coding plan's id, else its CLI's (`zai`, `claude_code`), for its mark. */
+  provider?: string;
+  /** `plan_near_limit`: the limit almost full (`seven_day`, `seven_day_opus`, `seven_day_sonnet`, `monthly`). */
+  window?: string;
+  /** `routine_waiting_plan`: the routines that wait, which `count` counts. */
+  routineIds?: string[];
   /** `plan_model_dropped`: the model the agent's turns run now. */
   nowModel?: string;
-  /** `usage_limit`: the share of the person's limit used. */
+  /** `usage_limit`: the share of the person's limit used; `plan_near_limit`: of the plan's. */
   percent?: number;
   /** `usage_limit` to who decides: the limit, the raise offered, where the limit comes from, this month's requests. */
   limitUsd?: number;
@@ -9472,7 +9555,7 @@ export interface SidebarPins {
   channels: string[];
   people: string[];
 }
-/** One of my own channel sections (ADR 0260): its name and its channels, in order. */
+/** One of my own sections (ADR 0260): its name and what it holds, in order, a channel's id or `agent:<id>`. */
 export interface SidebarChannelSection {
   id: string;
   name: string;
@@ -9480,17 +9563,19 @@ export interface SidebarChannelSection {
 }
 /** What Mensagens diretas lists: everyone in the workspace, or only who I talked to. */
 export type SidebarDmShow = "all" | "recent";
-/** How my sidebar shows the agents, my Favoritos and my channel sections, in one workspace (`GET …/me/sidebar/view`). */
+/** How my sidebar shows the agents, my Favoritos and my sections, in one workspace (`GET …/me/sidebar/view`). */
 export interface SidebarView {
   agentSort: AgentSort;
   /** The pins of before Favoritos: read only to start `favorites` (`favoritesOf`). */
   pins: SidebarPins | null;
   /** Favoritos in order (`agent:<id>`, `channel:<id>`, `person:<user id>`); null or absent: never saved. */
   favorites?: string[] | null;
-  /** My channel sections in order; null or absent: none. */
+  /** My sections in order; null or absent: none. */
   sections?: SidebarChannelSection[] | null;
   /** Absent: `all`. */
   dms?: SidebarDmShow;
+  /** The agents I took off my list, the last one first. Absent: a server from before it, or not loaded yet. */
+  hiddenAgents?: string[];
 }
 
 /**
@@ -9783,6 +9868,10 @@ export interface EndedTask {
   finishedAt: string;
   /** Stopped by a person: who, and the agent that stopped it at their word (the right hand). */
   stoppedBy: { userId: string; name: string; agentId?: string } | null;
+  /** It stopped for lack of credit (absent on an older server). */
+  stopped?: "credit" | null;
+  /** You may continue it (`working.continueTasks`); false too for one that Continue can't take on. */
+  canContinue?: boolean;
 }
 
 /** A task's steps (`GET …/task-manager/{runId}/steps`): the chat chip's fields per call, how each ended. */
@@ -9803,6 +9892,11 @@ export interface HiddenTasks {
 export interface TaskManagerView {
   tasks: ManagedTask[];
   ended: EndedTask[];
+  /**
+   * What stopped for lack of credit that you may continue and `ended` leaves out: before `since`, or past its maximum
+   * (absent on an older server).
+   */
+  stoppedEarlier?: EndedTask[];
   /** Absent on an older server. */
   hidden?: HiddenTasks;
   /** Computers with turns running or waiting for room (absent on an older server). */
@@ -10266,7 +10360,7 @@ export interface PlanAccountUsage extends PlanAccountInfo {
   kinds?: { kind: PlanUseKind; tokens: number; percent: number | null }[];
   /** Handoffs led the week: the agent that took most of that work, to ask directly. Absent: an older server. */
   hint?: { kind: "handoffs"; agentId: string } | null;
-  /** `view_usage` only: what the month's tokens would cost through the API (null: no price). */
+  /** What the month's tokens would cost through the API: older servers alone send it. */
   equivalentUsd?: number | null;
 }
 
@@ -10304,7 +10398,7 @@ export interface AgentUsageSource {
   lastDay: string | null;
   /** The account it thinks with now. */
   now: boolean;
-  /** Plan: what it would cost through the API (money only). */
+  /** Plan: what it would cost through the API. Older servers alone send it. */
   equivalentUsd?: number | null;
   /** API: what it cost (money only). */
   costUsd?: number;
@@ -10343,6 +10437,7 @@ export interface AgentPlanUsage {
   month: string;
   money: boolean;
   tokens: number;
+  /** Older servers alone send it (`AgentUsageSource.equivalentUsd`). */
   equivalentUsd?: number | null;
   sources: AgentUsageSource[];
   /** Every day of the month so far: tokens per source key. */
@@ -10426,9 +10521,9 @@ export interface UsageOverviewSource extends UsagePart {
   tokens: number;
   /** The period's runs that called a model through it. */
   responses: number;
-  /** Money only: what it cost through an API key, its use on a plan at the API's price; null: no price. */
+  /** Money only: what the API keys charged; null: nothing went through one. */
   usd?: number | null;
-  /** Part of `usd` is that estimate. */
+  /** An older server's, which counts a plan's use in `usd` at the API's price: an amount nobody paid. */
   estimate?: boolean;
 }
 
@@ -10442,7 +10537,7 @@ export interface UsagePart {
   kinds?: { input: number; output: number; cacheRead: number; cacheWrite: number };
   /** Those runs by when they started, on the reader's clock: 7 days of 24 hours, Sunday's midnight first. */
   hours?: number[];
-  /** Money only: what the cache spared at the API's price; null: no price. */
+  /** Money only: what the cache spared of what the API keys charged; null: nothing went through one. */
   savedUsd?: number | null;
 }
 
@@ -10473,7 +10568,7 @@ export interface UsageOverview extends UsagePart {
   responses: number;
   /** Tokens over the span just before (this month: the same days of the last one); null: nothing then. */
   before: number | null;
-  /** Money only: everything at the API's price (an estimate for the plans); null: no price. */
+  /** Money only: as `billedUsd`; older servers add the plans' use at the API's price. */
   usd?: number | null;
   /** Money only: what the API keys charged. */
   billedUsd?: number;
@@ -10674,7 +10769,10 @@ export interface PeopleUsage {
   month: string;
   since: string;
   until: string;
+  /** Everyone's use: what the API keys charged, and the plans' use at the API's price, to compare people by. */
   totalUsd: number;
+  /** What the API keys charged of it. Absent: an older server. */
+  totalPaidUsd?: number;
   plansOnly: boolean;
   limitsOn: boolean;
   people: (Required<Omit<PersonLimitView, "limitRoleId">> & {
@@ -10686,6 +10784,9 @@ export interface PeopleUsage {
     roleIds: string[];
     runs: number;
     costUsd: number;
+    /** What the API keys charged of `costUsd`. Absent: an older server. */
+    paidUsd?: number;
+    /** Some of it was use on a plan: `costUsd` and `monthUsd` are no amount to show (`personShare`). */
     estimated: boolean;
     agents: { agentId: string; share: number }[];
     caresFor: string[];
@@ -10716,8 +10817,10 @@ export interface PersonUsage {
   roleIds: string[];
   owner: boolean;
   money: boolean;
-  /** Some of it was use on a plan, priced at the API's list price ("≈"). */
+  /** Some of it was use on a plan, priced at the API's list price: its amounts are shown as parts (`monthPart`). */
   estimated: boolean;
+  /** Money only: what the API keys charged of `total`. Absent: an older server. */
+  paidUsd?: number;
   renewsAt: string;
   since: string;
   until: string;
@@ -11204,7 +11307,8 @@ export interface AgentEmailItem {
   releasable?: boolean;
   /** It came in and I haven't opened its conversation since. */
   unread?: boolean;
-  attachments: { name: string; size: number }[];
+  /** `id` and `version` (null: open it as it is now): the Drive's, on what the agent attached. */
+  attachments: { id?: string; version?: number | null; name: string; size: number }[];
   /** The person who approved it, or `itself`; null for one that came in. */
   sentBy: "itself" | { userId: string } | null;
 }
