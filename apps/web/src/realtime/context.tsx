@@ -24,6 +24,7 @@ import type {
 } from "@agenteschat/client";
 import {
   ApiError,
+  agentCallUpdateOf,
   applyBrowserHandoff,
   applyCallEvent,
   applyChannelEvent,
@@ -988,6 +989,8 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
       applyCallEvent(qc, orgId, event);
       const recap = callRecapUpdateOf(event);
       if (recap) cacheMessageMeta(qc, orgId, recap.channelId, recap.messageId, () => ({ callRecap: recap.recap }));
+      const asked = agentCallUpdateOf(event);
+      if (asked) cacheMessageMeta(qc, orgId, asked.channelId, asked.messageId, () => ({ agentCall: asked.agentCall }));
       const rec = callRecordingUpdateOf(event);
       if (rec) cacheMessageMeta(qc, orgId, rec.channelId, rec.messageId, () => ({ callRecording: rec.recording }));
       const met = callMeetingUpdateOf(event);
@@ -1002,6 +1005,8 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
         );
       }
       if (event.type === "choices.updated") qc.setQueryData(keys.choices(orgId, event.choices.id), event.choices);
+      if (event.type === "coding.session")
+        void qc.invalidateQueries({ queryKey: keys.codingTask(orgId, event.sessionId) });
       if (event.type === "thread.updated") applyThreadEvent(qc, orgId, event);
       // An agent's browser request changed (ADR 0040): its card, the live view, the agent's open request.
       if (event.type === "browser.handoff.updated")

@@ -46,6 +46,7 @@ import {
   type RoutineTriggerInput,
   type RoutineView,
   routineTimezone,
+  scheduleInZone,
   startRoutineNow,
   updateRoutine,
 } from "./routines";
@@ -113,6 +114,9 @@ async function channelTarget(ctx: ToolContext, requester: string, raw: string) {
   if (!channel) throw new Error(`No channel #${name} that the person who asked is in.`);
   return { target: { type: "channel", channelId: channel.id } satisfies RoutineTarget, name: channel.name };
 }
+
+/** `channel: "dm"`: the direct message with the person who asked, never a channel of that name (which "#dm" says). */
+const inTheirDm = (raw: unknown) => str(raw).trim().toLowerCase() === "dm";
 
 /** Where a routine reports, for the agent to tell the person. */
 async function whereOf(ctx: ToolContext, r: RoutineView) {
@@ -320,7 +324,9 @@ function stateText(r: RoutineView) {
     case "running":
       return "running now";
     case "waiting_computer":
-      return `waiting for the computer ${r.waitingFor?.machineName ?? ""}`.trim();
+      return r.waitingFor?.ai
+        ? `waiting: its agent's AI can't run on the computer ${r.waitingFor.machineName} (signed out, turned off or out of date there)`
+        : `waiting for the computer ${r.waitingFor?.machineName ?? ""}`.trim();
     case "waiting_person":
       return "waiting for a person (an approval or an answer)";
     case "failing":
@@ -842,7 +848,7 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
           trigger: TRIGGER_SCHEMA,
           prompt: { type: "string", minLength: 1, maxLength: ROUTINE_PROMPT_MAX },
           title: { type: "string", maxLength: 120 },
-          channel: { type: "string", maxLength: 100, description: "Report in this channel instead of here" },
+          channel: { type: "string", maxLength: 100, description: 'Report in this channel instead of here, or "dm"' },
           report: REPORT_SCHEMA,
           agent: {
             type: "string",
@@ -883,13 +889,16 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
           if (never) return never;
           const performer = await performerOf(ctx, input.agent);
           if ("content" in performer) return performer;
-          const channel = str(input.channel).trim() ? await channelTarget(ctx, requester, str(input.channel)) : null;
+          const toDm = inTheirDm(input.channel);
+          const channel =
+            !toDm && str(input.channel).trim() ? await channelTarget(ctx, requester, str(input.channel)) : null;
           const conv =
             channel && channel.target.channelId !== ctx.channelId
               ? { channelId: channel.target.channelId, threadId: null }
               : await conversationOf(ctx);
           // Another agent that isn't in this conversation reports to the person directly.
-          const direct = !channel && performer.handle && !(await inConversation(ctx, performer.id, conv.channelId));
+          const direct =
+            toDm || (!channel && performer.handle && !(await inConversation(ctx, performer.id, conv.channelId)));
           const existing = await sameRoutine(ctx, performer.id, conv, str(input.prompt), direct ? requester : null);
           if (existing) {
             const next = existing.nextRunAt ? describeWhen(existing.nextRunAt, existing.timezone ?? "UTC") : "";
@@ -1067,7 +1076,7 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
     {
       name: "update_routine",
       description:
-        'Change a routine (id from list_routines) when the person asks: yours, or another agent\'s when the person may manage it. `title` renames it, `channel` moves where it reports ("manda no #general" — then nothing comes to the old conversation), `prompt` replaces its instructions (that routine\'s only: a person\'s rule that holds beyond it, a permission or where to send things, is `remember` kind rule), `schedule` its time ("dias úteis às 9h", "weekdays at 9am") or `trigger` what starts it (an email filter, a webhook with the HTTP `methods` it answers, or an event instead of a schedule), `report` when it speaks, `own_actions` what it does in connected apps without asking, `model` what its runs think with, once the person picked one, `active` pauses or resumes it, `agent` hands it to another agent that should do the work. Only who created it, the agent\'s owner or an admin can change it; the person sees it with Undo.',
+        'Change a routine (id from list_routines) when the person asks: yours, or another agent\'s when the person may manage it. `title` renames it, `channel` moves where it reports ("manda no #general" — then nothing comes to the old conversation; "dm" is the direct message with the person), `prompt` replaces its instructions (that routine\'s only: a person\'s rule that holds beyond it, a permission or where to send things, is `remember` kind rule), `schedule` its time ("dias úteis às 9h", "weekdays at 9am") or `trigger` what starts it (an email filter, a webhook with the HTTP `methods` it answers, or an event instead of a schedule), `report` when it speaks, `own_actions` what it does in connected apps without asking, `model` what its runs think with, once the person picked one, `active` pauses or resumes it, `agent` hands it to another agent that should do the work. Only who created it, the agent\'s owner or an admin can change it; the person sees it with Undo.',
       scope: SCHEDULE_SCOPE,
       inputSchema: {
         type: "object",
@@ -1076,6 +1085,11 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
           channel: { type: "string", maxLength: 100 },
           prompt: { type: "string", minLength: 1, maxLength: ROUTINE_PROMPT_MAX },
           schedule: SCHEDULE_INPUT,
+          timezone: {
+            type: "string",
+            maxLength: 64,
+            description: 'Its time zone ("Europe/Lisbon"); without `schedule`, it keeps the same clock times there',
+          },
           trigger: TRIGGER_SCHEMA,
           title: { type: "string", minLength: 1, maxLength: 120 },
           report: REPORT_SCHEMA,
@@ -1102,14 +1116,26 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
           if (rawTrigger && str(input.schedule)) {
             return { content: "Give either `schedule` or `trigger`, not both.", isError: true };
           }
+          const timezone = str(input.timezone).trim();
           const trigger: RoutineTriggerInput | undefined = rawTrigger
             ? await triggerOf(ctx, rawTrigger)
             : str(input.schedule)
-              ? { type: "schedule", phrase: str(input.schedule) }
-              : undefined;
+              ? { type: "schedule", phrase: str(input.schedule), ...(timezone ? { timezone } : {}) }
+              : timezone
+                ? scheduleInZone(own.row, timezone)
+                : undefined;
           const never = trigger ? await neverFires(ctx, trigger, "Not changed") : null;
           if (never) return never;
-          const channel = str(input.channel).trim() ? await channelTarget(ctx, requester, str(input.channel)) : null;
+          const toDm = inTheirDm(input.channel);
+          if (toDm && own.row.createdByUserId !== requester) {
+            return {
+              content:
+                "Not changed: a routine's direct message is the one with who created it, and that is someone else. To have it in theirs, the person takes the routine over first, in Routines; or name a channel.",
+              isError: true,
+            };
+          }
+          const channel =
+            !toDm && str(input.channel).trim() ? await channelTarget(ctx, requester, str(input.channel)) : null;
           const owner = own.row.agentId;
           const hookOf = async () => (await routineHookKeys(ctx.db, [id])).get(id) ?? null;
           const hookBefore = await hookOf();
@@ -1118,7 +1144,7 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
           const change = async () =>
             updateRoutine(routineDeps(ctx), requester, ctx.orgId, id, {
               ...(moves ? { agentId: performer.id } : {}),
-              ...(channel ? { target: channel.target } : {}),
+              ...(toDm ? { target: { type: "dm" as const } } : channel ? { target: channel.target } : {}),
               ...(str(input.prompt) ? { prompt: str(input.prompt) } : {}),
               ...(str(input.title) ? { name: str(input.title) } : {}),
               ...(trigger ? { trigger } : {}),
@@ -1179,23 +1205,26 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
               receipt = true;
               const words = [
                 ...new Set(
-                  fields.map((f) =>
-                    [
-                      "triggerType",
-                      "phrase",
-                      "cron",
-                      "timezone",
-                      "description",
-                      "event",
-                      "rule",
-                      "methods",
-                      "groupBy",
-                    ].includes(f)
-                      ? "schedule"
-                      : f === "ownActions" || f === "trusted"
-                        ? "access"
-                        : f,
-                  ),
+                  // A one-off's moment is in its description too, and a pause empties it: no word of its own.
+                  fields
+                    .filter((f) => f !== "nextRunAt")
+                    .map((f) =>
+                      [
+                        "triggerType",
+                        "phrase",
+                        "cron",
+                        "timezone",
+                        "description",
+                        "event",
+                        "rule",
+                        "methods",
+                        "groupBy",
+                      ].includes(f)
+                        ? "schedule"
+                        : f === "ownActions" || f === "trusted"
+                          ? "access"
+                          : f,
+                    ),
                 ),
               ];
               await recordAgentActions(ctx.db, ctx, [
@@ -1265,7 +1294,7 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
     {
       name: "run_routine_now",
       description:
-        "Run one of your routines now (id from list_routines), when the person asks to try it or wants a fresh run: it works in the background as on its schedule and speaks as its report setting says. It runs once at a time: if a run is still going, this one is skipped.",
+        "Run one of your routines now (id from list_routines), when the person asks to try it or wants a fresh run: it works in the background as on its schedule, and its answer is posted where it reports even when nothing is new. It runs once at a time: if a run is still going, this one is skipped.",
       scope: SCHEDULE_SCOPE,
       inputSchema: {
         type: "object",
@@ -1283,7 +1312,7 @@ export function createScheduleToolSource(deps: Omit<RoutineDeps, "db">): ToolSou
           if (!own.row) return { content: own.error, isError: true };
           const { view: routine, runId } = await startRoutineNow(routineDeps(ctx), requester, ctx.orgId, id);
           return {
-            content: `Started a run of routine ${id} "${routine.name}": it works in the background and ${reportText(routine)}, in ${await whereOf(ctx, routine)}. Tell the person it's running; don't wait for it.`,
+            content: `Started a run of routine ${id} "${routine.name}": it works in the background and posts its answer in ${await whereOf(ctx, routine)}, even when nothing is new. Tell the person it's running; don't wait for it.`,
             // The run rides on the reply (`meta.routineRuns`): its card under it shows it working, then how it ended.
             data: { routine: { id }, ...(runId ? { routineRun: { routineId: id, runId } } : {}) },
           };

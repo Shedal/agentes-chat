@@ -164,10 +164,14 @@ export const endSentence = (text: string) => (/[.!?…]$/.test(text) ? text : `$
 export const breaksAfterSlashes = (text: string) => text.replace(/(?<=.[\\/])(?=.)/g, "\u200B");
 
 /**
- * An address that wraps after its "@", never inside its domain unless it must: a zero-width space after the "@", for
- * text with no `<wbr>` (the phone's; the web's `softBreaks(email, "@")`).
+ * A domain or an address that wraps after its dots and its "@", never inside a word unless it must: a zero-width space
+ * after each, for text with no `<wbr>` (the phone's; the web's `softBreaks(text, "@.")`). Only to draw: what is copied
+ * has to be the plain one.
  */
-export const breaksAfterAt = (email: string) => email.replace(/@(?=.)/, "@\u200B");
+export const breaksAfterDots = (domain: string) => domain.replace(/[@.](?=\S)/g, "$&\u200B");
+
+/** `breaksAfterDots` for text that may hold an address or not (an account's name): with no "@" it stays as it is. */
+export const breaksAfterAt = (email: string) => (email.includes("@") ? breaksAfterDots(email) : email);
 
 /** `text` around the last `part` in it (a value put into a sentence): what comes before and after, or null. */
 export function around(text: string, part: string): [before: string, after: string] | null {
@@ -228,6 +232,25 @@ export function excerpt(text: string, max: number, lines = 3) {
   const cut = whole.slice(0, max - 1);
   const space = cut.lastIndexOf(" ");
   return `${(space > 0 ? cut.slice(0, space) : cut).replace(/[\s,;:]+$/, "")}…`;
+}
+
+/**
+ * A text in parts of at most `max` characters, cut at a line's end, else at a space: drawn one under another they read
+ * as the whole. For a view that draws nothing past a height (a phone's text).
+ */
+export function textParts(text: string, max = 2000): string[] {
+  const parts: string[] = [];
+  let rest = text;
+  while (rest.length > max) {
+    const head = rest.slice(0, max + 1);
+    const line = head.lastIndexOf("\n");
+    const at = line > 0 ? line : head.lastIndexOf(" ");
+    // No place to cut: between two characters, never inside one.
+    const end = at > 0 ? at : /[\uD800-\uDBFF]$/.test(rest.slice(0, max)) ? max - 1 : max;
+    parts.push(rest.slice(0, end));
+    rest = rest.slice(at > 0 ? end + 1 : end);
+  }
+  return [...parts, rest];
 }
 
 export { matchesName } from "@agenteschat/tokens/names";

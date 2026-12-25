@@ -65,7 +65,7 @@ import { BROWSER_WM_CLASS } from "./desktop-look";
 import type { DesktopSessions } from "./desktop-session";
 import { egressProxyChromeArgs } from "./egress-relay";
 import { RunnerError } from "./errors";
-import { processStartedAt } from "./exec";
+import { behindPerson, processStartedAt } from "./exec";
 import {
   type Box,
   HUMAN,
@@ -876,9 +876,14 @@ export function acceptLanguages(lang: string) {
  * Before every start: the tabs Chrome saved go (`--restore-last-session` would open them again beside the page it
  * starts on, more of them at each restart), so the agent's browser starts on one page, or on the tabs the runner kept
  * for a computer that restarted or moved (`reopenedTabs`), never on Chrome's own pile. Its cookies stay.
+ * Chrome 159 also writes them in `Sessions_Encrypted`, and opens them from there when `Sessions` is gone.
  */
-export function forgetTabs(profile: string) {
-  return rm(path.join(profile, "Default", "Sessions"), { recursive: true, force: true }).catch(() => undefined);
+export async function forgetTabs(profile: string) {
+  await Promise.all(
+    ["Sessions", "Sessions_Encrypted"].map((folder) =>
+      rm(path.join(profile, "Default", folder), { recursive: true, force: true }).catch(() => undefined),
+    ),
+  );
 }
 
 /** A process asked to stop, then killed when it is still there half a second later. */
@@ -1022,6 +1027,7 @@ export async function launchChrome(
   }
   await rm(portFile, { force: true });
   const child = start(exe, args, { stdio: ["ignore", "ignore", "pipe"], windowsHide: true, ...(env ? { env } : {}) });
+  behindPerson(child);
   let output = "";
   let started = false;
   // Read for as long as Chrome runs, since a full pipe would stall it; only what it says while starting is kept.
@@ -2371,6 +2377,10 @@ export class BrowserManager {
     if (this.infoTimer || !this.opts.infoChanged) return;
     this.infoTimer = setInterval(() => this.noticeInfo(), SWEEP_MS);
     (this.infoTimer as { unref?: () => void }).unref?.();
+  }
+
+  installingChrome() {
+    return this.installer?.installing === true;
   }
 
   /** No Google Chrome on the computer: installed now from Google, unless that failed a moment ago. */

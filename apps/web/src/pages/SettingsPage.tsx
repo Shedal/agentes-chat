@@ -357,12 +357,15 @@ function Settings({
       <div className="settings__body" data-scroll-restoration-id="settings-section">
         {refused && <Alert tone="neutral">{t("settings.notOpen", { section: sectionName(refused) })}</Alert>}
         {/* One header for every entry, its title first and then its tabs, so moving between entries moves neither;
-            a section's own actions go on it (`SettingsHeadActions`). */}
-        <PageHeader
-          level={2}
-          title={entryName(marked)}
-          actions={<span ref={setHeadActs} className="settings__head-acts ac-acts" />}
-        />
+            a section's own actions go on it (`SettingsHeadActions`). A role's page or a device's has its own title,
+            the way back over it. */}
+        {!((current === "roles" && role) || (current === "devices" && device)) && (
+          <PageHeader
+            level={2}
+            title={entryName(marked)}
+            actions={<span ref={setHeadActs} className="settings__head-acts ac-acts" />}
+          />
+        )}
         <SettingsHeadSlot.Provider value={headActs}>
           {tabs.length > 0 ? (
             <Tabs
@@ -416,17 +419,16 @@ function SettingsPart({ id, here, children }: { id: "billing"; here: boolean; ch
 function BillingSection() {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const title = t(settingsSectionNameKey(org, "billing"));
   return (
     <Card>
       <CardHeader
         id="settings-part-billing"
-        title={title}
-        hint={{ name: t("common.about", { label: title }), text: t(settingsSectionTextKey(org, "billing")) }}
+        title={t(settingsSectionNameKey(org, "billing"))}
+        subtitle={t(settingsSectionTextKey(org, "billing"))}
       />
       <BillingMeters />
       <div className="ac-acts">
-        <BillingLinkButton orgId={org.id} from="settings" variant="primary" icon="external">
+        <BillingLinkButton orgId={org.id} from="settings" icon="external">
           {t("billing.open")}
         </BillingLinkButton>
       </div>
@@ -711,7 +713,7 @@ function UsageStatisticsCard() {
             inApp && (
               <span>
                 <OpenThisMacButton section="server" focus="telemetry">
-                  {t("machines.thisMac.openServers")}
+                  {t("machines.thisMac.openApp")}
                 </OpenThisMacButton>
               </span>
             )
@@ -794,6 +796,8 @@ function KeyRows() {
     );
   const all = (credentials.data ?? []).filter((c) => !c.revokedAt);
   const live = shownKeys(credentials.data ?? []);
+  if (credentials.isError && !credentials.data)
+    return <ErrorState error={credentials.error} onRetry={() => void credentials.refetch()} />;
   if (live.length === 0) return null;
   const usersOf = (c: Credential) => keyAgents(c, dir.agents);
   return (
@@ -829,7 +833,7 @@ function KeyRows() {
                 </MenuItem>
               ) : null}
               <MenuItem icon="trash" danger onSelect={() => setDialog({ type: "remove", cred: c })}>
-                {t("settings.remove")}
+                {t("aiAccounts.page.disconnect")}
               </MenuItem>
             </MoreMenu>
           </AiRow>
@@ -854,7 +858,7 @@ function KeyRows() {
       <Dialog
         open={dialog?.type === "remove"}
         onOpenChange={(o) => !o && setDialog(null)}
-        title={t("settings.removeTitle", { label: dialog?.type === "remove" ? dialog.cred.label : "" })}
+        title={t("aiAccounts.page.disconnectTitle", { label: dialog?.type === "remove" ? dialog.cred.label : "" })}
         description={
           dialog?.type === "remove"
             ? keyRemovalText(t, { ...dialog.cred, usedBy: usersOf(dialog.cred) }, all, platform.data === true)
@@ -874,7 +878,7 @@ function KeyRows() {
               remove.mutate({ id: dialog.cred.id, purge: true, release: true }, { onSuccess: () => setDialog(null) });
             }}
           >
-            {t("settings.remove")}
+            {t("aiAccounts.page.disconnect")}
           </Button>
         </DialogFooter>
       </Dialog>
@@ -1054,7 +1058,7 @@ function UsageSection() {
   const { org } = useOrg();
   const usesApi = useWorkspaceUsesApi(org.id);
   const allowed = can(org, "view_usage") && usesApi;
-  const report = useUsageReport(org.id, allowed);
+  const report = useUsageReport(org.id, allowed, true);
   // Calls, not money: every member sees them.
   const composio = useComposioUsage(org.id);
   return (

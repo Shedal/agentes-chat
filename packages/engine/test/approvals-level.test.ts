@@ -1035,18 +1035,22 @@ test("requester approval survives never-ask and only executes once", async () =>
   const ctx = await runAs("person");
   const tool = { ...SENSITIVE, requesterApproval: f.owner.id, ownerUserId: f.owner.id };
   const gateway = createToolGateway({ sources: [{ name: "provider", tools: async () => [tool] }] });
-  const result = await gateway.invoke(ctx, { name: tool.name, input: { id: "1", why: WHY }, toolUseId: "test" });
+  const call = { name: tool.name, input: { id: "1", why: WHY }, toolUseId: "test" };
+  const result = await gateway.invoke(ctx, call);
   if (result.type !== "approval") throw Error(JSON.stringify(result));
   expect(result.approval.approvers).toMatchObject({ required: true, userIds: [f.owner.id] });
   expect(result.approval.approveAlways).toBeNull();
   expect(result.approval.approveAlwaysOff).toBe("once");
+  const otherRun = await runAs("person");
+  const duplicate = await gateway.invoke(otherRun, call);
+  if (duplicate.type !== "result") throw Error(JSON.stringify(duplicate));
+  expect(duplicate.output.data).toMatchObject({ code: "approval.already_pending", approvalId: result.approval.id });
   expect(ran.length).toBe(0);
   await decideApproval({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, result.approval.id, {
     decision: "approve",
   });
   const [row] = await f.db.select().from(schema.approvals).where(eq(schema.approvals.id, result.approval.id));
   if (!row) throw Error("missing approval");
-  const otherRun = await runAs("person");
   expect((await gateway.executeApproved(otherRun, row)).isError).toBeTrue();
   expect((await gateway.executeApproved(ctx, { ...row, params: { id: "2" } })).isError).toBeTrue();
   expect((await gateway.executeApproved(ctx, { ...row, decidedByUserId: "different" })).isError).toBeTrue();

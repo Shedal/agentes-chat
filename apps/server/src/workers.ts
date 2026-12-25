@@ -18,6 +18,7 @@ import {
   createAgentMailSweep,
   createOutboxPump,
   type DesktopControl,
+  drainJobs,
   dropMissingAccounts,
   enqueue,
   enqueueAccountContacts,
@@ -88,7 +89,7 @@ import {
   refreshLearnedModels,
   refreshNativeTokens,
   refreshPlanModels,
-  releaseJobs,
+  retryStoppedWidgets,
   runDueWikiGitSyncs,
   type SiteIcons,
   sweepBrowserDevices,
@@ -361,6 +362,8 @@ export const WORKER_INTERVALS_MS = {
   autonomyDigest: 10 * 60_000,
   /** Widget tests nobody confirmed within a day go, with their routines (ADR 0135 §16). */
   widgetDrafts: 3600_000,
+  /** Widgets that stopped after failing in a row get their one more try, a few a turn (`retryStoppedWidgets`). */
+  stoppedWidgets: 10 * 60_000,
   /** Skills that update by themselves: each workspace queued once a day (the date in the job's dedupe key). */
   skillUpdates: 3600_000,
   /** Vault connections last read over 10 minutes ago, queued once per 10-minute window (ADR 0144). */
@@ -588,7 +591,7 @@ export function startWorkers(deps: WorkerDeps) {
       async () => {
         if (!(await sweepsHere(db, deps.role))) return;
         if (!(await claimSweep(db, "agentMailSends", WORKER_INTERVALS_MS.agentMail - 5_000))) return;
-        const tried = await finishSends(db);
+        const tried = await finishSends(db, new Date(), deps.pubsub);
         if (tried > 0) log.info("went on with agents' unsent email", { tried });
       },
       bootDelay,
@@ -600,10 +603,11 @@ export function startWorkers(deps: WorkerDeps) {
       async () => {
         if (!(await sweepsHere(db, deps.role))) return;
         if (!(await claimSweep(db, "agentMailCatchUp", WORKER_INTERVALS_MS.agentMailCatchUp - 5_000))) return;
-        const { queued, webhook } = await catchUp();
+        const { queued, webhook, waiting } = await catchUp();
         if (queued > 0) log.info("agents' email found without its webhook", { queued });
         if (webhook === "reenabled") log.warn("agents' email webhook was off at the provider: turned on again");
         if (webhook === "missing") log.error("agents' email webhook isn't registered at the provider");
+        if (waiting) log.error("agents' email has been waiting at the provider", waiting);
       },
       bootDelay,
     );
@@ -831,6 +835,18 @@ export function startWorkers(deps: WorkerDeps) {
     const swept = await sweepWidgetDrafts({ db, pubsub: deps.pubsub });
     if (swept > 0) log.info("unconfirmed widget tests deleted", { swept });
   });
+  every(
+    "stoppedWidgets",
+    WORKER_INTERVALS_MS.stoppedWidgets,
+    async () => {
+      if (!(await sweepsHere(db, deps.role))) return;
+      // A turn is the whole database's, however many processes sweep: what bounds how many start at once.
+      if (!(await claimSweep(db, "stoppedWidgets", WORKER_INTERVALS_MS.stoppedWidgets - 5_000))) return;
+      const tried = await retryStoppedWidgets({ db, pubsub: deps.pubsub });
+      if (tried > 0) log.info("stopped widgets tried once more", { tried });
+    },
+    bootDelay,
+  );
 
   every("autonomyDigest", WORKER_INTERVALS_MS.autonomyDigest, async () => {
     const posted = await postAutonomyDigests({ db, pubsub: deps.pubsub });
@@ -965,9 +981,6 @@ export function startWorkers(deps: WorkerDeps) {
      * After `stop`: waits for the jobs running here to finish, until `until` settles, then hands the rest back to
      * the queue, due at once for the next instance. Returns how many went back.
      */
-    async drain(until: Promise<unknown>) {
-      await Promise.race([outboxPump.idle(), until]);
-      return releaseJobs(db, workerId);
-    },
+    drain: (until: Promise<unknown>) => drainJobs(db, outboxPump, workerId, until),
   };
 }
