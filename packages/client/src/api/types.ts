@@ -1308,6 +1308,8 @@ export interface AgentBrakes {
   callAgentIds: string[];
   project: string;
   otherProjects: boolean;
+  /** It may ring a person, in a call, when something is urgent. Off: only calls people ask for. */
+  callPeople: boolean;
 }
 
 /** The brakes an agent has when none were set (`autonomySettings`' defaults on the server). */
@@ -1321,6 +1323,7 @@ export const BRAKES_DEFAULTS: AgentBrakes = {
   callAgentIds: [],
   project: "",
   otherProjects: false,
+  callPeople: true,
 };
 
 /** What depends on an agent, for its archive dialog: each group counted, a few names, and who may take over. */
@@ -2085,6 +2088,8 @@ export interface Message {
   /** Client only, on a `failed` one the server refused: why (`sendFailureText`). */
   sendFailure?: { status: number; code: string; message: string; params?: Record<string, unknown> };
   createdAt: string;
+  /** When its words last changed (a routine's post of the day that was added to), null as posted. Absent: not said. */
+  editedAt?: string | null;
 }
 
 /** How an agent's question to another agent (`ask_agent`), or the work it handed it (`tell_agent`), ended. */
@@ -2916,18 +2921,30 @@ export interface Approval {
   why?: string | null;
   /** Asked while nobody watched: by a routine (its name) or by an unattended run. Null: a person was there. */
   origin?: ApprovalOrigin | null;
+  /**
+   * An outsider's email led to it and it may hold something from inside the workspace: it is approved only where all of
+   * it was shown, by itself (`approve` with `read`; else 409 `approval.read_first`). Refusing it takes nothing. Absent
+   * from an older server: no request is.
+   */
+  readFirst?: boolean;
+  /** Whether a refusal teaches the agent. False in work an outsider's email started; absent from an older server. */
+  learns?: boolean;
   issue?: { id: string; number: number; title: string } | null;
   /** One approval only: what the agent said at each turn before asking. */
   trail?: { text: string; at: string }[];
   /**
    * One approval only: the message its run answers (the start of its text), for whoever reads that conversation. Null
-   * or absent: none, not yours to read, or an older server.
+   * or absent: none, not yours to read, or an older server. With `from`, the email an answer from the agent's own
+   * address goes to, for who decides it: plain text from outside, and `messageId` is that email, which no conversation
+   * shows.
    */
   trigger?: {
     messageId: string;
     channelId: string;
     threadId: string | null;
     author: { type: "person" | "agent" | "app"; id: string | null };
+    /** Who wrote the email, name and address. */
+    from?: string;
     text: string;
     at: string;
   } | null;
@@ -5517,7 +5534,8 @@ export interface ApiRule {
   byWeekday?: string[];
   byMonthDay?: number[];
   byMonth?: number[];
-  bySetPos?: number | null;
+  /** Which of the days it names: the server keeps a list, also of one (`[-1]`). */
+  bySetPos?: number | number[] | null;
   times?: string[];
   timezone: string;
   start?: string | null;
@@ -7647,6 +7665,9 @@ export interface ThreadContext {
 /** A task's conversation with something I haven't read (`GET …/unread-tasks`, ADR 0145). */
 export interface UnreadTask {
   issueId: string;
+  /** What names and opens it where the task isn't loaded; a server from before it sends neither. */
+  number?: number;
+  title?: string;
   /** Replies I haven't read: every one where I follow the conversation, else only those that mention me. */
   unread: number;
   mentions: number;
@@ -9400,8 +9421,14 @@ export interface WaitingList {
  */
 export type NoticeCategory =
   | "waiting"
+  /** The email about approvals still waiting; left out where the server sends no email. */
+  | "waitingEmail"
   | "replies"
+  /** What people wrote; an agent's mentions and DMs are `agentMentions`. */
   | "mentions"
+  | "agentMentions"
+  /** No notification: whether agents may ring me, in a call, when it's urgent. Left out where they can't call. */
+  | "agentCalls"
   | "threads"
   | "tasks"
   | "routines"
@@ -9409,7 +9436,7 @@ export type NoticeCategory =
   | "reactions";
 
 export interface NoticePrefs {
-  /** Every category, in the order the settings show them. */
+  /** The categories to show, in the order the settings show them. */
   categories: { id: NoticeCategory; on: boolean }[];
   /** My phones that get pushes (the phone app). */
   phones: number;
@@ -11126,8 +11153,9 @@ export interface AgentEmailThread {
   /**
    * Why, as a code. `not_answered`: `automatic`, `not_allowed`, `unverified`, `archived`, `workspace_paused`,
    * `audience`, `sending_paused`, `undeliverable`, `limit`, `run_failed`, `sender_left` (the member who wrote is no
-   * member any more), `expired` (nobody approved its answer in time), `not_sent` (approved, and it could not go out any
-   * more); `failed`: `bounced`, `soft_bounce`, `suppressed`, `address_gone` or another of the server's;
+   * member any more), `expired` (nobody approved its answer in time), `refused` (a person refused it), `not_sent` (approved, and it could not go out any
+   * more), `not_needed` (the agent read it and ended without an answer); `failed`: `bounced`, `soft_bounce`,
+   * `suppressed`, `address_gone` or another of the server's;
    * `held`: the mail service's word. One this build doesn't know reads as the state alone.
    */
   reason: string | null;

@@ -60,6 +60,7 @@ import { extraUsageLeft, PLAN_NOTICE, PLAN_PAUSE, planFull } from "@agenteschat/
 import { pendingConnectors } from "./access";
 import { linkRunActions, publishMessageActions } from "./agent-actions";
 import { FOR_YOU_ALONE } from "./agent-mail/prompt";
+import { ownMailBlock, ownMailNowAgain } from "./agent-mail/self";
 import { withTimeout } from "./agent-media";
 import { announceAgentStatus, askRunStatus, soleStatusPick, startRunStatus, statusCandidates } from "./agent-status";
 import { TECHNICAL_STYLE_LINE } from "./agent-style";
@@ -522,6 +523,7 @@ import {
   STUCK_ERROR,
   stopError,
   stopNote,
+  stoppedForTools,
   transitionRun,
 } from "./runs";
 import { SANDBOX_FILES_SCOPE, SANDBOX_SCOPE, truncateOutput } from "./sandbox";
@@ -577,7 +579,7 @@ import {
   turnMeans,
 } from "./tools/directory";
 import { type Approval, type InvokeResult, isSensitive, type ToolGateway } from "./tools/gateway";
-import { toolKind } from "./tools/run-policy";
+import { isOwnMail, toolKind } from "./tools/run-policy";
 import { grantedScopeKeys, grantKey } from "./tools/scopes";
 import type { ToolContext, ToolDefinition, ToolOutput, UnlistedWhy } from "./tools/types";
 import { closeDoneTurnThread, postHandOffResult } from "./turn-thread";
@@ -1484,6 +1486,20 @@ const toolResultFor = (
   stranger: boolean,
 ): { content: string; isError: boolean } => {
   if (!approval) return { content: "The approval request is missing.", isError: true };
+  if (stranger && isOwnMail({ ...approval, name: approval.tool })) {
+    if (approval.status === "refused")
+      return {
+        content: approval.reason
+          ? `A person did not let this email go. What they want changed: ${approval.reason} Follow it, but don't quote it. If it can still be answered that way, write it again. It waits for a person again.`
+          : "A person did not let this email go and gave no reason. Don't write it again. End your turn.",
+        isError: true,
+      };
+    if (approval.status === "expired")
+      return {
+        content: "Nobody decided about this email in time, so it was not sent. Don't write it again. End your turn.",
+        isError: true,
+      };
+  }
   // Asked ahead (`schedule_action`): the action was for later, so the answer says what happens then.
   const ahead = approval.runAt !== null;
   if (approval.status === "refused") {
@@ -3388,10 +3404,13 @@ async function executeRunInner(
 
   // What the bridge kept stays on the row until taken (`takeBridgeResult`); this copy never carries it.
   if (transcript) delete (transcript as unknown as Record<string, unknown>).bridgeEffects;
+  // Granted: on demand it is one `use_tool` away. A mission's thread has the address and none of its tools.
+  const readsOwnMail = granted.some((t) => t.name === "mail_own_search");
   // Resumed (its computer back, a decision, an answer): its teammates as they are after the wait.
   if (transcript) {
     const ai = { db, gateway: deps.gateway, machines: deps.machines };
     transcript.system = await teammatesNowAgain(ai, run.orgId, transcript.system);
+    transcript.system = await ownMailNowAgain(db, agent, transcript.system, readsOwnMail);
   }
   if (!transcript) {
     const contextDeps = deps.context;
@@ -3702,13 +3721,15 @@ async function executeRunInner(
       ...system.map((b) => b.text),
       ...context.messages.map((m) => (typeof m.content === "string" ? m.content : "")),
     ];
-    const [archived, renamed] = await Promise.all([
+    const [archived, renamed, ownMail] = await Promise.all([
       archivedAgentsPrompt(db, run.orgId, read),
       renamedAgentsPrompt(db, run.orgId, read),
+      appRun || routineBriefOf(trigger?.meta)?.widget ? [] : ownMailBlock(db, agent, readsOwnMail),
     ]);
     // Per turn, like memory: a live computer session reads "# This turn", never a later system prompt.
     if (archived) system.push({ turn: true, found: true, text: archived });
     if (renamed) system.push({ turn: true, found: true, text: renamed });
+    system.push(...ownMail);
     const places = placesNote(system.map((b) => b.text).join("\n"), context.appLocale, {
       orgId: run.orgId,
       agentId: run.agentId,
@@ -5591,7 +5612,12 @@ async function executeRunInner(
         await addRunStep(db, run, "error", { reason: "brain_unavailable", code: u.code, message: u.message });
       if (line === "cli_failed" || line === "computer_failed")
         options.failed?.(new BrainFailure(u.code, u.message, true));
-      const said = line === "cli_failed" ? cliWords({ code: u.code, message: u.message }) : "";
+      const said =
+        line === "cli_failed"
+          ? cliWords({ code: u.code, message: u.message })
+          : line === "plan_tools"
+            ? stoppedForTools(u.message)
+            : "";
       await failNoAi(line, undefined, ownModel?.label, said || undefined);
       return "failed";
     }

@@ -163,6 +163,7 @@ import {
 } from "./egress-relay";
 import { EgressShare } from "./egress-share";
 import { NetworkChangingError, RUNNER_VERSION, RunnerError } from "./errors";
+import { agentsGoLast, spawnBehind } from "./exec";
 import { cachedExecutors, EXECUTORS_TTL_MS, type ExecutorRun, inHomeDirs, setCodexForAgents } from "./executors";
 import { systemGitCache } from "./git";
 import { closeIdleUnderPressure, type HandlerContext, type RequestObserver, type RequestOutcome } from "./handlers";
@@ -478,6 +479,7 @@ export interface DaemonOptions {
   /** How this runner starts itself (default: this process; compiled or runtime + script). */
   self?: { command: string[]; compiled: boolean };
   /** Tests. */
+  appCommand?: string[];
   dial?: Dial;
   fetch?: FetchFn;
   /** Tests: an address observation without network or a real agent process. */
@@ -1650,6 +1652,7 @@ export class RunnerDaemon implements RequestObserver {
   private async startSession(config: RunnerConfig) {
     const home = this.opts.home;
     const log = this.opts.log;
+    agentsGoLast(config.mode !== "system");
     const workspaceReal = prepareWorkspace(config.workspace);
     const network = networkConfig(config);
     this.uidNetworks.set(network);
@@ -1708,6 +1711,7 @@ export class RunnerDaemon implements RequestObserver {
       idleMs: (config.brainIdleMinutes ?? DEFAULT_LIMITS.brainIdleMinutes) * 60_000,
       maxProcesses: config.brainMaxProcesses ?? DEFAULT_LIMITS.brainMaxProcesses,
       accounts: this.accounts,
+      spawn: spawnBehind,
       claudeVersion: () => this.executors().claude?.version ?? null,
       onLocalTools: (tools) => {
         if (this.localTools.note(tools)) this.executorsChanged();
@@ -1723,6 +1727,7 @@ export class RunnerDaemon implements RequestObserver {
     const codexApp = new CodexAppServers({
       runs: codexRuns,
       ...codexLimits(config),
+      spawn: spawnBehind,
       onRateLimits: (account, rateLimits) =>
         this.accounts.noteCodexRateLimits(account ?? OWN_USAGE_ID.codex, rateLimits),
       log,
@@ -1774,10 +1779,12 @@ export class RunnerDaemon implements RequestObserver {
     // §3). System mode: each agent's worker serves it as the agent's own user.
     // The person's apps (ADR 0258): only where agents work as the person's own user.
     const apps = new AppControl({
+      ...(this.opts.appCommand ? { command: this.opts.appCommand, platform: this.opts.platform } : {}),
       home,
       log,
       systemMode: config.mode === "system",
-      ...(config.managedBy === "desktop"
+      // The desktop also runs local server homes marked "host". Only app mode has a dialog.
+      ...(this.opts.mode === "app"
         ? { needs: (p, trigger, agentId) => void this.permissionNeeds.add(p, trigger, agentId) }
         : {}),
       onChange: () => this.queueStatus(),
@@ -1929,6 +1936,7 @@ export class RunnerDaemon implements RequestObserver {
                 onFailed: (agentId: string, err: unknown) => void,
               ) => prepareAgentsInBackground(existing, prepareInBackground, policy, log, { signal, onFailed }),
             }),
+        ...(this.opts.workers && !check ? {} : { prepareAgain: prepareInBackground }),
         stopAccountScopes: (uid) => this.accountUsers?.stopScopes(uid),
         ...(this.opts.workers || !rootlessContainers()
           ? {}
@@ -2284,10 +2292,11 @@ export class RunnerDaemon implements RequestObserver {
   /** An operator's standby (ADR 0176), asked in `standby.json`: while it is in force, no link to the server. */
   private checkStandby() {
     const ask = readStandby(this.opts.home);
-    // A standby drops the link, and a sleep after it freezes the CLI: with a turn running, the computer stays up and
-    // the one who asked (the guard, before a pause) hears why. That ask is void; the next one is asked again.
-    const turns = this.session?.connection.turns ?? 0;
-    const refuse = refusesStandby(ask, this.standbyAsk, this.standby, turns);
+    // A standby drops the link, and a sleep after it freezes the CLI: with a turn or a command running, the computer
+    // stays up and the one who asked (the guard, before a pause) hears why. That ask is void; the next one is asked
+    // again.
+    const { turns = 0, commands = 0 } = this.session?.connection ?? {};
+    const refuse = refusesStandby(ask, this.standbyAsk, this.standby, turns + commands);
     if (refuse && ask) this.standbyRefused = ask.id;
     const on = standbyOn(ask) && ask?.id !== this.standbyRefused;
     if (on !== this.standby) {
@@ -2305,11 +2314,15 @@ export class RunnerDaemon implements RequestObserver {
     if (ask && ask.id !== this.standbyAsk) {
       this.standbyAsk = ask.id;
       try {
-        if (refuse) this.opts.log(`standby refused: ${turns} agent turn${turns === 1 ? "" : "s"} running`);
+        const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+        if (refuse)
+          this.opts.log(`standby refused: ${count(turns, "agent turn")} and ${count(commands, "command")} running`);
         ackStandby(
           this.opts.home,
           ask.id,
-          refuse ? "An agent's turn is running on this computer: no standby now." : undefined,
+          refuse
+            ? `An agent's ${turns > 0 ? "turn" : "command"} is running on this computer: no standby now.`
+            : undefined,
         );
       } catch (err) {
         this.opts.log(`standby: ${err instanceof Error ? err.message : String(err)}`);

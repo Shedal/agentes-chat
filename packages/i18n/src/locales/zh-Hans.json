@@ -2108,6 +2108,10 @@
         "title": "等你处理",
         "help": "审批、智能体的提问、浏览器中的求助"
       },
+      "waitingEmail": {
+        "title": "待处理审批的邮件",
+        "help": "审批等待数小时后发送一封邮件"
+      },
       "replies": {
         "title": "智能体的回复",
         "help": "智能体回答了你的问题时"
@@ -2115,6 +2119,14 @@
       "mentions": {
         "title": "提及和私信",
         "help": "有人叫你或给你发消息时"
+      },
+      "agentMentions": {
+        "title": "智能体的提及和消息",
+        "help": "智能体提及你或主动给你发消息时，包括提醒"
+      },
+      "agentCalls": {
+        "title": "紧急时智能体可以给我打电话",
+        "help": "关闭后，只有你要求时才会打给你"
       },
       "threads": {
         "title": "你关注的话题",
@@ -2962,6 +2974,7 @@
     "archivedCount_other": "{{count}} 个已归档的频道",
     "archivedNone": "没有可恢复的已归档频道",
     "archivedOn": "{{date}} 归档",
+    "deleteName": "删除 #{{channel}}",
     "restore": "恢复",
     "restoreName": "恢复 #{{channel}}",
     "restored": "#{{channel}} 已恢复。",
@@ -3377,6 +3390,8 @@
       "set_my_status": "设置你的状态：<b>{{what}}</b>",
       "set_notifications_on": "开启你的 <b>{{category}}</b> 通知",
       "set_notifications_off": "关闭你的 <b>{{category}}</b> 通知",
+      "set_notifications_calls_on": "允许智能体在<b>紧急时</b>给你打电话",
+      "set_notifications_calls_off": "仅在<b>你要求时</b>允许智能体给你打电话",
       "set_my_timezone": "把你的时区设为 <b>{{timezone}}</b>",
       "set_my_timezone_workspace": "重新跟随工作区的时区",
       "set_computer_help": "当智能体的电脑已满或不在线时，让 <b>{{computer}}</b> 帮忙",
@@ -3725,6 +3740,7 @@
       "plan_unattended": "{{name}} 没有回复：这个请求不是由人发出的，而工作区的套餐只回复其所有者。",
       "runner_outdated": "{{name}} 现在无法回复：套餐所在电脑上的程序需要更新。",
       "plan_tools": "{{name}} 停下了：套餐的 AI 试图使用 agentes.chat 之外的工具。",
+      "plan_toolsWhy": "{{name}} 停下了：套餐的 AI 试图使用 agentes.chat 之外的工具（{{why}}）。",
       "model_limit": "{{name}} 现在无法回答：{{model}} 已达到它在套餐中的自身上限。套餐中的其他模型仍可使用。",
       "model_region": "{{name}} 无法回答：{{model}} 需要在 OpenCode 中开启 Global 区域（Settings › Privacy）。",
       "model_off": "{{name}} 无法回复：OpenCode 拒绝了用这个密钥调用 {{model}}。请在 OpenCode 中开启该模型或账号，或选择其他模型。",
@@ -4144,7 +4160,9 @@
       "undeliverable": "发往此地址的回复一直被退回",
       "senderLeft": "发件人已离开 {{org}}",
       "noApproval": "没有人及时批准回复",
-      "notSent": "已批准的回复未能发出"
+      "refused": "回复被拒绝了",
+      "notSent": "已批准的回复未能发出",
+      "notNeeded": "无需回复"
     },
     "heldBack": "已拦下。{{reason}}。{{name}} 不会读到。",
     "unanswered": "未回复。{{reason}}。",
@@ -4158,6 +4176,7 @@
     "sentItself": "自行发送",
     "sent": {
       "sending": "正在发送",
+      "onItsWay": "仍在投递中。",
       "bounced": "已退回。该地址不接收邮件。",
       "cameBack": "已退回。该地址这次没能收下。",
       "spam": "收件人把它标为垃圾邮件。",
@@ -4201,8 +4220,8 @@
       "listLabel": "名单中的人",
       "whoHelp": "垃圾邮件和可疑邮件会在 {{name}} 读到之前被拦下。",
       "asks": {
-        "risky": "自行回复来信的人。给新的人写信前会先问你。",
-        "never": "给任何人写信都不询问。如果工作由陌生人的邮件引起，除了回复之外的事都会先问你。",
+        "risky": "自行回复。给陌生人的回复用到工作区内部信息时会先问你，给新的人写信前也会先问你。",
+        "never": "给任何人写信都不询问。如果工作由陌生人的邮件引起，用到工作区内部信息的回复以及其他任何操作，仍会先问你。",
         "always": "每封邮件发出前都会问你。"
       },
       "strangers": "给陌生人的回复可能会用到 {{name}} 的指令和 {{org}} 的描述中的内容。",
@@ -4331,6 +4350,8 @@
     "projectHelp": "不同项目的智能体不会相互呼叫。",
     "projectPlaceholder": "移动应用",
     "otherProjects": "可以呼叫其他项目的智能体",
+    "callPeople": "紧急时可以给成员打电话",
+    "callPeopleHelp": "关闭后，只有被要求时才会打电话。",
     "peopleNote": "这些限制从不拦下人要求的事。",
     "failed": "无法保存。请重试。"
   },
@@ -4526,6 +4547,7 @@
     "sentTeam": "已发送给负责 {{name}} 的人。获准后 {{name}} 会在这里回复。",
     "denied": "{{name}} 不会回复这条消息。",
     "composer": "{{name}} 还不会回复你。发送后可以请求对话。",
+    "nobodyHere": "这里还没有智能体会回复你。提及其中一个即可查看原因。",
     "requestTitle": "{{person}} 想和 {{name}} 对话",
     "requestSub": "还不在“谁可以对话”中。",
     "once": "这次回复",
@@ -4639,6 +4661,8 @@
       "changed_set_my_status": "设置了你的状态：<b>{{what}}</b>",
       "changed_set_notifications_on": "开启了你的 <b>{{category}}</b> 通知",
       "changed_set_notifications_off": "关闭了你的 <b>{{category}}</b> 通知",
+      "changed_set_notifications_calls_on": "现在智能体可以在<b>紧急时</b>给你打电话",
+      "changed_set_notifications_calls_off": "现在智能体只在<b>你要求时</b>给你打电话",
       "changed_set_my_timezone": "把你的时区设为 <b>{{timezone}}</b>",
       "changed_set_my_timezone_workspace": "你的时区重新跟随工作区",
       "changed_set_computer_help": "<b>{{computer}}</b> 现在会在智能体的电脑已满或不在线时帮忙",
@@ -5224,6 +5248,7 @@
     "endedPersonLeft": "{{person}} 在回复前离开了工作区。",
     "endedClosed": "此请求在有人回复前已关闭。如果仍然需要，请再次让 {{agent}} 请求。",
     "seeNewer": "查看更新的请求",
+    "againBody": "@{{handle}} “{{title}}”在我回复之前已过期。请再次向我请求。",
     "computerAway": "{{agent}} 的电脑目前没有响应。此请求在 {{time}} 前保持开放。请稍后重试。",
     "computerPaused": "{{agent}} 的电脑已被所有者暂停。此请求在 {{time}} 前保持开放。",
     "insecureContext": "此页面不是通过 https 打开的,因此浏览器无法锁定密钥。请通过 https://(或 localhost)打开。",
@@ -5826,8 +5851,11 @@
     "trigger": {
       "from": "回复 {{name}}",
       "plain": "回复一条消息",
-      "open": "在对话中打开"
+      "open": "在对话中打开",
+      "email": "来自 {{from}} 的邮件"
     },
+    "readIt": "阅读",
+    "mayHoldInside": "这里可能用到了 {{org}} 的内部信息。请先阅读再批准。",
     "command": "命令",
     "commandIn": "{{language}} 命令",
     "notNow": "暂不",
@@ -5864,8 +5892,8 @@
       "several_other": "批准这 {{count}} 项及以后的同类请求，任何值都适用。",
       "off": {
         "level": "{{name}} 设为“始终询问”。",
-        "mail": "邮件操作每次都需要你同意。",
-        "outside": "来自 Webhook 或集成应用：仅限这一次。",
+        "mail": "邮件每次都需要你同意。可在“应用”中的邮箱设置里更改。",
+        "outside": "来自邮件、Webhook 或集成应用：仅限这一次。",
         "asked": "{{name}} 特意请求了这次同意。",
         "once": "此请求仅限这一次。",
         "cover": "你在代人审批，仅限这一次。",
@@ -6433,6 +6461,7 @@
     "refusePlaceholder": "可选",
     "refuseLearn": "会成为 {{name}} 记忆中的一条经验",
     "refuseLearn_female": "会成为 {{name}} 记忆中的一条经验",
+    "refuseEmailHelp": "{{name}} 会重写并再次问你。不写备注则不会发送任何内容。",
     "back": "返回",
     "refuseConfirm": "拒绝并说明",
     "refused": "已拒绝。{{name}} 知道原因了。",
@@ -7621,6 +7650,9 @@
     "unpin": "取消置顶",
     "archive": "归档",
     "restore": "恢复",
+    "archivedMany_other": "已归档 {{count}} 条记忆。",
+    "restoredMany_other": "已恢复 {{count}} 条记忆。",
+    "manyFailed_other": "{{count}} 条记忆没有变化。",
     "actions": {
       "decision": "此决定的操作",
       "fact": "此事实的操作",
@@ -9483,6 +9515,7 @@
     "activity": "动态",
     "noActivity": "还没有内容。",
     "discussion": "讨论",
+    "unreadElsewhere_other": "有 {{count}} 个含未读消息的任务未在此处显示。",
     "conversation": {
       "button": "对话",
       "toggle_other": "对话，{{count}} 条消息",
@@ -9571,6 +9604,10 @@
     }
   },
   "routines": {
+    "order": {
+      "next": "下次运行",
+      "used": "本周使用最多"
+    },
     "resume": "恢复",
     "pause": "暂停",
     "edit": "编辑",
@@ -11263,15 +11300,18 @@
       "once": "一次，在 {{date}}",
       "minutely_other": "每 {{count}} 分钟",
       "hourly_other": "每 {{count}} 小时",
+      "minutes": "第 {{minutes}} 分钟",
       "daily_other": "每 {{count}} 天",
       "businessDays": "周一至周五",
       "weekly_other": "每 {{count}} 周",
       "monthly_other": "每 {{count}} 个月",
       "monthDay": "{{every}}的第 {{day}} 天",
+      "monthDays": "{{every}}的第 {{days}} 天",
       "lastDay": "{{every}}的最后一天",
       "nth": "{{every}}的{{nth}}{{weekday}}",
       "lastBusiness": "{{every}}的最后一个工作日",
       "yearly_other": "每 {{count}} 年的 {{date}}",
+      "yearlyIn_other": "每 {{count}} 年，{{months}}",
       "at": "{{times}}",
       "from": "从 {{time}} 开始",
       "until": "直到 {{date}}",
@@ -12056,9 +12096,9 @@
       "renameTitle": "重命名 {{label}}",
       "nameLabel": "名称",
       "disconnectTitle": "断开 {{label}}？",
-      "disconnectAgents_other": "{{agents}} 将不再用它思考。{{computer}} 会退出该账号。",
-      "disconnectNone": "{{computer}} 会退出该账号。",
-      "disconnectMoves_other": "{{agents}} 将改用 {{next}}。{{computer}} 会退出该账号。",
+      "disconnectAgents_other": "{{agents}} 将不再用它思考。{{computer}} 会退出该账号并删除保存的登录。",
+      "disconnectNone": "{{computer}} 会退出该账号并删除保存的登录。",
+      "disconnectMoves_other": "{{agents}} 将改用 {{next}}。{{computer}} 会退出该账号并删除保存的登录。",
       "disconnected": "{{label}} 已断开。",
       "useFor": "也用于 {{name}}",
       "useFor_female": "也用于 {{name}}",
@@ -12246,6 +12286,7 @@
     "pcText": "在 {{name}} 的电脑上运行",
     "pcText_female": "在 {{name}} 的电脑上运行",
     "pcInsert": "在你的电脑上运行：",
+    "skillInsert": "使用“{{name}}”技能来",
     "add": {
       "button": "添加",
       "tipAttach": "附件",
@@ -14533,6 +14574,7 @@
     "purged": "“{{title}}”已永久删除",
     "trashBy": "{{name}} · 删除于 {{when}}",
     "goneIn_other": "{{count}} 天后清除",
+    "goneOn": "将于 {{date}} 永久移除",
     "fileBadge": "文件",
     "folders": "文件夹",
     "folder": "文件夹",
@@ -14908,6 +14950,7 @@
   },
   "meetingGoogle": {
     "offer": "连接一次 Google，Lodi 就能在每场 Meet 中认出你。",
+    "after": "Lodi 无法确认是谁提出的请求。如果是你，请连接 Google。",
     "connect": "连接 Google",
     "connected": "已连接。Lodi 能在 Google Meet 中认出你。",
     "known": "Lodi 通过 {{email}} 认出你。",
@@ -14988,6 +15031,8 @@
     "loading": "正在加载仓库…",
     "unavailable": "暂时无法列出仓库，请稍后重试。",
     "truncated": "有些账号的仓库太多，无法在这里全部列出：请按名称搜索。",
+    "appOnly": "GitHub 仓库中，这里只显示安装了 agentes.chat 应用的仓库。要使用你参与的其他仓库，请连接 GitHub 账号。",
+    "appOnlyAsk": "GitHub 仓库中，这里只显示安装了 agentes.chat 应用的仓库。要使用你参与的其他仓库，请联系应用管理员连接 GitHub 账号。",
     "realTitle": "仓库限制会被严格执行。",
     "realText": "在列表之外，{{name}} 不会下载或推送代码，也不会创建 PR。他会在聊天中说明，并告诉你谁可以允许。",
     "realText_female": "在列表之外，{{name}} 不会下载或推送代码，也不会创建 PR。她会在聊天中说明，并告诉你谁可以允许。",
@@ -15112,8 +15157,7 @@
       "can": "智能体将能做什么",
       "addAccount": "添加另一个账号",
       "accountsText": "每个账号都有自己的智能体和权限级别。",
-      "reconnect": "重新连接",
-      "replaceText": "替换当前的登录，使用者保持不变。"
+      "reconnect": "重新连接"
     },
     "can": {
       "github": {
@@ -16553,6 +16597,7 @@
       "mouse_move": "移动鼠标",
       "screenshot": "截取屏幕",
       "send_dm": "发送私信",
+      "call_person": "给某人打电话",
       "read_conversation": "读取对话",
       "read_call_transcript": "读取通话记录",
       "add_agent_to_channel": "向频道添加智能体",
@@ -16961,6 +17006,7 @@
       "refused": "服务器没有接受这些标头。请检查它们的值，或用 API 密钥连接。"
     },
     "replace": "替换当前的登录，使用者保持不变。",
+    "replaceAccount": "替换 {{account}} 的登录，使用者保持不变。",
     "replaceUnchecked": "请登录与之前相同的账号。我们无法核实是哪个账号，使用者保持不变。",
     "newAccountUnchecked": "请登录一个尚未连接的账号，我们无法核实。",
     "addTitle": "另一个 {{name}} 账号",
@@ -17548,6 +17594,9 @@
     "uploadVersion": "上传新版本",
     "uploadingVersion": "正在上传…",
     "tooLarge": "“{{name}}”超过 {{max}}，这是单个文件的上限。",
+    "folderFull": "这个文件夹里的文件太多，这里放不下。请压缩成 .zip 后再添加。",
+    "folderEmpty": "这个文件夹里没有可添加的文件。",
+    "folderUnread": "这个文件夹里有内容无法读取，因此没有添加任何文件。请检查其中的文件能否在你的电脑上打开。",
     "dropHint": "松开即可上传到 Drive",
     "previewLoading": "正在加载预览…",
     "previewFailed": "无法显示预览，请下载文件后打开。",
@@ -19688,6 +19737,7 @@
       "manageHelp": "也会为你更改智能体、例行工作、频道和设置，但仅限你的权限允许的范围。",
       "read": "只读",
       "readHelp": "查看智能体、频道、Wiki 页面和回复，不发送任何内容。",
+      "never": "它能做的绝不会超出你能做的。",
       "neverLine": "绝不会超出你自己能做的范围：不会决定你无法决定的审批，不会更改你的权限不允许更改的内容，也不会看到你看不到的内容。",
       "startedNow": "只有当你刚刚发起这个连接时，才继续。",
       "startedIn": "只有当你刚刚在 {{app}} 中发起这个连接时，才继续。",
@@ -20064,7 +20114,7 @@
       "usage": "工作区的 AI 账号,以及每个人和每个智能体的用量。",
       "audit": "智能体在对话之外做了什么，以及人们改了什么。",
       "import": "从其他应用或工作区导入智能体，或把这个带走。",
-      "billing": "套餐、银行卡和账单都在应用外的我们的页面上。",
+      "billing": "可在我们的账单页面更换银行卡、获取账单或取消订阅。",
       "media": "对话中可以发送的内容，以及智能体的 GIF 和贴纸。",
       "email": "智能体自己的邮箱地址。",
       "voice": "对话中的语音消息，以及由谁把语音转成文字。",
@@ -21436,6 +21486,7 @@
         "deletingBranches": "删除了分支",
         "postingMessage": "发布了一条消息",
         "sendingDm": "发送了一条私信",
+        "callingPerson": "给某人打了电话",
         "settingStatus": "更新了自己的状态",
         "settingReplyStyle": "调整了回复方式",
         "settingVoice": "换了声音",
@@ -21581,6 +21632,7 @@
       "deletingBranches": "删除分支",
       "postingMessage": "发布消息",
       "sendingDm": "发送私信",
+      "callingPerson": "正在给某人打电话",
       "settingStatus": "更新自己的状态",
       "settingReplyStyle": "调整回复方式",
       "settingVoice": "正在换声音",
@@ -21663,6 +21715,8 @@
       "call_meeting": "{{name}}：外部会议",
       "meeting_invite": "{{name}}：会议邀请",
       "call_voice_capped": "本月的语音时间已用完。此通话中的智能体会继续倾听、记录，并在这里的聊天中回复。语音将于 {{date}} 恢复。",
+      "call_missed": "未接来电",
+      "call_answered": "已接来电",
       "routine_declined": "好的，这次我不运行。下次运行时间：{{when}}。",
       "routine_declinedNoNext": "好的，这次我不运行。",
       "lodi_slowed": "我注意到每日摘要对你没什么帮助，所以我会少发一些。有需要你处理的事时，我仍会当天告诉你。",
@@ -21766,6 +21820,7 @@
       "no_ai_plan_unattended": "我没有回复：这个请求不是由人发出的，而工作区的套餐只回复其所有者。",
       "no_ai_runner_outdated": "我现在无法回复：我的套餐所在电脑上的程序需要更新。",
       "no_ai_plan_tools": "我停下了：我套餐的 AI 试图使用 agentes.chat 之外的工具。",
+      "no_ai_plan_toolsWhy": "我停下了：我套餐的 AI 试图使用 agentes.chat 之外的工具（{{why}}）。",
       "no_ai_model_limit": "我现在无法回答：{{model}} 已达到它在我套餐中的自身上限。",
       "no_ai_model_region": "我无法回答：{{model}} 需要在 OpenCode 中开启 Global 区域（Settings › Privacy）。",
       "no_ai_model_off": "我无法回复：OpenCode 拒绝了用我的密钥调用 {{model}}。请在 OpenCode 中开启该模型或账号，或更换我的模型。",
@@ -23967,6 +24022,7 @@
       "sees": "可查看",
       "none": "不可查看",
       "addRole": "添加角色",
+      "admins": "管理员也能查看和编辑。",
       "save": "保存",
       "nowWorkspace": "“{{title}}”现在属于工作区",
       "nowPrivate": "现在只有你能看到“{{title}}”",
@@ -26859,7 +26915,8 @@
       "place": "{{place}} 中的语音通话",
       "dm": "语音通话",
       "decline": "拒绝",
-      "answer": "接听"
+      "answer": "接听",
+      "over": "此通话已停止响铃。"
     },
     "stillHere": {
       "title": "还在吗？",
@@ -26875,6 +26932,18 @@
       "removed": "你已被移出通话。",
       "again": "再次呼叫",
       "joinHere": "在此加入"
+    },
+    "missed": {
+      "noAnswer": "无人接听",
+      "callBack": "回拨",
+      "declined": "已拒绝的来电",
+      "why": "{{said}}。{{reason}}",
+      "asked": "你要求过：“{{words}}”"
+    },
+    "dontCall": {
+      "ask": "别再为这件事打给我",
+      "done": "不会再为这件事来电",
+      "undo": "撤销"
     },
     "problem": {
       "micBlocked": "此网站的麦克风已被阻止。请在浏览器的网站设置中允许，然后重试。",
@@ -26929,6 +26998,7 @@
       "cantTell": "我无法确认是谁在提出请求，所以不能在这里打开它。",
       "cantTellYet": "我无法确认是谁在提出请求，所以不能在这里打开工作区里的任何内容。如果你是团队成员，请在应用中连接 Google，我就能认出你。",
       "whoSpoke": "我没听出是谁说的。可以再说一遍吗？",
+      "cantTellTeams": "在 Teams 中我无法分辨谁是谁，所以不能在这里打开它。请在应用中问我。",
       "needsYes": "这需要你在应用里同意。",
       "failed": "没有成功。原因在应用里。",
       "inApp": "我把答案留在应用里了。",
@@ -26979,6 +27049,7 @@
     "waiting": "Lodi 正在请求加入。主持人需要让 Lodi 进来。",
     "admitMeet": "在 Meet 中打开人员列表。Lodi AI 在可能有风险的分组里：点按旁边的 ⋮，然后允许加入。",
     "admitTeams": "在 Teams 中，从大厅让 Lodi AI 进来。也看看可疑参与者的列表。",
+    "teamsUnknown": "在 Teams 中，Lodi 无法分辨谁是谁。请改在这里提出。",
     "in": "Lodi 在会议中",
     "sees": "会议中显示的是 <b>{{what}}</b>",
     "screenOf": "{{name}} 的屏幕",

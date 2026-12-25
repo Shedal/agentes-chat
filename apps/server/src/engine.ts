@@ -61,6 +61,7 @@ import {
   createBrowserLive,
   createBrowserToolSource,
   createCalendarToolSource,
+  createCallPersonToolSource,
   createCallVoiceToolSource,
   createCaptchaReports,
   createChatToolSource,
@@ -210,7 +211,13 @@ import {
   withComposio,
   withJudgeFallback,
 } from "@agenteschat/engine";
-import { createOpenAIEmbeddings, createVoyageEmbeddings, type ModelProvider } from "@agenteschat/providers";
+import {
+  createOpenAIEmbeddings,
+  createVoyageEmbeddings,
+  DEFAULT_OPENAI_EMBEDDING_MODEL,
+  embeddingFallbackRefusal,
+  type ModelProvider,
+} from "@agenteschat/providers";
 import { type AppleTokenRevoker, appleTokenRevoker } from "./auth";
 import { hookConfig } from "./routes/app/context";
 import { releaseOf, version } from "./version";
@@ -280,6 +287,30 @@ export const cliReleaseSettingsOf = (config: Config): CliReleaseSettings => ({
   channel: config.CLI_CHANNEL,
 });
 
+/** The embeddings servers the settings name; undefined when they name none, and search goes on words alone. */
+export function embeddingsOf(config: Config): GatewayEmbeddings | undefined {
+  const model = config.EMBEDDING_MODEL;
+  const tuning = { kinds: config.EMBEDDINGS_KINDS, queryTimeoutMs: config.EMBEDDINGS_QUERY_TIMEOUT_MS };
+  if (config.EMBEDDINGS_PROVIDER === "voyage" && config.VOYAGE_API_KEY)
+    return { provider: createVoyageEmbeddings({ model }), apiKey: config.VOYAGE_API_KEY, ...tuning };
+  if (config.EMBEDDINGS_PROVIDER !== "openai" || !config.EMBEDDINGS_URL) return undefined;
+  const url = config.EMBEDDINGS_FALLBACK_URL;
+  const servedAs = config.EMBEDDINGS_FALLBACK_MODEL ?? model ?? DEFAULT_OPENAI_EMBEDDING_MODEL;
+  return {
+    provider: createOpenAIEmbeddings({ url: config.EMBEDDINGS_URL, model }),
+    apiKey: config.EMBEDDINGS_API_KEY ?? "",
+    ...(url && !embeddingFallbackRefusal(model, servedAs)
+      ? {
+          fallback: {
+            provider: createOpenAIEmbeddings({ url, model, servedAs }),
+            apiKey: config.EMBEDDINGS_FALLBACK_API_KEY ?? "",
+          },
+        }
+      : {}),
+    ...tuning,
+  };
+}
+
 /**
  * Wires the engine the same way for the server and the tests: Model Gateway
  * (budgets, embeddings), Tool Gateway (connectors + context tools + extra
@@ -288,22 +319,7 @@ export const cliReleaseSettingsOf = (config: Config): CliReleaseSettings => ({
 export function buildEngine(o: EngineOptions) {
   const { db, config, adapters } = o;
   const keyWrappers = [adapters.keyWrapper];
-  const tuning = { kinds: config.EMBEDDINGS_KINDS, queryTimeoutMs: config.EMBEDDINGS_QUERY_TIMEOUT_MS };
-  const embeddings: GatewayEmbeddings | undefined =
-    o.embeddings ??
-    (config.EMBEDDINGS_PROVIDER === "voyage" && config.VOYAGE_API_KEY
-      ? {
-          provider: createVoyageEmbeddings({ model: config.EMBEDDING_MODEL }),
-          apiKey: config.VOYAGE_API_KEY,
-          ...tuning,
-        }
-      : config.EMBEDDINGS_PROVIDER === "openai" && config.EMBEDDINGS_URL
-        ? {
-            provider: createOpenAIEmbeddings({ url: config.EMBEDDINGS_URL, model: config.EMBEDDING_MODEL }),
-            apiKey: config.EMBEDDINGS_API_KEY ?? "",
-            ...tuning,
-          }
-        : undefined);
+  const embeddings = o.embeddings ?? embeddingsOf(config);
   const gateway = createModelGateway({
     db,
     keyWrappers,
@@ -439,6 +455,7 @@ export function buildEngine(o: EngineOptions) {
     errors: o.errors,
     keyWrappers,
     cliReleases,
+    handsOver: config.SHUTDOWN_HANDOVER_MS > 0,
   });
   // The plans signed in on people's computers check a change where no key or judge can.
   context.plans = machineHub;
@@ -618,6 +635,8 @@ export function buildEngine(o: EngineOptions) {
         : []),
       // The right hand in meetings held elsewhere: `calls` is made below, from the same parts as these tools.
       ...(adapters.voice ? [createMeetingToolSource(() => calls)] : []),
+      // An agent rings a person, in the workspaces the voice service lists for it (ADR 0298).
+      ...(adapters.voice ? [createCallPersonToolSource(() => calls)] : []),
       // The agents' own line on their commits, off or on again when a person asks any agent (ADR 0156).
       createCoAuthorToolSource(),
       // A person's feedback, sent by the agent they asked or offered by it when the app fails, where the server takes
@@ -884,6 +903,7 @@ export function buildEngine(o: EngineOptions) {
       browserLive.hubHooks.closed(machineId);
       desktopPointers.closed(machineId);
     },
+    watched: (machineId) => browserLive.watchingOn(machineId) || streams.some((s) => s.machineId === machineId),
   });
   // agentes.chat Cloud reads the screen's text while a person is in control (ADR 0076); a self-hosted server never.
   const sessions = config.SESSION_SCREENING ? createSessionScreening({ db, hub: machineHub, log: o.log }) : null;
@@ -1122,6 +1142,7 @@ export function buildEngine(o: EngineOptions) {
         db,
         pubsub: adapters.pubsub,
         voice: adapters.voice,
+        presence: adapters.presence,
         hub: machineHub,
         gateway,
         replyModel: (orgId) => smallModelFor({ db, gateway }, orgId, smallModels),

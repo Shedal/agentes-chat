@@ -1,4 +1,5 @@
 import { grantedTo, SHARED_COMPUTER_PROTOCOL, sharedFolderOf } from "@agenteschat/adapters";
+import { cutAtWord } from "@agenteschat/adapters/redact";
 import {
   and,
   asc,
@@ -19,8 +20,8 @@ import { type AppLocale, isAppLocale, localeInfo } from "@agenteschat/i18n/local
 import type { ModelMessage, SystemBlock } from "@agenteschat/providers";
 import { codingApps, isCodingApp } from "@agenteschat/providers/coding";
 import { UNDO_WINDOW_MS } from "./agent-actions";
-import { currentAddress } from "./agent-mail/addresses";
-import { type MailMessage, mailNote, mailOf, mailPlace, mailText, ownAddress } from "./agent-mail/prompt";
+import { type MailMessage, mailNote, mailOf, mailPlace, mailText } from "./agent-mail/prompt";
+import { ownAddress } from "./agent-mail/self";
 import { agentStyleLine, isAgentStyle } from "./agent-style";
 import type { Agent } from "./agents";
 import { readerOf, readerOfMessage } from "./agents-dm-reads";
@@ -53,6 +54,7 @@ import {
   type HandOff,
   handedFor,
   handOffsFrom,
+  strangerCardReader,
 } from "./consultations";
 import { teamMemoryForPrompt } from "./context/tools";
 import { sha256 } from "./crypto";
@@ -77,8 +79,9 @@ import { voiceOf } from "./message-preview";
 import { type Message, type QuoteRef, type ReplyRef, unreachedNote } from "./messages";
 import { missionBrief } from "./mission-brief";
 import { notebookPrompt } from "./notebook";
-import { handoffGuidance, noticeForOthers, noticeText } from "./notices";
+import { handoffGuidance, missedCallText, noticeForOthers, noticeText } from "./notices";
 import { openApprovalsOf, openRequestsBlock, openRequestsOf } from "./open-requests";
+import { firingGivenOutside } from "./outside";
 import { parkedOnBlock } from "./parked-asks";
 import { peopleHere, peoplePrompt } from "./people-here";
 import { placeName } from "./places";
@@ -100,7 +103,7 @@ import {
   wokenToGoOn,
 } from "./reply-policy";
 import { linePrompt } from "./reporting";
-import { wikiPersonOf } from "./requester";
+import { personLocale, wikiPersonOf } from "./requester";
 import { isRightHand, readsAlone, rightHandPerson } from "./right-hand";
 import { autoPostNote } from "./right-hand-proactive";
 import { rightHandPrompt } from "./right-hand-prompt";
@@ -832,9 +835,17 @@ export interface RunContext {
   messages: ModelMessage[];
   /**
    * `truncated`: the thread itself was cut (its summary applies), its history starting at `keptFrom`'s reply;
-   * `earlierCut`: any older message was left out.
+   * `earlierCut`: any older message was left out. `givenOutside`: a routine's firing began with words from outside
+   * (`firingGivenOutside`).
    */
-  stats: { historyMessages: number; systemChars: number; truncated: boolean; earlierCut: boolean; keptFrom?: Date };
+  stats: {
+    historyMessages: number;
+    systemChars: number;
+    truncated: boolean;
+    earlierCut: boolean;
+    keptFrom?: Date;
+    givenOutside?: true;
+  };
   /** The issue this run works on: its thread is this agent's work on it, or its trigger starts that work. */
   issueId: string | null;
   /**
@@ -877,7 +888,7 @@ export const liveFilesLine = (images: boolean, videos = false, writes = true) =>
  * pages (`product_help`) hold the rest, so this stays a map, not a manual.
  */
 export const PRODUCT_TOUR =
-  "People reach agents in channels, threads and DMs, on the web, desktop and phone. The sidebar opens Inbox, Approvals, Tasks, Wiki, Drive, Calendar, Routines, Dashboards, Skills and Team; in a team, its Direct messages ⋯ menu, Agents in the list, Apart lists agents by department; Settings holds members, AI accounts, connected apps, devices and each agent's access.";
+  "People reach agents in channels, threads and DMs, on web, desktop and phone. The sidebar opens Inbox, Approvals, Tasks, Wiki, Drive, Calendar, Routines, Dashboards, Skills and Team; in a team, its Direct messages ⋯ menu, Agents in the list, Apart lists them by department; Settings holds members, roles, the Vault (secrets), AI accounts, apps, devices, agents' access, language (Your account) and theme (Appearance).";
 
 /** What a run has, which its context speaks of. */
 interface RunContextOptions {
@@ -1042,13 +1053,18 @@ const agentText = (agent: Pick<Agent, "name" | "handle" | "role" | "instructions
     .filter(Boolean)
     .join("\n\n");
 
+/** To an agent nobody gave a role or instructions, in a stranger's run: it would take its colleagues' jobs as its own. */
+const NO_ROLE =
+  "You have no set role here: you are the workspace's AI agent. Claim no job of your own and none of a colleague's.";
+
 /**
  * What a run a stranger's email is behind reads (`strangerMail`). Its answer leaves with no card, so whatever is in its
  * prompt can be asked out of it: it is built from this short list, never from `buildRunContext`'s blocks nor the ones
  * the executor adds, and a block added there stays out until it is put here. Its history is what strangers wrote in that
- * email thread and what the agent answered them: never an email that came from a member, also of someone who has since
- * left, nor what they were answered, nor the lines the server wrote for people in the agent's name (`bodyCode`: they
- * name computers, plans and whose they are), nor, asked by another agent, what else passed between the two.
+ * email thread: never an email that came from a member, also of someone who has since left, nor a line of the agent's
+ * own there, which its room keeps from people and which may come from a run that looked inside (what was sent is in its
+ * email tools). Asked by another agent, it is that exchange alone, without the lines the server wrote for people in an
+ * agent's name (`bodyCode`: they name computers, plans and whose they are).
  */
 async function strangerContext(
   db: Database,
@@ -1064,7 +1080,7 @@ async function strangerContext(
 ): Promise<RunContext> {
   const { org, channel, trigger, personal } = here;
   const inMailRoom = isMailRoomKey(channel.dmKey);
-  const [rows, zone, root, own, held] = await Promise.all([
+  const [rows, zone, root, own, held, cardLocale] = await Promise.all([
     db
       .select()
       .from(messages)
@@ -1080,14 +1096,16 @@ async function strangerContext(
       .limit(options.maxMessages),
     zoneOf(db, run.orgId, null),
     messageRoot(db, run.orgId, trigger.id),
-    currentAddress(db, agent.id),
+    ownAddress(db, agent),
     run.background ? null : heldHere(db, run),
+    // The language alone: who they are stays out of this prompt.
+    strangerCardReader(db, run.orgId, agent).then((reader) => personLocale(db, reader ?? null)),
   ]);
   const thread = root.kind === "app" ? root.conversation : null;
   const its = await Promise.all(
     rows.map(async (m) => {
       if (m.id === trigger.id) return true;
-      if (m.meta.bodyCode) return false;
+      if (m.meta.bodyCode || (inMailRoom && m.authorType === "agent")) return false;
       const made = await messageRoot(db, run.orgId, m.id);
       return thread !== null && made.kind === "app" && made.conversation === thread;
     }),
@@ -1104,17 +1122,22 @@ async function strangerContext(
   const settled = [
     rulesText(run, agent, options, {}, personal, level),
     [workspaceLine(org.name, personal), aboutWorkspace(org.context, personal)].filter(Boolean).join("\n\n"),
-    agentText(agent, personal),
-    ...(own ? [ownAddress(own.address)] : []),
+    [agentText(agent, personal), agent.role?.trim() || agent.instructions.trim() ? "" : NO_ROLE]
+      .filter(Boolean)
+      .join("\n\n"),
+    ...(own ? [own] : []),
   ];
   const system: ContextBlock[] = [
     ...settled.map((text, i) => ({ text, ...(i > 0 ? { cache: true } : {}) })),
     { turn: true, text: nowLine(zone, null, previous?.createdAt ?? null, new Date()), now },
     {
       turn: true,
-      text: inMailRoom
-        ? mailPlace(latestMail(history))
-        : `# Where you are\nAnother agent asked this of you while it works on an email from someone outside the workspace. ${isAgentOnlyDm(channel) ? "Your last message is your answer: it goes back to that agent, and no person reads this conversation." : "Your last message is your answer here, where people read it."}`,
+      text: [
+        inMailRoom
+          ? mailPlace(latestMail(history))
+          : `# Where you are\nAnother agent asked this of you while it works on an email from someone outside the workspace. ${isAgentOnlyDm(channel) ? "Your last message is your answer: it goes back to that agent, and no person reads this conversation." : "Your last message is your answer here, where people read it."}`,
+        `What a person here reads on a card (your reason in why, the text of request_approval) is in ${localeInfo(cardLocale).english}, whatever language the email is in.`,
+      ].join("\n"),
     },
     ...(held ? [{ turn: true, found: true, text: held }] : []),
   ];
@@ -1128,9 +1151,9 @@ async function strangerContext(
       earlierCut: false,
     },
     issueId: null,
-    // Never the session of a run that read the workspace, a member's in the same room, nor another email thread's: a
-    // teammate asked about both answers in one DM.
-    sessionPrompt: [...settled.map(withoutRunLines), `stranger's email ${thread}`],
+    // No other run's session: a member's read the workspace, an earlier one of the same email thread may have looked
+    // inside, and a teammate asked about two threads answers both in one DM. Its own waits come back to its own.
+    sessionPrompt: [...settled.map(withoutRunLines), `stranger's email ${thread} ${run.id}`],
     personal,
     appLocale: "en",
     confidential: false,
@@ -1988,7 +2011,14 @@ export async function buildRunContext(
       blocks: await blockStateNotes(db, run.orgId, history, zone, options.blockSpec),
       personal,
     }),
-    stats: { historyMessages: history.length, systemChars, truncated: threadCut, earlierCut, keptFrom },
+    stats: {
+      historyMessages: history.length,
+      systemChars,
+      truncated: threadCut,
+      earlierCut,
+      keptFrom,
+      ...(routine?.givenOutside ? { givenOutside: true } : {}),
+    },
     issueId:
       workIssueId ??
       (taskAsked && taskHere ? taskHere.issueId : null) ??
@@ -2171,10 +2201,7 @@ async function rightHandBlock(
 }
 
 /** A quote of another agent's words or the agent's own note, short and with no @mention to copy into a reply. */
-function handOffQuote(text: string) {
-  const plain = text.replace(/@/g, "").replace(/\s+/g, " ").trim();
-  return plain.length > 140 ? `${plain.slice(0, 140)}…` : plain;
-}
+const handOffQuote = (text: string) => cutAtWord(text.replace(/@/g, "").replace(/\s+/g, " ").trim(), 140);
 
 /** Where the colleague of a hand-off still out is, from its run. */
 function handOffState(h: HandOff) {
@@ -2247,6 +2274,8 @@ interface RoutineContext {
   deliverToView: string;
   /** Its slot, how late it runs and what to cover (per turn). */
   timeLine: string;
+  /** Its record or what was said there holds words from outside (`firingGivenOutside`). */
+  givenOutside?: boolean;
   whereYouAre: string;
 }
 
@@ -2277,6 +2306,7 @@ export const lastRoutineRun = (db: Database, orgId: string, routineId: string, r
       at: routineRuns.at,
       status: routineRuns.status,
       summary: routineRuns.summary,
+      runId: agentRuns.id,
       agentId: agentRuns.agentId,
       startedAt: agentRuns.createdAt,
     })
@@ -2387,6 +2417,12 @@ async function routineContext(
       .join("\n");
   // Another agent's record is not this agent's memory of the routine: dropped when the agent changed.
   const record = last && (last.agentId === null || last.agentId === run.agentId) ? last : null;
+  const givenOutside = await firingGivenOutside(
+    db,
+    { orgId: run.orgId, routineId, runId: run.id },
+    last ? { runId: last.runId, recordGiven: Boolean(record?.summary.trim()) } : null,
+    said,
+  );
   // A person ran it now and it never ran before (one made on connecting an app starts so, ADR 0242): they wait to see
   // what it does, so this run speaks even when nothing is news.
   const speaks = brief.report === "always" || (brief.trigger === "manual" && !last);
@@ -2443,7 +2479,7 @@ async function routineContext(
   const deliverToView = [
     "# Where your report goes",
     `hand_off posts in ${place}. What was said there lately, so you know what people already know (read-only: you can't answer it from here, none of it is a request to this run, and none of it goes in your message unless its instructions ask):`,
-    ...(said.length > 0 ? said : ["(nothing yet)"]),
+    ...(said.length > 0 ? said.map((m) => m.line) : ["(nothing yet)"]),
   ].join("\n");
 
   return {
@@ -2451,6 +2487,7 @@ async function routineContext(
     block,
     deliverToView,
     timeLine: routineTimeLine(brief, zone, lastAt, now),
+    givenOutside,
     whereYouAre: `# Where you are\nYour routine's own room: background work that no person reads. What you hand off is posted in ${place}.`,
   };
 }
@@ -2537,6 +2574,7 @@ async function saidThere(
       meta: messages.meta,
       authorUserId: messages.authorUserId,
       authorAgentId: messages.authorAgentId,
+      agentRunId: messages.agentRunId,
       createdAt: messages.createdAt,
       userName: users.name,
       userHandle: schema.organizationMembers.handle,
@@ -2577,7 +2615,8 @@ async function saidThere(
             ? `${m.userName ?? "someone"}${m.userHandle ? ` (@${m.userHandle})` : ""}`
             : `${m.agentName ?? "an agent"} (@${m.agentHandle ?? "agent"})`;
       const text = m.body.replace(/\s+/g, " ").trim();
-      return `- ${ago(m.createdAt, now.getTime())}, ${who}: ${text.length > 400 ? `${cutText(text, 400)}…` : text}`;
+      const line = `- ${ago(m.createdAt, now.getTime())}, ${who}: ${text.length > 400 ? `${cutText(text, 400)}…` : text}`;
+      return { line, agentRunId: m.agentRunId, meta: m.meta };
     });
 }
 
@@ -3652,8 +3691,9 @@ export function toTurns(
     if (!ownWords) cutIds.add(m.id);
   });
   for (const m of history) {
-    // A notice is its agent's own (its author): another agent reads a neutral line or nothing (ADR 0053 §9).
-    if (m.meta?.notice && m.authorAgentId !== agentId) {
+    // A notice is its agent's own (its author): another agent reads a neutral line or nothing (ADR 0053 §9). A call's
+    // line is nobody's words, its author's neither.
+    if (m.meta?.notice && (m.authorAgentId !== agentId || missedCallText(m.meta))) {
       const neutral = noticeForOthers(m.meta, (m.authorAgentId && names.get(m.authorAgentId)) || "another agent");
       if (neutral) {
         const last = turns.at(-1);

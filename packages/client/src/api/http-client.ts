@@ -429,6 +429,16 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       throw error;
     }
   };
+  // Every category this build has words for (`all=2`). A server from before that number refuses it: what it knows then.
+  const noticePrefs = async (orgId: string, init?: Parameters<typeof request>[1]): Promise<NoticePrefs> => {
+    const ask = (all: 1 | 2) => request<NoticePrefs>(`${org(orgId)}/notification-prefs?all=${all}`, init);
+    try {
+      return await ask(2);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 400) return ask(1);
+      throw error;
+    }
+  };
 
   return {
     actions: {
@@ -895,7 +905,12 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       start: (orgId, returnTo) =>
         request<{ authorizeUrl: string }>("/api/app/me/meeting-google", { json: { orgId, returnTo } }),
       unlink: () => request<void>("/api/app/me/meeting-google", { method: "DELETE" }),
-      skip: () => request<void>("/api/app/me/meeting-google/skip", { method: "POST" }),
+      offer: (orgId, callId) =>
+        request<{ on: "meeting" | "recap" | null }>(
+          `/api/app/me/meeting-google/offer?${new URLSearchParams({ orgId, callId })}`,
+        ),
+      skip: (orgId, callId) =>
+        request<void>(`/api/app/me/meeting-google/skip?${new URLSearchParams({ orgId, callId })}`, { method: "POST" }),
     },
     surfaces: {
       list: () => request<SurfaceLinks>("/api/app/me/surface-links"),
@@ -1493,12 +1508,13 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       list: async (orgId, filter = {}) =>
         (await request<{ approvals: Approval[] }>(`${org(orgId)}/approvals`, { query: filter })).approvals,
       get: (orgId, id) => request<Approval>(`${org(orgId)}/approvals/${enc(id)}`),
-      approve: (orgId, id, reason, always, via) =>
+      approve: (orgId, id, reason, always, via, read) =>
         request<Approval>(`${org(orgId)}/approvals/${enc(id)}/approve`, {
           json: {
             ...(reason ? { reason } : {}),
             ...(always === "everyone" ? { everyone: true } : always ? { always: true } : {}),
             ...(via ? { via } : {}),
+            ...(read ? { read: true } : {}),
           },
         }),
       refuse: (orgId, id, reason, via) =>
@@ -2424,9 +2440,8 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<{ ids: string[] }>(`${org(orgId)}/notifications/read-all`, { json: filter ? { filter } : {} }),
       doneAll: (orgId, filter) =>
         request<{ ids: string[] }>(`${org(orgId)}/notifications/done-all`, { json: filter ? { filter } : {} }),
-      prefs: (orgId) => request<NoticePrefs>(`${org(orgId)}/notification-prefs`),
-      setPref: (orgId, category, on) =>
-        request<NoticePrefs>(`${org(orgId)}/notification-prefs`, { method: "PUT", json: { category, on } }),
+      prefs: (orgId) => noticePrefs(orgId),
+      setPref: (orgId, category, on) => noticePrefs(orgId, { method: "PUT", json: { category, on } }),
       askAdmins: (orgId, ask) => request<{ sent: number }>(`${org(orgId)}/admin-asks`, { json: ask }),
       talkAsks: (orgId, channelId) => request<{ asks: TalkAsk[] }>(`${org(orgId)}/channels/${channelId}/talk-asks`),
       askToTalk: (orgId, input) => request<TalkAsk>(`${org(orgId)}/talk-asks`, { json: input }),

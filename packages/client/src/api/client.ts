@@ -722,8 +722,10 @@ export interface ApiClient {
      */
     start(orgId: string, returnTo?: string): Promise<{ authorizeUrl: string }>;
     unlink(): Promise<void>;
-    /** Not now: `offer` ends with the second. */
-    skip(): Promise<void>;
+    /** Which card of a Google Meet offers it to me, by the meeting's call. */
+    offer(orgId: string, callId: string): Promise<{ on: "meeting" | "recap" | null }>;
+    /** Not now, beside that call's meeting: `offer` ends with the second. */
+    skip(orgId: string, callId: string): Promise<void>;
   };
   /** Linking an outside chat surface to my account (ADR 0187). Per person, not per organization. */
   surfaces: {
@@ -1418,6 +1420,8 @@ export interface ApiClient {
       reason?: string,
       always?: boolean | "everyone",
       via?: string,
+      /** The person was shown the whole of it: a request that is `readFirst` takes it (else 409 `approval.read_first`). */
+      read?: boolean,
     ): Promise<Approval>;
     refuse(orgId: string, approvalId: string, reason?: string, via?: string): Promise<Approval>;
     /** Withdraws an action approved ahead before its time: its routine's run won't do it. */

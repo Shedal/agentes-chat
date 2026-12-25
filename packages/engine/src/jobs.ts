@@ -27,6 +27,7 @@ import { closePoll, POLL_CLOSE_JOB } from "./blocks";
 import { type BrakeReport, brakeWakes, callableAgents, LATER_JOB, notCallableWhy } from "./brakes";
 import { HANDOFF_REMIND_JOB, remindBrowserHandoff } from "./browser/handoff";
 import { typingLogFor } from "./burst";
+import { sayAgentOpening } from "./calls/agent-rings";
 import { sayRunAnswer } from "./calls/bridge";
 import { runCalendarJoins } from "./calls/calendar-joins";
 import {
@@ -164,7 +165,7 @@ import {
   sendProductDelete,
   sendProductEvents,
 } from "./product-events";
-import { deliverPush } from "./push";
+import { deliverPush, deliverRingOver } from "./push";
 import { reachOf, settleReach } from "./reach";
 import { routineCreatorOf } from "./requester";
 import { considerCard, RIGHT_HAND_DECIDE_JOB } from "./right-hand-approvals";
@@ -1169,7 +1170,8 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     },
     [CALL_SAY_JOB]: async (job) => {
       if (!deps.calls) return;
-      const { callId, agentId, runId, status, personId, text, handBack } = job.payload;
+      const { callId, agentId, runId, status, personId, text, handBack, opening } = job.payload;
+      if (opening === true) return sayAgentOpening(deps.calls, String(callId));
       await sayRunAnswer(deps.calls, {
         callId: String(callId),
         agentId: String(agentId),
@@ -1580,11 +1582,22 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
     },
     // A notification for a person's phones and browsers (ADR 0035, 0071): skipped if read, done or snoozed meanwhile.
     "push.send": async (job) => {
-      await deliverPush(
-        { db: deps.db, push: deps.push, webPush: deps.webPush, presence: deps.presence, server: deps.pushServer },
-        String(job.payload.notificationId),
-        { held: job.payload.held === true, ring: Number(job.payload.ring) || 0 },
-      );
+      const to = {
+        db: deps.db,
+        push: deps.push,
+        webPush: deps.webPush,
+        presence: deps.presence,
+        server: deps.pushServer,
+      };
+      const { notificationId, held, ring, only, line, over } = job.payload;
+      if (over === true) await deliverRingOver(to, String(notificationId));
+      else
+        await deliverPush(to, String(notificationId), {
+          held: held === true,
+          ring: Number(ring) || 0,
+          only: Array.isArray(only) ? only.map(String) : undefined,
+          line: line ? String(line) : undefined,
+        });
     },
     // The Live Activity of a person's agents at work, on their iPhones (ADR 0210): sent when what it shows changed.
     [LIVE_ACTIVITY_JOB]: async (job) => {

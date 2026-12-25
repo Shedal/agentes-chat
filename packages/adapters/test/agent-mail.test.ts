@@ -213,6 +213,7 @@ describe("receiving", () => {
       verdict: "clean",
       trust: "external",
       heldReason: null,
+      reasons: [],
       authentication: { spf: "pass", dkim: "pass", dmarc: "pass" },
       from: { address: "bia@example.com", name: "Bia Araújo" },
       soleFrom: true,
@@ -292,7 +293,7 @@ describe("receiving", () => {
     const { ms, mail, inboxId } = await setup();
     const leo = "leo@acme.agents.example.com";
     const other = await mail.createInbox({ address: leo, fromNames: ["Leo"] });
-    const both = { to: [ADA, leo], from: "bia@example.com", heldReason: "phishing" };
+    const both = { to: [ADA, leo], from: "bia@example.com", heldReason: "phishing", reasons: ["credential_lure"] };
     const { emailId } = ms.deliver({
       ...both,
       trusts: { [ADA]: "known_thread", [leo]: "unauthenticated" },
@@ -303,6 +304,7 @@ describe("receiving", () => {
       verdict: "quarantined",
       trust: "unauthenticated",
       heldReason: "phishing",
+      reasons: ["credential_lure"],
     });
     const reply = ms.deliver({ ...both, trusts: { [ADA]: "unauthenticated", [leo]: "known_thread" } });
     expect((await mail.received(reply.emailId, other.inboxId))?.trust).toBe("known_thread");
@@ -650,13 +652,15 @@ describe("refusals", () => {
   });
 });
 
-test("an email's status is the last thing that happened to it", async () => {
+test("an email's status is the last thing that happened to it, and since when MillionSend has it", async () => {
   const { ms, mail, answer } = await setup();
   const sent = await mail.reply({ ...answer, text: "Hi", key: "k" });
   if (sent.state !== "sent") throw new Error("expected it sent");
-  expect(await mail.emailStatus(sent.emailId)).toBe("sent");
-  Object.assign(ms.sent[0] ?? {}, { lastEvent: "bounced" });
-  expect(await mail.emailStatus(sent.emailId)).toBe("bounced");
+  const takenAt = ms.sent[0]?.at.toISOString() ?? "";
+  for (const last of ["sent", "queued", "bounced"]) {
+    Object.assign(ms.sent[0] ?? {}, { lastEvent: last });
+    expect(await mail.emailStatus(sent.emailId)).toEqual({ last, takenAt });
+  }
   expect(await mail.emailStatus(NONE)).toBeNull();
 });
 

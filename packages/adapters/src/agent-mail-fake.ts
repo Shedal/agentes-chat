@@ -35,6 +35,7 @@ interface FakeReceived {
   subject: string;
   text: string;
   heldReason: string | null;
+  reasons: string[];
   authentication: { spf: string; dkim: string; dmarc: string };
   headers: Record<string, string>;
   attachments: { id: string; name: string; contentType: string; data: Uint8Array }[];
@@ -54,7 +55,9 @@ export interface FakeSentEmail {
   text: string;
   /** Sent as a draft, so past MillionSend's own rules. */
   approved: boolean;
+  /** `queued` while MillionSend itself still holds it. */
   lastEvent: string;
+  at: Date;
 }
 
 interface FakeDraft {
@@ -92,6 +95,8 @@ export interface FakeDelivery {
   trusts?: Record<string, AgentMailTrust>;
   /** Told where the verdict is quarantined or released. */
   heldReason?: string;
+  /** What the screening saw in it. */
+  reasons?: string[];
   authentication?: Partial<FakeReceived["authentication"]>;
   /** Lower-case names. */
   headers?: Record<string, string>;
@@ -230,7 +235,7 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
     verdict: i?.verdict ?? "clean",
     sender_trust: i?.trust ?? "external",
     quarantine_reason: i?.verdict === "quarantined" || i?.verdict === "released" ? e.heldReason : null,
-    reasons: [],
+    reasons: e.reasons,
   });
   const wireListed = (e: FakeReceived) => ({
     id: e.id,
@@ -257,13 +262,14 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
   /** A suspicious one is delivered, marked so. */
   const isDelivered = (verdict: AgentMailVerdict) => verdict !== "pending" && verdict !== "quarantined";
 
-  function leave(inbox: FakeInbox, email: Omit<FakeSentEmail, "id" | "inboxId" | "from" | "lastEvent">) {
+  function leave(inbox: FakeInbox, email: Omit<FakeSentEmail, "id" | "inboxId" | "from" | "lastEvent" | "at">) {
     const out: FakeSentEmail = {
       ...email,
       id: randomUUID(),
       inboxId: inbox.id,
       from: inbox.fromName ? `${inbox.fromName} <${inbox.address}>` : inbox.address,
       lastEvent: "sent",
+      at: new Date(),
     };
     threads.set(out.threadId, inbox.id);
     sent.push(out);
@@ -621,7 +627,9 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
       return answer(200, { object: "webhook", id: webhook.id });
     }
     const email = sent.find((e) => path === `/emails/${e.id}`);
-    return email ? answer(200, { object: "email", id: email.id, last_event: email.lastEvent }) : missing("Email");
+    if (!email) return missing("Email");
+    const { id, lastEvent, at } = email;
+    return answer(200, { object: "email", id, created_at: at.toISOString(), last_event: lastEvent });
   }
 
   const http = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -731,6 +739,7 @@ export function createFakeMillionSend(options: { domain?: string; baseUrl?: stri
         subject: email.subject ?? "Hello",
         text: email.text ?? "Hello there.",
         heldReason: email.heldReason ?? null,
+        reasons: email.reasons ?? [],
         authentication: { spf: "pass", dkim: "pass", dmarc: "pass", ...email.authentication },
         headers: email.headers ?? {},
         attachments: (email.attachments ?? []).map((a) => ({

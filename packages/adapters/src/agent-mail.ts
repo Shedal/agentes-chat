@@ -66,6 +66,8 @@ export interface ReceivedMail {
   trust: AgentMailTrust;
   /** Why this inbox holds or held it (`phishing`, `injection`, `virus`…). */
   heldReason: string | null;
+  /** What the screening saw in it for this inbox, as codes (`override`, `credential_lure`…); empty when it judged nothing. */
+  reasons: string[];
   authentication: { spf: string; dkim: string; dmarc: string };
   from: MailAddress;
   /** The From header names that one mailbox and no other. */
@@ -194,8 +196,12 @@ export interface AgentMail {
   /** Sends it past every rule there. `key` is another than its reply's. A draft already sent answers with its email. */
   sendDraft(d: { inboxId: string; draftId: string; key: string }): Promise<AgentMailSent>;
   deleteDraft(inboxId: string, draftId: string): Promise<void>;
-  /** The last thing that happened to an email we sent (`sent`, `delivered`, `bounced`…); null when it is gone. */
-  emailStatus(emailId: string): Promise<string | null>;
+  /**
+   * The last thing that happened to an email we sent, and when MillionSend took it from us; null when it is gone.
+   * `queued`: it still holds it. `sent`: handed over, no answer from the receiving server yet. Then `delivered`,
+   * `bounced`…
+   */
+  emailStatus(emailId: string): Promise<{ last: string | null; takenAt: string } | null>;
   /** Throws `AgentMailSignatureError`, or a `SyntaxError` for a signed body that isn't JSON. Only ids are read. */
   readWebhook(headers: Headers, rawBody: string): AgentMailEvent;
   /** MillionSend turns a webhook off after 20 deliveries in a row that failed. */
@@ -447,6 +453,7 @@ export function createAgentMail(options: {
       verdict,
       trust: (str(screening.sender_trust) ?? "unauthenticated") as AgentMailTrust,
       heldReason: str(screening.quarantine_reason) ?? null,
+      reasons: arr(screening.reasons).flatMap((r) => str(r) ?? []),
       authentication: {
         spf: str(authentication.spf) ?? "unknown",
         dkim: str(authentication.dkim) ?? "unknown",
@@ -668,7 +675,10 @@ export function createAgentMail(options: {
       const answer = await request("GET", `/emails/${idOf(emailId)}`);
       if (answer.status === 404) return null;
       if (!ok(answer)) throw refused(answer);
-      return str(answer.data.last_event) ?? null;
+      return {
+        last: str(answer.data.last_event) ?? null,
+        takenAt: toIsoDate(answer.data.created_at) ?? new Date().toISOString(),
+      };
     },
 
     readWebhook(headers, rawBody) {
