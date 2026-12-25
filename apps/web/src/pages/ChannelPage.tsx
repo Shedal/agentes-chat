@@ -62,6 +62,7 @@ import {
   typingIn,
   useAddChannelMember,
   useAgentGroups,
+  useAgentSkills,
   useAiStatus,
   useArtifact,
   useCachedMessages,
@@ -217,6 +218,7 @@ import { ConversationSeat } from "@agenteschat/client/lib/seat-context";
 import { seenMessageId } from "@agenteschat/client/lib/seen";
 import { sameSet } from "@agenteschat/client/lib/sets";
 import { shownReceipts } from "@agenteschat/client/lib/shown-receipts";
+import { skillsInRun } from "@agenteschat/client/lib/skills";
 import { type TalkNotice, talkFolds, talkSides } from "@agenteschat/client/lib/talk-line";
 import { hiddenCount, tasksOf, todayStart } from "@agenteschat/client/lib/task-manager";
 import { closedByItself, hiddenByThreads, rangeCandidates, threadStartOf } from "@agenteschat/client/lib/threads";
@@ -496,7 +498,14 @@ import { SidePanel } from "@/components/SidePanel";
 import { ChannelWelcome, colorOf } from "@/components/Sky";
 import { isStoppable, StopButton, useContinueRun, useStopRun, useWasContinued } from "@/components/StopRun";
 import { SearchResultsPanel } from "@/components/search/SearchResultsPanel";
-import { TalkAskLines, TalkComposerHint, useLockedMentions } from "@/components/TalkAsks";
+import { skillLine, skillTitle } from "@/components/skills/common";
+import {
+  NobodyAnswersHint,
+  nobodyAnswers,
+  TalkAskLines,
+  TalkComposerHint,
+  useLockedMentions,
+} from "@/components/TalkAsks";
 import { TeamChecks } from "@/components/TeamChecks";
 import { ReplyChips } from "@/components/TeamPlan";
 import { TeamStalledBanner } from "@/components/TeamStalled";
@@ -563,7 +572,9 @@ import {
 import { usePageTitle } from "@/lib/page-title";
 import { reportPainted } from "@/lib/perf";
 import { hydrateSavedChat } from "@/lib/snapshot-store";
+import { nobodyAnswersSeen } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
+import { onInView } from "@/lib/unseen";
 import { useValueStore, type ValueStore } from "@/lib/value-store";
 import {
   useChannelRealtime,
@@ -757,8 +768,10 @@ function DraftComposer({
   finishingHint,
   longNotice,
   onTyped,
+  silent,
   header,
   channels,
+  onSend,
   ...props
 }: Omit<ComposerProps, "value" | "onChange" | "sendBlocked" | "notice"> & {
   draft: DraftStore;
@@ -768,19 +781,34 @@ function DraftComposer({
   finishingHint: ReactNode;
   longNotice: (text: string) => ReactNode;
   onTyped: (text: string) => void;
+  /** Where no agent answers me (`nobodyAnswers`): said the first time I write there, by this key. */
+  silent: string | undefined;
 }) {
   const text = useDraftText(draft);
+  const untold = nobodyAnswersSeen.useFresh(silent ?? "") && silent !== undefined;
   const finishing = handed !== undefined && /:\s*$/.test(handed) && text === handed;
   const tooLong = tooLongToSend(text);
   const locked = useLockedMentions(text);
   const sessions = useSessionSearch(text);
+  const saysSilent = !header && !finishing && locked.length === 0 && untold && text.trim() !== "";
   return (
     <Composer
       {...props}
       channels={channels && { ...channels, search: (q) => [...channels.search(q), ...sessions(q)] }}
       header={
-        header || (finishing ? finishingHint : locked.length > 0 ? <TalkComposerHint agents={locked} /> : undefined)
+        header ||
+        (finishing ? (
+          finishingHint
+        ) : locked.length > 0 ? (
+          <TalkComposerHint agents={locked} />
+        ) : saysSilent ? (
+          <NobodyAnswersHint />
+        ) : undefined)
       }
+      onSend={(...sent) => {
+        if (saysSilent) nobodyAnswersSeen.mark(silent);
+        onSend(...sent);
+      }}
       value={text}
       onChange={(v) => {
         draft.set(v);
@@ -1497,6 +1525,7 @@ function ChannelView({
         .filter((a): a is Agent => Boolean(a)),
     [members.data, dir.agentById],
   );
+  const silence = can(org, "talk_to_agents") && nobodyAnswers(channelAgents);
   // What the channel suggests or picks for me goes to an agent that answers me (`canTalk`: who manages agents can't
   // talk to a locked one either), one people can read: a handle that is an id only when every agent's is.
   const queueMachine = useAgentsMachineId(useMemo(() => channelAgents.map((a) => a.id), [channelAgents]));
@@ -1594,12 +1623,7 @@ function ChannelView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: a thread's reply marks the channel read again
   useEffect(() => {
     if (away || !isMember || !lastId) return;
-    const mark = () => {
-      if (document.visibilityState === "visible") markChannelRead(channel.id);
-    };
-    mark();
-    document.addEventListener("visibilitychange", mark);
-    return () => document.removeEventListener("visibilitychange", mark);
+    return onInView(() => markChannelRead(channel.id));
   }, [markChannelRead, channel.id, isMember, lastId, threadReplies, away]);
   // A thread open in view: its replies are read (its unread and the Threads mark clear, on every device).
   const markThreadRead = useMarkThreadRead(org.id).mutate;
@@ -1607,12 +1631,7 @@ function ChannelView({
   const lastReplyId = threadId && !threadMessages.isPlaceholderData ? lastPostedId(threadMessages.data) : undefined;
   useEffect(() => {
     if (away || !threadId || !isMember || !lastReplyId) return;
-    const mark = () => {
-      if (document.visibilityState === "visible") markThreadRead(threadId);
-    };
-    mark();
-    document.addEventListener("visibilitychange", mark);
-    return () => document.removeEventListener("visibilitychange", mark);
+    return onInView(() => markThreadRead(threadId));
   }, [markThreadRead, threadId, isMember, lastReplyId, away]);
 
   // Person messages loaded over HTTP start their receipts.
@@ -2587,6 +2606,20 @@ function ChannelView({
         })),
     );
   }
+  // The skills on for the one agent spoken to here, read once a "/" starts the box.
+  const spokenTo = dmAgent ?? (talkable.length === 1 ? talkable[0] : undefined);
+  const typesCommand = useSyncExternalStore(draft.subscribe, () => draft.get().startsWith("/"));
+  const spokenSkills = useAgentSkills(org.id, spokenTo?.id ?? "", Boolean(spokenTo) && typesCommand);
+  if (spokenTo)
+    commands.push(
+      ...skillsInRun(spokenSkills.data ?? [], me.user.id).map((s) => ({
+        key: `skill:${s.id}`,
+        label: `/${s.name}`,
+        description: skillLine(s),
+        leading: <Icon name="bolt" size={16} />,
+        insert: `${commandPrefix}${t("composer.skillInsert", { name: skillTitle(s) })}`,
+      })),
+    );
   const createMission = useCreateMission(org.id);
   const missionControl = useMissionControl(org.id);
   /** `/mission`, `/stop`, `/pause`, `/resume`, `/summary`, `/plan`: nothing is posted. True when handled. */
@@ -3967,6 +4000,7 @@ function ChannelView({
                                   onTyped={(v) => {
                                     if (v.trim()) sendTyping(v);
                                   }}
+                                  silent={!chrome && !thread && silence ? `${me.user.id}.${channel.id}` : undefined}
                                   onFocus={() => sendIntent("focus")}
                                   header={
                                     quote ? (

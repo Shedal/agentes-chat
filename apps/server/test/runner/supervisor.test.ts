@@ -462,6 +462,86 @@ test("a worker that ends twice before its hello can't start, with its last words
   expect(t.sup.workersFailed()).toEqual([]);
 }, 30_000);
 
+test("an agent that can't start is tried again by itself: fixed there, it stops being told, and its idle worker ends", async () => {
+  let broken = true;
+  const checks: string[] = [];
+  const t = setup({
+    recheckMs: 20,
+    prepareExisting: (_users, _signal, onFailed) => {
+      for (const a of [ANA, BIA]) onFailed(a.id, new Error("Failed to listen at ::1"));
+      return async () => {};
+    },
+    prepareAgain: async (user) => {
+      checks.push(user.id);
+      if (broken) throw new Error("Failed to listen at ::1");
+    },
+  });
+  t.sup.boot();
+  t.sup.attach();
+  const told = () => t.up.filter((f) => f.type === "workers.changed").map((f) => f.failed as WorkerFailure[]);
+  await waitFor(() => checks.length >= 4);
+  // One after the other, and the same reason isn't told again.
+  expect(checks.slice(0, 4)).toEqual([ANA.id, BIA.id, ANA.id, BIA.id]);
+  expect(t.workers).toHaveLength(0);
+  expect(told()).toEqual([]);
+
+  broken = false;
+  await waitFor(() => t.of(ANA.id).length === 1);
+  expect(t.sup.workersFailed()).toHaveLength(2);
+  t.last(ANA.id).hello();
+  // Nothing wants it: it ends, and doesn't start again.
+  await t.last(ANA.id).exited;
+  expect(t.sup.workersFailed()).toMatchObject([{ agentId: BIA.id }]);
+
+  // Work that came while it was tried keeps the worker.
+  await waitFor(() => t.of(BIA.id).length === 1);
+  const read = handleRequest(t.ctx, { op: "read", path: "notes.md", maxBytes: 100, agent: BIA }, scope().scope);
+  await sleep(20);
+  const bia = t.last(BIA.id);
+  bia.hello();
+  const req = await requestOn(bia);
+  bia.send({ type: "result", id: req.id, ok: true, data: { content: "hi" } });
+  expect(await read).toEqual({ content: "hi" });
+  expect(t.sup.workersFailed()).toEqual([]);
+  expect(told().map((f) => f.length)).toEqual([1, 0]);
+  const seen = checks.length;
+  await sleep(200);
+  expect(checks).toHaveLength(seen);
+  expect(t.workers).toHaveLength(2);
+  expect(bia.killed).toBe(false);
+}, 20_000);
+
+test("trying again stops with the session, and drops an agent that is gone from the computer", async () => {
+  const home = newHome();
+  writeFileSync(path.join(home, AGENT_USERS_FILE), JSON.stringify([USERS[0]]));
+  let aborted = false;
+  const t = setup(
+    {
+      recheckMs: 20,
+      prepareExisting: (_users, _signal, onFailed) => {
+        for (const a of [BIA, ANA]) onFailed(a.id, new Error("no IPv6 loopback"));
+        return async () => {};
+      },
+      prepareAgain: (_user, signal) =>
+        new Promise((_, reject) =>
+          signal.addEventListener("abort", () => {
+            aborted = true;
+            reject(new Error("aborted"));
+          }),
+        ),
+    },
+    home,
+  );
+  t.sup.boot();
+  await waitFor(() => t.sup.workersFailed().length === 1);
+  expect(t.sup.workersFailed()).toMatchObject([{ agentId: ANA.id, error: "no IPv6 loopback" }]);
+  await t.sup.close(0);
+  await waitFor(() => aborted);
+  await sleep(50);
+  expect(t.workers).toHaveLength(0);
+  expect(t.sup.workersFailed()).toMatchObject([{ agentId: ANA.id, error: "no IPv6 loopback" }]);
+});
+
 test("a check that fails in the background at boot says that agent can't work, before anything asks for it", () => {
   const t = setup({
     prepareExisting: (_users, _signal, onFailed) => {
@@ -5201,6 +5281,33 @@ test.if(posix)("a worker that goes away under a hosted turn drops it, so the ser
   expect(s.emitted.flatMap((f) => (f.type === "brain.event" ? [f.event.type] : []))).not.toContain("error");
   expect(s.emitted.some((f) => f.type === "brain.done")).toBe(false);
 });
+
+test.if(posix)(
+  "a hosted turn outlives a dropped connection and its worker's new session, on the same CLI",
+  async () => {
+    const t = setup();
+    const h = hosted(t);
+    t.sup.boot();
+    t.sup.attach();
+    const s = scope();
+    const run = handleRequest(h.ctx, hostedTurn({ prompt: "SLOW wait" }), s.scope);
+    await waitFor(() => t.workers.length === 1);
+    const ana = t.last(ANA.id);
+    ana.hello();
+    const stop = answersAsWorker(ana, "/home/ag-a1b2c3d4/ana-a1b2c3d4");
+    await waitFor(() => existsSync(h.log) && readFileSync(h.log, "utf8").endsWith("\n"));
+    t.sup.detach();
+    expect(ana.of("worker.close")).toHaveLength(1);
+    expect(h.brains.brains.hosts("run-00000001")).toBe(true);
+    t.sup.attach();
+    ana.hello();
+    expect(((await run) as { final: { type: string } }).final.type).toBe("done");
+    stop();
+    expect(readFileSync(h.log, "utf8").trim().split("\n")).toHaveLength(1);
+    expect(ana.of("turn.cancel")).toHaveLength(0);
+    h.brains.brains.close();
+  },
+);
 
 test.if(posix)("a turn dropped on purpose ends now: its CLI isn't taken for crashed and started again", async () => {
   const t = setup();

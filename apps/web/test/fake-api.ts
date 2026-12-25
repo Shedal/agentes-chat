@@ -628,6 +628,8 @@ export interface FakeState {
   };
   /** How Lodi knows the person in a Google Meet (`meetingGoogle.get`); unset: this server can't connect one. */
   meetingGoogle?: MeetingGoogle;
+  /** Which card of a meeting offers it, by its call (`meetingGoogle.offer`); unset: the meeting's own. */
+  meetingGoogleOn?: Record<string, "meeting" | "recap" | null>;
   /**
    * The outside chat surface (`surfaces.*`, ADR 0187); unset: the server bridges none. Set, `authConfig.surface` is
    * true. `undo` is what `surfaces.undo` answers, or the error it throws.
@@ -2571,7 +2573,12 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("meetingGoogle.unlink");
         if (state.meetingGoogle) state.meetingGoogle = { ...state.meetingGoogle, email: null };
       },
-      skip: async () => log("meetingGoogle.skip"),
+      offer: async (orgId, callId) => {
+        log("meetingGoogle.offer", orgId, callId);
+        const on = state.meetingGoogleOn?.[callId];
+        return { on: on === undefined ? "meeting" : on };
+      },
+      skip: async (orgId, callId) => log("meetingGoogle.skip", orgId, callId),
     },
     surfaces: {
       list: async () => {
@@ -4664,10 +4671,11 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       },
       deleteChannel: async (orgId, channelId, name) => {
         log("chat.deleteChannel", orgId, channelId, name);
-        const c = state.channels.find((x) => x.id === channelId);
+        const c = [...state.channels, ...(state.archivedChannels ?? [])].find((x) => x.id === channelId);
         if (!c || c.name !== name.trim().replace(/^#/, "").toLowerCase())
           throw new ApiError(400, "channel.delete_name", "Type the channel's name to delete it");
         state.channels = state.channels.filter((x) => x.id !== channelId);
+        state.archivedChannels = state.archivedChannels?.filter((x) => x.id !== channelId);
       },
       update: async (orgId, channelId, input) => {
         log("chat.update", orgId, channelId, input);

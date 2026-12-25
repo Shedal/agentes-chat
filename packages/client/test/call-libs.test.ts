@@ -1,9 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
-import { applyCallEvent, callKeys, callPointerOf, callRemovedIn, callRingEndedOf, callRingingOf } from "../src/calls";
+import {
+  applyCallEvent,
+  callKeys,
+  callPointerOf,
+  callRemovedIn,
+  callRingEndedOf,
+  callRingingOf,
+  callRingOf,
+  callRingOverOf,
+} from "../src/calls";
 import {
   callIdentity,
+  callMissedOf,
   callRecapOf,
+  missedCallWords,
   parseCallIdentity,
   RECAP_WRITING_MAX_MS,
   recapCanMakeTasks,
@@ -315,6 +326,28 @@ describe("call store and events", () => {
     const out = { type: "call.ring_ended", callId: "c", reason: "removed" };
     expect(callRemovedIn(out, "c")).toBe(true);
     expect(callRemovedIn(out, "d")).toBe(false);
+    const ring = {
+      ringId: "r",
+      callId: "c",
+      orgId: "o2",
+      orgName: "Acme",
+      kind: "channel",
+      channelId: "d",
+      from: { kind: "person", id: "u", name: "Ana", image: null },
+      endsAt: "2026-12-12T15:00:45.000Z",
+    };
+    expect(callRingOf({ type: "call.ring", ...ring } as never)).toEqual(ring as never);
+    expect(callRingOf({ type: "call.ring", ...ring, channelId: undefined } as never)).not.toHaveProperty("channelId");
+    for (const broken of [{ ringId: null }, { orgId: 1 }, { endsAt: "soon" }, { from: null }])
+      expect(callRingOf({ type: "call.ring", ...ring, ...broken } as never)).toBeNull();
+    expect(callRingOf({ type: "call.ringing", ...ring } as never)).toBeNull();
+    const over = { ringId: "r", callId: "c", orgId: "o2" };
+    expect(callRingOverOf({ type: "call.ring_over", ...over, reason: "declined" } as never)).toEqual({
+      ...over,
+      reason: "declined",
+    });
+    expect(callRingOverOf({ type: "call.ring_over", ...over, reason: "later" } as never)?.reason).toBe("ended");
+    expect(callRingOverOf({ type: "call.ring_over", callId: "c" } as never)).toBeNull();
     // Said to who it still rings as the call ends, too.
     expect(callRemovedIn({ ...out, reason: "ended" } as never, "c")).toBe(false);
   });
@@ -576,4 +609,20 @@ describe("the captions' box follows the newest line", () => {
   test("a line that grows while the box is on its way down doesn't stop it halfway", () => {
     expect(captionsFollow(atEnd, box(290, 460)).follows).toBe(true);
   });
+});
+
+test("a missed call's line: who missed it and who called read each their side of it; a broken one is none", () => {
+  const callMissed = {
+    v: 1,
+    callId: "c1",
+    from: { kind: "person", id: "ana", name: "Ana" },
+  };
+  const line = callMissedOf({ callMissed });
+  if (!line) throw new Error("no line");
+  const missed = { said: "chat.body.call_missed", call: "call.missed.callBack" } as const;
+  expect(missedCallWords(line, "bento")).toEqual(missed);
+  expect(missedCallWords(line, "ana")).toEqual({ said: "call.missed.noAnswer", call: "call.ended.again" });
+  // An agent that called is never the person reading.
+  expect(missedCallWords({ ...line, from: { kind: "agent", id: "ana" } }, "ana")).toEqual(missed);
+  for (const broken of [{}, { callMissed: { ...callMissed, from: null } }]) expect(callMissedOf(broken)).toBeNull();
 });

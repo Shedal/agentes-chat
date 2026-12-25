@@ -5,6 +5,7 @@ import { readdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { splitInstructions, withRestOfInstructions } from "@agenteschat/adapters/argument-limit";
 import { type CommandProfile, shellWords } from "@agenteschat/adapters/command-policy";
 import {
   type AgentScope,
@@ -34,16 +35,18 @@ import { CODEX_EXEC_NO_ANALYTICS, CODEX_ROUTE_OFF } from "./brain-route";
 import {
   type CodexWindowsSandbox,
   codexLaunch,
+  codexSandboxUnsure,
   codexStdinPrompt,
   codexWindowsConfig,
   WINDOWS_SANDBOX_MESSAGE,
   windowsCodexSandbox,
+  windowsSandboxUnsureMessage,
 } from "./codex-windows";
 import { ConsoleDecoder } from "./console-text";
 import { RunnerError } from "./errors";
 import { killTree } from "./exec";
 import { cachedCodexVersion, codexRefusal, envValue } from "./executors";
-import { CODEX_MCP_ENV, CODEX_MCP_SERVER, codexWritableRoots } from "./mcp";
+import { CLI_TOOL_TIMEOUT_MS, CODEX_MCP_ENV, CODEX_MCP_SERVER, codexWritableRoots } from "./mcp";
 import { isInside, resolveForAgent } from "./paths";
 import type { Spawn } from "./scope-gate";
 import { agentSecrets } from "./secrets";
@@ -60,7 +63,9 @@ import { turnZoneEnv } from "./turn-zone";
  *   --sandbox <workspace-write | read-only> -c developer_instructions=<system>
  *   <MCP bridge -c …> [-m <model>] -o <last.txt> -`, the prompt on stdin. Next
  *   turns: the same options without the instructions (the thread keeps them),
- *   then `resume <thread_id> -`.
+ *   then `resume <thread_id> -`. Linux refuses an argument of 128 KiB or more
+ *   (`E2BIG`), so what doesn't fit of longer instructions leads the thread's
+ *   first prompt, on stdin (`splitInstructions`): nothing is cut.
  * - ADR 0053 §3: the turn's permission profile is its sandbox, never with the
  *   network: `plan` is read-only, `work` writes in its folders. `exec` can't
  *   ask for approvals (it forces approval_policy=never), so whatever the
@@ -575,7 +580,7 @@ export function codexBridgeOverrides(input: { runId: string; command?: string[];
     ...where,
     `${key}.default_tools_approval_mode="approve"`,
     `${key}.startup_timeout_sec=60`,
-    `${key}.tool_timeout_sec=300`,
+    `${key}.tool_timeout_sec=${CLI_TOOL_TIMEOUT_MS / 1000}`,
     `${key}.required=true`,
   ];
 }
@@ -1104,11 +1109,7 @@ export async function runCodexTurn(input: CodexTurnInput, opts: CodexTurnOptions
           : Promise.resolve(null));
     const sandbox = await check(version).catch(() => null);
     if (sandbox === null) {
-      return fail(
-        "codex_failed",
-        "Couldn't check whether Windows can isolate Codex's commands on this computer.",
-        true,
-      );
+      return fail("codex_failed", windowsSandboxUnsureMessage(codexSandboxUnsure(version, opts.bin)), true);
     }
     if (sandbox === "none") return fail("windows_sandbox", WINDOWS_SANDBOX_MESSAGE);
     turnInput = { ...turnInput, windowsSandbox: sandbox };
@@ -1159,12 +1160,14 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
   const lastFile = path.join(opts.workDir, "last.txt");
   rmSync(lastFile, { force: true });
   const system = codexInstructions(input.system, input.chat, input.mcp.tools);
+  // Windows takes none of them on the command line, a resumed thread has them.
+  const { head, rest } = windows || thread ? { head: system, rest: "" } : splitInstructions(system);
   const args = codexTurnArgs({
     cwd: input.cwd,
     lastFile,
     runId: input.runId,
     ...(input.model ? { model: input.model } : {}),
-    instructions: system,
+    instructions: head,
     ...(thread ? { thread } : {}),
     ...(input.spoken
       ? { ephemeral: true, images: input.spoken.pictures }
@@ -1253,7 +1256,7 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
   if (fresh) opts.emit({ type: "session_fresh" });
   const prompt = fresh ?? input.prompt;
   // Windows: a new thread's instructions lead its first prompt (`codexTurnArgs` leaves them off the command line).
-  child.stdin?.end(windows && !thread ? codexStdinPrompt(system, prompt) : prompt);
+  child.stdin?.end(windows && !thread ? codexStdinPrompt(system, prompt) : withRestOfInstructions(rest, prompt));
 
   let killTimer: ReturnType<typeof setTimeout> | undefined;
   const abort = () => {

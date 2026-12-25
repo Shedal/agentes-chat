@@ -2108,6 +2108,10 @@
         "title": "Menunggumu",
         "help": "Persetujuan, pertanyaan agen, permintaan bantuan di browser"
       },
+      "waitingEmail": {
+        "title": "Email tentang persetujuan yang menunggu",
+        "help": "Satu email saat persetujuan sudah menunggu berjam-jam"
+      },
       "replies": {
         "title": "Balasan agen",
         "help": "Saat agen menjawab pertanyaanmu"
@@ -2115,6 +2119,10 @@
       "mentions": {
         "title": "Sebutan dan pesan langsung",
         "help": "Saat seseorang memanggilmu atau mengirimimu pesan"
+      },
+      "agentMentions": {
+        "title": "Sebutan dan pesan dari agen",
+        "help": "Saat agen menyebutmu atau menulis lebih dulu, termasuk pengingat"
       },
       "threads": {
         "title": "Utas yang kamu ikuti",
@@ -2962,6 +2970,7 @@
     "archivedCount_other": "{{count}} kanal diarsipkan",
     "archivedNone": "Tidak ada kanal diarsipkan untuk dipulihkan",
     "archivedOn": "Diarsipkan {{date}}",
+    "deleteName": "Hapus #{{channel}}",
     "restore": "Pulihkan",
     "restoreName": "Pulihkan #{{channel}}",
     "restored": "#{{channel}} kembali.",
@@ -4159,7 +4168,8 @@
       "undeliverable": "Balasan ke alamat ini selalu kembali",
       "senderLeft": "Pengirimnya sudah keluar dari {{org}}",
       "noApproval": "Tidak ada yang menyetujui balasannya tepat waktu",
-      "notSent": "Balasan yang disetujui tidak bisa dikirim"
+      "notSent": "Balasan yang disetujui tidak bisa dikirim",
+      "notNeeded": "Tidak perlu dijawab"
     },
     "heldBack": "Ditahan. {{reason}}. {{name}} tidak pernah membacanya.",
     "unanswered": "Belum dijawab. {{reason}}.",
@@ -4173,6 +4183,7 @@
     "sentItself": "Dikirim sendiri",
     "sent": {
       "sending": "Sedang dikirim",
+      "onItsWay": "Masih dalam perjalanan.",
       "bounced": "Kembali. Alamat ini tidak menerima email.",
       "cameBack": "Kembali. Alamat ini tidak bisa menerimanya kali ini.",
       "spam": "Ditandai sebagai spam oleh penerimanya.",
@@ -4544,6 +4555,7 @@
     "sentTeam": "Permintaan dikirim ke yang mengurus {{name}}. {{name}} membalas di sini jika diizinkan.",
     "denied": "{{name}} tidak akan membalas pesan ini.",
     "composer": "{{name}} belum membalas kamu. Setelah mengirim, kamu bisa minta bicara.",
+    "nobodyHere": "Belum ada agen di sini yang membalas kamu. Sebut salah satu untuk tahu alasannya.",
     "requestTitle": "{{person}} ingin bicara dengan {{name}}",
     "requestSub": "Belum ada di “Siapa yang bisa bicara”.",
     "once": "Balas kali ini",
@@ -5242,6 +5254,7 @@
     "endedPersonLeft": "{{person}} keluar dari workspace sebelum menjawab.",
     "endedClosed": "Permintaan ini ditutup sebelum ada yang menjawab. Minta lagi ke {{agent}} jika masih perlu.",
     "seeNewer": "Lihat permintaan yang lebih baru",
+    "againBody": "@{{handle}} “{{title}}” kedaluwarsa sebelum aku menjawab. Minta lagi kepadaku.",
     "computerAway": "Komputer {{agent}} tidak merespons saat ini. Permintaan ini tetap terbuka sampai {{time}}. Coba lagi sebentar lagi.",
     "computerPaused": "Komputer {{agent}} dijeda oleh pemiliknya. Permintaan ini tetap terbuka sampai {{time}}.",
     "insecureContext": "Halaman ini tidak dibuka lewat https, jadi browser tidak mengunci kuncinya. Buka di https:// (atau localhost).",
@@ -5882,8 +5895,8 @@
       "several_other": "Menyetujui {{count}} permintaan ini dan yang berikutnya, dengan nilai apa pun.",
       "off": {
         "level": "{{name}} diatur ke Selalu tanya.",
-        "mail": "Tindakan email selalu meminta persetujuanmu.",
-        "outside": "Datang dari webhook atau aplikasi terintegrasi: hanya kali ini.",
+        "mail": "Email selalu meminta persetujuanmu. Ubah di setelan kotak surat, di Aplikasi.",
+        "outside": "Datang dari email, webhook, atau aplikasi terintegrasi: hanya kali ini.",
         "asked": "{{name}} sengaja meminta persetujuan ini.",
         "once": "Permintaan ini hanya berlaku kali ini.",
         "cover": "Karena menggantikan seseorang, kamu hanya menyetujui kali ini.",
@@ -5983,6 +5996,7 @@
     "asksYou": "<b>{{name}}</b> meminta persetujuanmu",
     "asksAny": "<b>{{name}}</b> meminta persetujuan",
     "openIn": "Buka di {{service}}",
+    "answersTo": "Yang ditemukan bisa masuk ke balasan untuk {{address}}, yang dikirim tanpa bertanya lagi.",
     "from": "dari {{mailbox}}",
     "nextTime": "Lain kali",
     "ahead": {
@@ -7607,6 +7621,9 @@
     "unpin": "Lepas sematan",
     "archive": "Arsipkan",
     "restore": "Pulihkan",
+    "archivedMany_other": "{{count}} memori diarsipkan.",
+    "restoredMany_other": "{{count}} memori dipulihkan.",
+    "manyFailed_other": "{{count}} memori tidak berubah.",
     "actions": {
       "decision": "Tindakan untuk keputusan ini",
       "fact": "Tindakan untuk fakta ini",
@@ -9484,6 +9501,7 @@
     "activity": "Aktivitas",
     "noActivity": "Belum ada apa-apa.",
     "discussion": "Diskusi",
+    "unreadElsewhere_other": "{{count}} tugas dengan pesan belum dibaca tidak tampil di sini.",
     "conversation": {
       "button": "Percakapan",
       "toggle_other": "Percakapan, {{count}} pesan",
@@ -9572,6 +9590,10 @@
     }
   },
   "routines": {
+    "order": {
+      "next": "Jadwal berikutnya",
+      "used": "Paling banyak dipakai minggu ini"
+    },
     "resume": "Lanjutkan",
     "pause": "Jeda",
     "edit": "Ubah",
@@ -11277,15 +11299,18 @@
       "once": "Sekali, pada {{date}}",
       "minutely_other": "Setiap {{count}} menit",
       "hourly_other": "Setiap {{count}} jam",
+      "minutes": "pada menit ke-{{minutes}}",
       "daily_other": "Setiap {{count}} hari",
       "businessDays": "Senin sampai Jumat",
       "weekly_other": "Setiap {{count}} minggu",
       "monthly_other": "Setiap {{count}} bulan",
       "monthDay": "{{every}} pada tanggal {{day}}",
+      "monthDays": "{{every}} pada tanggal {{days}}",
       "lastDay": "{{every}} pada hari terakhir",
       "nth": "{{every}} pada {{weekday}} {{nth}}",
       "lastBusiness": "{{every}} pada hari kerja terakhir",
       "yearly_other": "Setiap {{count}} tahun pada {{date}}",
+      "yearlyIn_other": "Setiap {{count}} tahun pada bulan {{months}}",
       "at": "pukul {{times}}",
       "from": "mulai {{time}}",
       "until": "sampai {{date}}",
@@ -12062,9 +12087,9 @@
       "renameTitle": "Ganti nama {{label}}",
       "nameLabel": "Nama",
       "disconnectTitle": "Putuskan {{label}}?",
-      "disconnectAgents_other": "{{agents}} berhenti berpikir dengannya. {{computer}} keluar dari akun ini.",
-      "disconnectNone": "{{computer}} keluar dari akun ini.",
-      "disconnectMoves_other": "{{agents}} pindah ke {{next}}. {{computer}} keluar dari akun ini.",
+      "disconnectAgents_other": "{{agents}} berhenti berpikir dengannya. {{computer}} keluar dari akun ini dan menghapus login yang tersimpan.",
+      "disconnectNone": "{{computer}} keluar dari akun ini dan menghapus login yang tersimpan.",
+      "disconnectMoves_other": "{{agents}} pindah ke {{next}}. {{computer}} keluar dari akun ini dan menghapus login yang tersimpan.",
       "disconnected": "{{label}} diputuskan.",
       "useFor": "Pakai untuk {{name}} juga",
       "useAll": "Pakai di semua agen",
@@ -12233,6 +12258,7 @@
     "pcText": "jalankan di PC {{name}}",
     "pcText_female": "jalankan di PC {{name}}",
     "pcInsert": "jalankan ini di PC-mu: ",
+    "skillInsert": "pakai skill “{{name}}” untuk ",
     "add": {
       "button": "Tambah",
       "tipAttach": "lampirkan",
@@ -14521,6 +14547,7 @@
     "purged": "“{{title}}” dihapus selamanya",
     "trashBy": "{{name}} · dihapus {{when}}",
     "goneIn_other": "hilang dalam {{count}} hari",
+    "goneOn": "hilang pada {{date}}",
     "fileBadge": "FILE",
     "folders": "Folder",
     "folder": "Folder",
@@ -14896,6 +14923,7 @@
   },
   "meetingGoogle": {
     "offer": "Hubungkan Google sekali saja, dan Lodi akan mengenalimu di setiap Meet.",
+    "after": "Lodi tidak bisa memastikan siapa yang meminta. Kalau itu kamu, hubungkan Google.",
     "connect": "Hubungkan Google",
     "connected": "Terhubung. Lodi mengenalimu di Google Meet.",
     "known": "Lodi mengenalimu sebagai {{email}}.",
@@ -14979,6 +15007,8 @@
     "loading": "Memuat repositori…",
     "unavailable": "Repositori tidak bisa ditampilkan sekarang. Coba lagi sebentar lagi.",
     "truncated": "Beberapa akun punya terlalu banyak repositori untuk ditampilkan di sini: cari berdasarkan nama.",
+    "appOnly": "Dari GitHub, di sini hanya muncul repositori tempat aplikasi agentes.chat terpasang. Untuk repositori lain yang kamu kerjakan, hubungkan akun GitHub.",
+    "appOnlyAsk": "Dari GitHub, di sini hanya muncul repositori tempat aplikasi agentes.chat terpasang. Untuk repositori lain yang kamu kerjakan, minta pengelola aplikasi menghubungkan akun GitHub.",
     "realTitle": "Daftar repositori ini benar-benar diberlakukan.",
     "realText": "Di luar daftar ini, {{name}} tidak mengunduh atau mengirim kode, juga tidak membuka PR. Dia akan bilang di chat dan menunjukkan siapa yang bisa mengizinkannya.",
     "realText_female": "Di luar daftar ini, {{name}} tidak mengunduh atau mengirim kode, juga tidak membuka PR. Dia akan bilang di chat dan menunjukkan siapa yang bisa mengizinkannya.",
@@ -15104,8 +15134,7 @@
       "can": "Apa yang bisa dilakukan agen",
       "addAccount": "Tambah akun lain",
       "accountsText": "Tiap akun punya agen dan levelnya sendiri.",
-      "reconnect": "Hubungkan ulang",
-      "replaceText": "Menggantikan sesi masuk saat ini. Siapa yang memakainya tetap sama."
+      "reconnect": "Hubungkan ulang"
     },
     "can": {
       "github": {
@@ -16953,6 +16982,7 @@
       "refused": "Server tidak menerima header ini. Periksa nilainya, atau hubungkan dengan kunci API."
     },
     "replace": "Menggantikan sesi masuk saat ini. Siapa yang memakainya tetap sama.",
+    "replaceAccount": "Menggantikan sesi masuk {{account}}. Siapa yang memakainya tetap sama.",
     "replaceUnchecked": "Masuk ke akun yang sama seperti sebelumnya. Kami tidak bisa memeriksa akun yang mana, dan siapa yang memakainya tetap sama.",
     "newAccountUnchecked": "Masuk ke akun yang belum terhubung, kami tidak bisa memeriksanya.",
     "addTitle": "Akun {{name}} lain",
@@ -17540,6 +17570,9 @@
     "uploadVersion": "Unggah versi baru",
     "uploadingVersion": "Mengunggah…",
     "tooLarge": "“{{name}}” melebihi {{max}}, batas per file.",
+    "folderFull": "Folder ini berisi lebih banyak file daripada yang muat di sini. Jadikan .zip lalu tambahkan .zip itu.",
+    "folderEmpty": "Tidak ada file untuk ditambahkan di folder ini.",
+    "folderUnread": "Tidak semua isi folder ini bisa dibaca, jadi tidak ada yang ditambahkan. Pastikan file di dalamnya bisa dibuka di komputermu.",
     "dropHint": "Jatuhkan untuk mengunggah ke Drive",
     "previewLoading": "Memuat pratinjau…",
     "previewFailed": "Pratinjau tidak bisa ditampilkan. Unduh file untuk membukanya.",
@@ -19680,6 +19713,7 @@
       "manageHelp": "Juga mengubah agen, rutinitas, kanal, dan pengaturan untukmu, hanya di mana izinmu mengizinkan.",
       "read": "Hanya baca",
       "readHelp": "Melihat agen, kanal, halaman wiki, dan balasan, tanpa mengirim apa pun.",
+      "never": "Aplikasi ini tidak pernah bisa melakukan lebih dari kamu.",
       "neverLine": "Tidak pernah lebih dari yang bisa kamu lakukan sendiri: tidak memutuskan persetujuan yang tidak bisa kamu putuskan, tidak mengubah yang tidak diizinkan izinmu, dan tidak melihat yang tidak bisa kamu lihat.",
       "startedNow": "Lanjutkan hanya jika kamu baru saja memulai koneksi ini.",
       "startedIn": "Lanjutkan hanya jika kamu baru saja memulai ini di {{app}}.",
@@ -20056,7 +20090,7 @@
       "usage": "Akun AI ruang kerja, dan berapa banyak yang dipakai tiap orang dan tiap agen.",
       "audit": "Apa yang dilakukan agen di luar percakapan dan apa yang diubah orang.",
       "import": "Bawa agen dari aplikasi atau ruang kerja lain, atau bawa yang ini.",
-      "billing": "Paket, kartu, dan tagihan, di halaman kami di luar aplikasi.",
+      "billing": "Ganti kartu, ambil tagihan, atau batalkan di halaman penagihan kami.",
       "media": "Apa yang bisa dikirim di percakapan, serta GIF dan stiker agen.",
       "email": "Alamat email milik agen sendiri.",
       "voice": "Pesan suara di percakapan, dan siapa yang mengubah suara menjadi teks.",
@@ -21645,6 +21679,7 @@
       "call_meeting": "{{name}}: rapat luar",
       "meeting_invite": "{{name}}: undangan rapat",
       "call_voice_capped": "Waktu suara bulan ini sudah habis. Agen dalam panggilan ini tetap mendengarkan, mencatat, dan menjawab di chat ini. Suara kembali pada {{date}}.",
+      "call_missed": "Panggilan tak terjawab",
       "routine_declined": "Oke, kali ini tidak saya jalankan. Rutinitas ini berjalan lagi {{when}}.",
       "routine_declinedNoNext": "Oke, kali ini tidak saya jalankan.",
       "lodi_slowed": "Saya perhatikan ringkasan harian tidak membantumu, jadi saya akan lebih jarang menulis. Jika ada yang butuh kamu, saya tetap memberi tahu di hari yang sama.",
@@ -23889,6 +23924,7 @@
       "sees": "Melihat",
       "none": "Tidak melihat",
       "addRole": "Tambah peran",
+      "admins": "Admin juga bisa melihat dan mengeditnya.",
       "save": "Simpan",
       "nowWorkspace": "“{{title}}” sekarang milik ruang kerja",
       "nowPrivate": "Hanya kamu yang melihat “{{title}}”",
@@ -26781,7 +26817,8 @@
       "place": "Panggilan suara di {{place}}",
       "dm": "Panggilan suara",
       "decline": "Tolak",
-      "answer": "Angkat"
+      "answer": "Angkat",
+      "over": "Panggilan ini sudah berhenti berdering."
     },
     "stillHere": {
       "title": "Masih di sana?",
@@ -26797,6 +26834,10 @@
       "removed": "Kamu dikeluarkan dari panggilan.",
       "again": "Telepon lagi",
       "joinHere": "Gabung di sini"
+    },
+    "missed": {
+      "noAnswer": "Tidak dijawab",
+      "callBack": "Telepon balik"
     },
     "problem": {
       "micBlocked": "Mikrofon kamu diblokir untuk situs ini. Izinkan di pengaturan situs browser, lalu coba lagi.",
@@ -26851,6 +26892,7 @@
       "cantTell": "Saya tidak bisa memastikan siapa yang meminta, jadi saya tidak bisa membukanya di sini.",
       "cantTellYet": "Saya tidak bisa memastikan siapa yang meminta, jadi saya tidak bisa membuka apa pun dari workspace di sini. Kalau kamu anggota tim, hubungkan Google di aplikasi, nanti saya mengenalimu.",
       "whoSpoke": "Saya tidak tahu siapa yang bicara tadi. Bisa diulangi?",
+      "cantTellTeams": "Di Teams saya tidak bisa mengenali siapa pun, jadi saya tidak bisa membukanya di sini. Tanyakan ke saya di aplikasi.",
       "needsYes": "Itu perlu persetujuanmu di aplikasi.",
       "failed": "Itu tidak berhasil. Alasannya ada di aplikasi.",
       "inApp": "Jawabannya saya taruh di aplikasi.",
@@ -26901,6 +26943,7 @@
     "waiting": "Lodi meminta masuk. Penyelenggara harus mengizinkan Lodi masuk.",
     "admitMeet": "Di Meet, buka daftar orang. Lodi AI ada di kelompok yang mungkin berisiko: tekan ⋮ di sebelahnya, lalu izinkan masuk.",
     "admitTeams": "Di Teams, izinkan Lodi AI masuk dari ruang tunggu. Lihat juga daftar yang mencurigakan.",
+    "teamsUnknown": "Di Teams, Lodi tidak bisa mengenali siapa pun. Minta di sini saja.",
     "in": "Lodi ada di rapat",
     "sees": "Rapat melihat <b>{{what}}</b>",
     "screenOf": "Layar {{name}}",

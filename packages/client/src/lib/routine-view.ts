@@ -462,6 +462,13 @@ export function healthWords(h: Routine["health"]): Words[] | null {
 export const whereItRuns = (brain: Routine["brain"], namesComputer: boolean): string | null =>
   namesComputer ? brain.machineName : null;
 
+/** The orders of Rotinas' list. */
+export const ROUTINE_ORDERS = ["next", "used"] as const;
+export type RoutineOrder = (typeof ROUTINE_ORDERS)[number];
+
+/** Most tokens this week first (the plan's and the API's alike); equal use keeps the order they came in. */
+export const byWeekUse = (a: Pick<Routine, "usage">, b: Pick<Routine, "usage">) => b.usage.tokens - a.usage.tokens;
+
 /**
  * Its usage this week, in plain words ("14 execuções · 120 mil tokens do plano · US$ 0,42 na API"): the
  * runs, then tokens for a plan (Claude Code, Codex) and the cost for the API, both when mixed. People who
@@ -540,7 +547,8 @@ const CRON_DAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 
 /**
  * A simple cron (minute hour day month weekday: numbers, lists, an hour step) as the rule the server would keep for it
- * (`cronToRule` in packages/engine/src/rrule.ts), to say it in words before it exists; null when it doesn't map.
+ * (`cronToRule` in packages/engine/src/rrule.ts), to say it in words before it exists; null when it doesn't map, or names
+ * only dates no year has (February 30).
  */
 export function cronRule(cron: string, timezone: string): ApiRule | null {
   const parts = cron.trim().split(/\s+/);
@@ -572,7 +580,9 @@ export function cronRule(cron: string, timezone: string): ApiRule | null {
   if (mon !== "*") {
     const months = list(mon);
     const monthDays = list(dom);
-    return months && monthDays && !byWeekday
+    // 2024: a year with a February 29.
+    const real = months?.some((m) => monthDays?.some((d) => d <= new Date(2024, m, 0).getDate()));
+    return months && monthDays && real && !byWeekday
       ? { freq: "yearly", byMonth: months, byMonthDay: monthDays, times, timezone }
       : null;
   }

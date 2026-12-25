@@ -1,5 +1,5 @@
 {
-  "id": "0bc46cbd-8f76-40da-bf29-d15b923ba0b1",
+  "id": "a70f63a1-0ba2-4203-a1ea-2a46535193cf",
   "prevId": "9f187c5b-7a74-4c28-a2bf-ff60abfd8916",
   "version": "7",
   "dialect": "postgresql",
@@ -542,6 +542,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "flags": {
+          "name": "flags",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
         },
         "member_id": {
           "name": "member_id",
@@ -1442,12 +1449,6 @@
         "context_tokens": {
           "name": "context_tokens",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "native_delegation": {
-          "name": "native_delegation",
-          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },

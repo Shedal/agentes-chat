@@ -8,7 +8,7 @@ import {
   type PubSub,
 } from "@agenteschat/adapters";
 import { startInFlight } from "@agenteschat/adapters/in-flight";
-import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, schema, sql } from "@agenteschat/db";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, type SQL, schema, sql } from "@agenteschat/db";
 import {
   auditsCall,
   callSubject,
@@ -73,6 +73,7 @@ import { cutMarked, cutText, inertJson, inertLinks, pgSafeJson, pgSafeText } fro
 import { gitVerbOf } from "../git/hosts/refs";
 import { mergeReposOfCall, recordMergeDone, reposOfGithubCall } from "../git/repos";
 import { appAuthorOf } from "../integrations/author";
+import { MAIL_SCOPES } from "../mail/accounts";
 import { ownTyped } from "../message-origin";
 import { missionOfRun } from "../mission-context";
 import { WITHDRAW_REQUEST_TOOL } from "../open-requests";
@@ -132,6 +133,7 @@ import {
   DEFAULT_APPROVALS_LEVEL,
   isOwnMail,
   OUTSIDE_REFUSAL,
+  onlyLooks,
   opensPullRequest,
   opensPullRequestName,
   outsideFed,
@@ -170,7 +172,17 @@ import {
   type ToolSource,
 } from "./types";
 
-const { approvals, approvalRules, agents, agentConsultations, agentRuns, agentRunSteps, messages, routines } = schema;
+const {
+  approvals,
+  approvalRules,
+  agents,
+  agentConsultations,
+  agentMailItems,
+  agentRuns,
+  agentRunSteps,
+  messages,
+  routines,
+} = schema;
 type AuditOutcome = schema.AuditOutcome;
 
 /** Merge, deploy and rollback need a person whatever a connector says, unless the agent never asks (ADR 0173). */
@@ -330,8 +342,8 @@ async function heldKinds(
  * Why `rememberKinds` keeps nothing for this call, which its card says beside the faint "Aprovar sempre" (ADR 0273,
  * addendum of 2026-12-16); null when it keeps a kind. What a person can change or should know comes first: the agent
  * always asks (`level`), any call of a run an email started, or a write of one a webhook or an integration app fed
- * (`outside`), a mailbox's tool (`mail`), a tool whose job is asking (`asked`); `once` for the rest (no run behind it,
- * an agent that never asks, a push with no one branch to keep).
+ * (`outside`), a mailbox's tool its settings make ask (`mail`), a tool whose job is asking (`asked`); `once` for the
+ * rest (no run behind it, an agent that never asks, a push with no one branch to keep, an email no setting lets go).
  */
 export function alwaysOffAt(
   tool: ToolDefinition,
@@ -342,13 +354,20 @@ export function alwaysOffAt(
   if (level === "always") return "level";
   if (mailFed(authority)) return "outside";
   if (isOwnMail(tool)) return "once";
-  if (tool.scope.startsWith("mail:")) return "mail";
   if (authority && outsideWrite(authority, tool)) return "outside";
+  if (tool.scope.startsWith("mail:")) return mailboxDecides(tool, authority) ? "mail" : "once";
   const keeps = authority !== null && level === "risky";
   if (keeps && tool.rememberTarget && tool.connectionId) return tool.rememberTarget(input) ? null : "once";
   if (asksByChoice(tool)) return "asked";
   return keeps ? null : "once";
 }
+
+/**
+ * Whether a mailbox's own settings decide that this call asks, so its owner can stop it there. A deletion always asks,
+ * and so does what a routine's reading feeds, whatever the mailbox says (ADR 0038).
+ */
+const mailboxDecides = (tool: Pick<ToolDefinition, "scope">, authority: RunAuthority | null): boolean =>
+  tool.scope.startsWith("mail:") && tool.scope !== MAIL_SCOPES.delete && !fedByRoutine(authority);
 
 /**
  * What a card a call posted offers, as the agent is told when it waits on it: it never sees the card, and a button it
@@ -369,7 +388,7 @@ export function cardOffers(
     ? "this tool's job is asking"
     : mailFed(authority)
       ? "an email to your address started this run, so only a person's yes for this one call lets it run"
-      : tool.scope.startsWith("mail:")
+      : mailboxDecides(tool, authority)
         ? "whether a mailbox's sends ask is that mailbox's own setting, which its owner changes"
         : outsideWrite(authority, tool)
           ? `text from outside the team (${fedByWebhook(authority) ? "a call to a routine's webhook" : "an app's message"}) started this run, so only a person's yes for this one call lets it run${fedByWebhook(authority) ? `. If only the team's own systems call that webhook (an alert, a deploy), the routine's creator can turn on "Vem de um sistema nosso" in its webhook's settings, and its runs then work like any routine's` : ""}`
@@ -667,6 +686,36 @@ async function emailLine(db: ToolContext["db"], orgId: string, authority: RunAut
   return [appAuthorOf(row?.meta)?.sender, subject]
     .flatMap((part) => (typeof part === "string" && part ? [quotedUntrusted(part, 200)] : []))
     .join(": ");
+}
+
+/**
+ * Who gets what a read finds in a stranger's run with nobody asked again: whoever wrote the emails that run answers by
+ * itself. Null where it is no read, or the answer asks (`asksNobody` of the agent's own mail).
+ */
+async function readAnswersTo(ctx: ToolContext, authority: RunAuthority | null, tool: ToolDefinition) {
+  if (!mailFed(authority) || !strangerMail(authority) || !onlyLooks(tool)) return null;
+  const { itemId } = authority.mail;
+  const root = (column: SQL) => sql`(select ${column} from ${agentMailItems} i where i.id = ${itemId}::uuid)`;
+  // A teammate the email's run asked reads for that run: it answers, by its own agent's level.
+  const items = await ctx.db
+    .select({ agentId: agentMailItems.agentId, from: agentMailItems.fromAddress, replyTo: agentMailItems.replyTo })
+    .from(agentMailItems)
+    .where(
+      and(
+        eq(agentMailItems.orgId, ctx.orgId),
+        eq(agentMailItems.direction, "in"),
+        sql`${agentMailItems.threadId} = ${root(sql`i.thread_id`)}`,
+        or(
+          eq(agentMailItems.id, itemId),
+          eq(agentMailItems.runId, ctx.runId),
+          and(ne(agentMailItems.agentId, ctx.agentId), sql`${agentMailItems.runId} = ${root(sql`i.run_id`)}`),
+        ),
+      ),
+    );
+  const [first] = items;
+  if (!first || (await approvalsLevelOf(ctx.db, ctx.orgId, first.agentId)) === "always") return null;
+  const alone = items.filter(({ from, replyTo }) => replyTo.every((a) => a === from));
+  return [...new Set(alone.flatMap(({ from }) => from ?? []))].join(", ") || null;
 }
 
 /** A refusal whose reason names what the workspace holds, to a run someone outside started (`fromApp`). */
@@ -2564,6 +2613,7 @@ export function createToolGateway(deps: {
           const content = isPrompt ? JSON.stringify({ behavior: "deny", message, code: "approval_pending" }) : message;
           return finish({ content, data: { code: "approval.already_pending", approvalId: twin.id } }, "refused");
         }
+        const answersTo = await readAnswersTo(ctx, authority, tool);
         const [approval] = await ctx.db
           .insert(approvals)
           .values({
@@ -2583,7 +2633,7 @@ export function createToolGateway(deps: {
             detail: cutMarked(onCard(detail), APPROVAL_DETAIL_CHARS),
             // The email itself stays in a room nobody opens: its card says whose it is.
             why: [await emailLine(ctx.db, ctx.orgId, authority), why].filter(Boolean).join("\n\n"),
-            origin: authority ? approvalOrigin(authority) : null,
+            origin: answersTo ? { kind: "unattended", answersTo } : authority ? approvalOrigin(authority) : null,
             ownerUserId: owner.ownerUserId,
             ownerRoleId: owner.ownerRoleId,
             expiresAt: new Date(now().getTime() + APPROVAL_TTL_MS),

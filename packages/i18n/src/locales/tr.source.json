@@ -5337,6 +5337,12 @@
   "noticePrefs.category.waiting.help": {
     "value": "Approvals, agents' questions, requests for help in the browser"
   },
+  "noticePrefs.category.waitingEmail.title": {
+    "value": "Email about waiting approvals"
+  },
+  "noticePrefs.category.waitingEmail.help": {
+    "value": "One email when approvals have waited for hours"
+  },
   "noticePrefs.category.replies.title": {
     "value": "Agents' replies"
   },
@@ -5348,6 +5354,12 @@
   },
   "noticePrefs.category.mentions.help": {
     "value": "When someone calls you or sends you a message"
+  },
+  "noticePrefs.category.agentMentions.title": {
+    "value": "Agents' mentions and messages"
+  },
+  "noticePrefs.category.agentMentions.help": {
+    "value": "When an agent mentions you or writes to you first, reminders included"
   },
   "noticePrefs.category.threads.title": {
     "value": "Threads you follow"
@@ -7532,6 +7544,9 @@
   },
   "channel.archivedOn": {
     "value": "Archived {{date}}"
+  },
+  "channel.deleteName": {
+    "value": "Delete #{{channel}}"
   },
   "channel.restore": {
     "value": "Restore"
@@ -10533,6 +10548,9 @@
   "agentEmail.reason.notSent": {
     "value": "The approved answer couldn't be sent"
   },
+  "agentEmail.reason.notNeeded": {
+    "value": "No answer needed"
+  },
   "agentEmail.heldBack": {
     "value": "Held back. {{reason}}. {{name}} never reads it."
   },
@@ -10565,6 +10583,9 @@
   },
   "agentEmail.sent.sending": {
     "value": "Sending"
+  },
+  "agentEmail.sent.onItsWay": {
+    "value": "Still on its way."
   },
   "agentEmail.sent.bounced": {
     "value": "Bounced. The address doesn't accept email."
@@ -11489,6 +11510,9 @@
   },
   "talkAsk.composer": {
     "value": "{{name}} doesn't answer you yet. You can ask to talk after sending."
+  },
+  "talkAsk.nobodyHere": {
+    "value": "No agent here answers you yet. Mention one to see why."
   },
   "talkAsk.requestTitle": {
     "value": "{{person}} wants to talk to {{name}}"
@@ -13271,6 +13295,9 @@
   "secret.seeNewer": {
     "value": "See the newer request"
   },
+  "secret.againBody": {
+    "value": "@{{handle}} “{{title}}” expired before I answered. Ask me for it again."
+  },
   "secret.computerAway": {
     "value": "{{agent}}'s computer isn't answering right now. This request stays open until {{time}}. Try again in a moment."
   },
@@ -14922,10 +14949,10 @@
     "value": "{{name}} is set to Always ask."
   },
   "approval.always.off.mail": {
-    "value": "Email actions ask every time."
+    "value": "Email asks every time. Change it in the mailbox's settings in Apps."
   },
   "approval.always.off.outside": {
-    "value": "This came from a webhook or an integrated app: this time only."
+    "value": "This came from an email, a webhook or an integrated app: this time only."
   },
   "approval.always.off.asked": {
     "value": "{{name}} asked for this on purpose."
@@ -15190,6 +15217,9 @@
   },
   "approval.openIn": {
     "value": "Open in {{service}}"
+  },
+  "approval.answersTo": {
+    "value": "What this finds can go into the answer to {{address}}, which is sent without asking again."
   },
   "approval.from": {
     "value": "from {{mailbox}}"
@@ -19447,6 +19477,24 @@
   },
   "memory.restore": {
     "value": "Restore"
+  },
+  "memory.archivedMany": {
+    "value": {
+      "one": "{{count}} memory archived.",
+      "other": "{{count}} memories archived."
+    }
+  },
+  "memory.restoredMany": {
+    "value": {
+      "one": "{{count}} memory restored.",
+      "other": "{{count}} memories restored."
+    }
+  },
+  "memory.manyFailed": {
+    "value": {
+      "one": "{{count}} memory didn't change.",
+      "other": "{{count}} memories didn't change."
+    }
   },
   "memory.actions.decision": {
     "value": "Actions for this decision"
@@ -23757,6 +23805,12 @@
   "issues.discussion": {
     "value": "Discussion"
   },
+  "issues.unreadElsewhere": {
+    "value": {
+      "one": "{{count}} task with unread messages isn't shown here.",
+      "other": "{{count}} tasks with unread messages aren't shown here."
+    }
+  },
   "issues.conversation.button": {
     "value": "Conversation"
   },
@@ -23987,6 +24041,12 @@
   },
   "issues.event.agent_asked": {
     "value": "asked {{name}} to do it"
+  },
+  "routines.order.next": {
+    "value": "Next run"
+  },
+  "routines.order.used": {
+    "value": "Most used this week"
   },
   "routines.resume": {
     "value": "Resume"
@@ -28327,6 +28387,9 @@
       "other": "Every {{count}} hours"
     }
   },
+  "recurrence.s.minutes": {
+    "value": "at minutes {{minutes}}"
+  },
   "recurrence.s.daily": {
     "value": {
       "one": "Every day",
@@ -28351,6 +28414,9 @@
   "recurrence.s.monthDay": {
     "value": "{{every}} on day {{day}}"
   },
+  "recurrence.s.monthDays": {
+    "value": "{{every}} on days {{days}}"
+  },
   "recurrence.s.lastDay": {
     "value": "{{every}} on the last day"
   },
@@ -28364,6 +28430,12 @@
     "value": {
       "one": "Every year on {{date}}",
       "other": "Every {{count}} years on {{date}}"
+    }
+  },
+  "recurrence.s.yearlyIn": {
+    "value": {
+      "one": "Every year in {{months}}",
+      "other": "Every {{count}} years in {{months}}"
     }
   },
   "recurrence.s.at": {
@@ -30345,17 +30417,17 @@
   },
   "aiAccounts.page.disconnectAgents": {
     "value": {
-      "one": "{{agents}} stops thinking with it. {{computer}} signs out of it.",
-      "other": "{{agents}} stop thinking with it. {{computer}} signs out of it."
+      "one": "{{agents}} stops thinking with it. {{computer}} signs out of it and deletes its sign-in.",
+      "other": "{{agents}} stop thinking with it. {{computer}} signs out of it and deletes its sign-in."
     }
   },
   "aiAccounts.page.disconnectNone": {
-    "value": "{{computer}} signs out of it."
+    "value": "{{computer}} signs out of it and deletes its sign-in."
   },
   "aiAccounts.page.disconnectMoves": {
     "value": {
-      "one": "{{agents}} moves to {{next}}. {{computer}} signs out of it.",
-      "other": "{{agents}} move to {{next}}. {{computer}} signs out of it."
+      "one": "{{agents}} moves to {{next}}. {{computer}} signs out of it and deletes its sign-in.",
+      "other": "{{agents}} move to {{next}}. {{computer}} signs out of it and deletes its sign-in."
     }
   },
   "aiAccounts.page.disconnected": {
@@ -30740,6 +30812,9 @@
   },
   "composer.pcInsert": {
     "value": "run this on your PC: "
+  },
+  "composer.skillInsert": {
+    "value": "use the skill “{{name}}” to "
   },
   "composer.add.button": {
     "value": "Add"
@@ -36626,6 +36701,9 @@
       "other": "gone in {{count}} days"
     }
   },
+  "drive.goneOn": {
+    "value": "gone on {{date}}"
+  },
   "drive.fileBadge": {
     "value": "FILE"
   },
@@ -37577,6 +37655,9 @@
   "meetingGoogle.offer": {
     "value": "Connect Google once and Lodi knows you in every Meet."
   },
+  "meetingGoogle.after": {
+    "value": "Lodi couldn't tell who asked. If it was you, connect Google."
+  },
   "meetingGoogle.connect": {
     "value": "Connect Google"
   },
@@ -37798,6 +37879,12 @@
   },
   "repos.truncated": {
     "value": "Some accounts have too many repositories to list here: search by name."
+  },
+  "repos.appOnly": {
+    "value": "From GitHub, only repositories where the agentes.chat app is installed show here. For others you work on, connect a GitHub account."
+  },
+  "repos.appOnlyAsk": {
+    "value": "From GitHub, only repositories where the agentes.chat app is installed show here. For others you work on, ask whoever manages apps to connect a GitHub account."
   },
   "repos.realTitle": {
     "value": "The repositories are enforced."
@@ -38144,9 +38231,6 @@
   },
   "connectors.detail.reconnect": {
     "value": "Reconnect"
-  },
-  "connectors.detail.replaceText": {
-    "value": "Replaces the current sign-in. Who uses it stays the same."
   },
   "connectors.can.github.1": {
     "value": "Read code, issues and pull requests"
@@ -42750,6 +42834,9 @@
   "connectFlow.replace": {
     "value": "Replaces the current sign-in. Who uses it stays the same."
   },
+  "connectFlow.replaceAccount": {
+    "value": "Replaces the sign-in of {{account}}. Who uses it stays the same."
+  },
   "connectFlow.replaceUnchecked": {
     "value": "Sign in to the same account as before. We can't check which one it is, and who uses it stays the same."
   },
@@ -44141,6 +44228,15 @@
   },
   "files.tooLarge": {
     "value": "“{{name}}” is over {{max}}, the limit per file."
+  },
+  "files.folderFull": {
+    "value": "This folder has more files than fit here. Zip it and add the zip."
+  },
+  "files.folderEmpty": {
+    "value": "There are no files to add in this folder."
+  },
+  "files.folderUnread": {
+    "value": "Couldn't read everything in this folder, so nothing was added. Check that its files open on your computer."
   },
   "files.dropHint": {
     "value": "Drop to upload to the Drive"
@@ -49571,6 +49667,9 @@
   "apps.consent.readHelp": {
     "value": "Sees agents, channels, wiki pages and replies, without sending anything."
   },
+  "apps.consent.never": {
+    "value": "It can never do more than you can."
+  },
   "apps.consent.neverLine": {
     "value": "Never more than you can do yourself: it can't decide an approval you couldn't, change what your permissions don't allow, or see what you can't see."
   },
@@ -50493,7 +50592,7 @@
     "value": "Bring agents from another app or workspace, or take this one along."
   },
   "settings.sectionText.billing": {
-    "value": "The plan, card and invoices, on a page of ours outside the app."
+    "value": "Change the card, get invoices or cancel on our billing page."
   },
   "settings.sectionText.media": {
     "value": "What can be sent in a conversation, and the agents' GIFs and stickers."
@@ -54591,6 +54690,9 @@
   },
   "chat.body.call_voice_capped": {
     "value": "Voice time for this month is used up. Agents in this call still listen, take notes and answer here in the chat. Voice comes back on {{date}}."
+  },
+  "chat.body.call_missed": {
+    "value": "Missed call"
   },
   "chat.body.routine_declined": {
     "value": "Ok, I won't run it this time. It runs again {{when}}."
@@ -59614,6 +59716,9 @@
   },
   "dashboards.share.addRole": {
     "value": "Add a role"
+  },
+  "dashboards.share.admins": {
+    "value": "Admins see and edit it too."
   },
   "dashboards.share.save": {
     "value": "Save"
@@ -66768,6 +66873,9 @@
   "call.ring.answer": {
     "value": "Answer"
   },
+  "call.ring.over": {
+    "value": "This call stopped ringing."
+  },
   "call.stillHere.title": {
     "value": "Still here?"
   },
@@ -66800,6 +66908,12 @@
   },
   "call.ended.joinHere": {
     "value": "Join here"
+  },
+  "call.missed.noAnswer": {
+    "value": "No answer"
+  },
+  "call.missed.callBack": {
+    "value": "Call back"
   },
   "call.problem.micBlocked": {
     "value": "Your microphone is blocked for this site. Allow it in the browser's site settings, then try again."
@@ -66927,6 +67041,9 @@
   "call.meeting.whoSpoke": {
     "value": "I couldn't tell who said that. Can you say it again?"
   },
+  "call.meeting.cantTellTeams": {
+    "value": "On Teams I can't tell who's who, so I can't open that here. Ask me in the app."
+  },
   "call.meeting.needsYes": {
     "value": "That needs your yes in the app."
   },
@@ -67037,6 +67154,9 @@
   },
   "callMeeting.admitTeams": {
     "value": "In Teams, admit Lodi AI from the lobby. Look under “Suspected threats” too."
+  },
+  "callMeeting.teamsUnknown": {
+    "value": "On Teams, Lodi can't tell who's who. Ask here instead."
   },
   "callMeeting.in": {
     "value": "Lodi is in the meeting"

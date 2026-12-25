@@ -895,7 +895,12 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       start: (orgId, returnTo) =>
         request<{ authorizeUrl: string }>("/api/app/me/meeting-google", { json: { orgId, returnTo } }),
       unlink: () => request<void>("/api/app/me/meeting-google", { method: "DELETE" }),
-      skip: () => request<void>("/api/app/me/meeting-google/skip", { method: "POST" }),
+      offer: (orgId, callId) =>
+        request<{ on: "meeting" | "recap" | null }>(
+          `/api/app/me/meeting-google/offer?${new URLSearchParams({ orgId, callId })}`,
+        ),
+      skip: (orgId, callId) =>
+        request<void>(`/api/app/me/meeting-google/skip?${new URLSearchParams({ orgId, callId })}`, { method: "POST" }),
     },
     surfaces: {
       list: () => request<SurfaceLinks>("/api/app/me/surface-links"),
@@ -2419,9 +2424,9 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<{ ids: string[] }>(`${org(orgId)}/notifications/read-all`, { json: filter ? { filter } : {} }),
       doneAll: (orgId, filter) =>
         request<{ ids: string[] }>(`${org(orgId)}/notifications/done-all`, { json: filter ? { filter } : {} }),
-      prefs: (orgId) => request<NoticePrefs>(`${org(orgId)}/notification-prefs`),
+      prefs: (orgId) => request<NoticePrefs>(`${org(orgId)}/notification-prefs?all=1`),
       setPref: (orgId, category, on) =>
-        request<NoticePrefs>(`${org(orgId)}/notification-prefs`, { method: "PUT", json: { category, on } }),
+        request<NoticePrefs>(`${org(orgId)}/notification-prefs?all=1`, { method: "PUT", json: { category, on } }),
       askAdmins: (orgId, ask) => request<{ sent: number }>(`${org(orgId)}/admin-asks`, { json: ask }),
       talkAsks: (orgId, channelId) => request<{ asks: TalkAsk[] }>(`${org(orgId)}/channels/${channelId}/talk-asks`),
       askToTalk: (orgId, input) => request<TalkAsk>(`${org(orgId)}/talk-asks`, { json: input }),
