@@ -5234,7 +5234,8 @@
     "extra": "Lanjut dengan akun <to/> karena akun <from/> akan masuk ke penggunaan tambahan berbayar",
     "busy": "Lanjut dengan akun <to/> karena akun <from/> sudah menjawab percakapan sebanyak yang bisa ditanganinya sekaligus",
     "signed_out": "Lanjut dengan akun <to/> karena akun <from/> sudah keluar",
-    "not_shared": "Lanjut dengan akun <to/> karena akun <from/> tidak menjawab orang yang bertanya"
+    "not_shared": "Lanjut dengan akun <to/> karena akun <from/> tidak menjawab orang yang bertanya",
+    "wentOn": "Lanjut dengan <to></to>"
   },
   "channelRefs": {
     "list": "Kanal",
@@ -6899,7 +6900,8 @@
           "waits": "Saat mencapai batas, menunggu akunnya direset.",
           "now": "Sementara itu lanjut dengan {{account}}.",
           "waitsNow": "Menunggu akunnya direset.",
-          "ownFirst": "Pakai akun komputer ini dulu"
+          "ownFirst": "Pakai akun komputer ini dulu",
+          "otherMaker": "{{account}} ({{maker}})"
         },
         "pinned": "Hanya akun ini",
         "pinnedHint": "Saat mencapai batas, menunggu akun ini direset alih-alih pindah ke akun berikutnya.",
@@ -12011,7 +12013,9 @@
       "held": "Ditangguhkan · dilewati",
       "oneAgents": "Hanya dipakai satu agen · dilewati",
       "fallback": "Lanjut dengan kunci API saat semua paket mencapai batas",
-      "fallbackHint": "Mati: agen menunggu paket pertama diperbarui. Nyala: agen lanjut dengan kunci API ruang kerja, yang dibayar per pemakaian. Misi tidak pernah."
+      "fallbackHint": "Mati: agen menunggu paket pertama diperbarui. Nyala: agen lanjut dengan kunci API ruang kerja, yang dibayar per pemakaian. Misi tidak pernah.",
+      "allMakers": "Semua penyedia",
+      "allMakersHint": "Saat mencapai batas, agen lanjut dengan akun berikutnya yang masih punya sisa, dari penyedia mana pun, dan kembali ke akun pertama saat akun itu direset. Agen tidak pernah pindah dari satu akun Gemini ke akun Gemini lain, karena Google tidak mengizinkannya."
     },
     "credits": {
       "label": "Pakai kredit ChatGPT setelah batas",
@@ -17877,6 +17881,7 @@
       "generalRename": "#general tidak bisa diganti namanya.",
       "generalStays": "Semua orang tetap di #general.",
       "dmFixed": "Percakapan langsung tidak bisa diubah seperti kanal.",
+      "messageFixed": "Pesan ini tidak bisa diubah.",
       "rolesPrivate": "Hanya kanal privat yang bisa dibatasi ke peran. Jadikan privat dulu.",
       "rolesUnknown": "Salah satu peran itu sudah tidak ada di workspace.",
       "rolesMax": "Kanal bisa dibatasi ke paling banyak {{max}} peran.",
@@ -19969,6 +19974,8 @@
       "approvalRuleAdded": "Menyetujui tindakan agen untuk seterusnya",
       "approvalRuleRemoved": "Membuat tindakan agen kembali meminta persetujuan",
       "accentChanged": "Mengubah warna aksen ruang kerja",
+      "publicLinkEnded": "Tautan publik sebuah file dihentikan",
+      "publicLinkRestored": "Sebuah file bisa punya tautan publik lagi",
       "routineScriptUndone": "Mengembalikan rutinitas ke agennya",
       "pattern": "{{verb}} {{area}}",
       "approval": {
@@ -21110,7 +21117,8 @@
     "moveFailed": "Tugas ini belum bisa dipindahkan.",
     "viewQuestion": "Lihat pertanyaan",
     "viewApproval": "Lihat permintaan",
-    "openThread": "Buka utas",
+    "openConversation": "Buka percakapan",
+    "lastSaid": "Pesan terakhir · {{time}}",
     "plan": "Rencana agen",
     "planProgress": "{{done}} dari {{total}}",
     "lastUpdate": "Kabar terakhir",
@@ -24423,6 +24431,7 @@
     "revokeTitle": "Cabut tautan publik?",
     "revokeText": "Siapa pun yang memilikinya tidak bisa lagi membuka file. Tautan baru punya alamat lain.",
     "revoked": "Tautan dicabut",
+    "ended": "Tautan publik file ini dihentikan: {{reason}}",
     "created": "Tautan publik dibuat",
     "expiry": "Kedaluwarsa {{when}}",
     "never": "Tanpa kedaluwarsa",
@@ -24434,6 +24443,22 @@
     "unavailable": "Tautan ini tidak tersedia",
     "unavailableText": "Tautan mungkin kedaluwarsa atau dicabut. Minta tautan baru.",
     "noPreview": "Unduh file untuk membukanya di perangkat Anda.",
+    "notice": "Dibuat oleh pengguna atau agen. Tidak diverifikasi oleh {{product}}.",
+    "report": "Laporkan",
+    "home": "File dan aplikasi yang dibagikan oleh orang dan agen yang memakai {{product}}. {{product}} tidak memverifikasinya.",
+    "reportTitle": "Laporkan tautan",
+    "reportWhat": "Apa yang salah?",
+    "reportReasons": {
+      "deceptive": "Berpura-pura menjadi orang lain atau meminta kata sandi",
+      "malware": "Ini perangkat lunak berbahaya",
+      "illegal": "Menampilkan sesuatu yang ilegal",
+      "other": "Hal lain"
+    },
+    "reportLink": "Tautan",
+    "reportDetails": "Detail (opsional)",
+    "reportEmail": "Emailmu (opsional)",
+    "reportSend": "Kirim laporan",
+    "reportSent": "Terima kasih. Kami akan memeriksanya.",
     "permission": "Siapa pun bisa membuka “{{name}}” tanpa masuk selama {{minutes}} menit. File yang disertakan · {{total}}",
     "permissionPeriod": "{{duration}} · Siapa pun bisa membuka “{{name}}” tanpa masuk. File yang disertakan · {{total}}",
     "permissionOne": "Siapa pun bisa membuka “{{name}}” tanpa masuk selama {{minutes}} menit.",

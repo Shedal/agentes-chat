@@ -1,5 +1,5 @@
 {
-  "id": "644e7250-f31d-48e3-92a3-1a003969cbd3",
+  "id": "6712a570-7569-4c48-a8d6-efabd6b794f3",
   "prevId": "fb6a3544-48d5-4f90-98c9-3c348944b512",
   "version": "7",
   "dialect": "postgresql",
@@ -1778,12 +1778,6 @@
         "context_tokens": {
           "name": "context_tokens",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "native_delegation": {
-          "name": "native_delegation",
-          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },
@@ -32045,6 +32039,18 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ended_reason": {
+          "name": "ended_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {

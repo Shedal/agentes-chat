@@ -3505,8 +3505,22 @@
     {
       "idx": 541,
       "version": "7",
-      "when": 1798201939164,
-      "tag": "0541_native_delegation",
+      "when": 1798221369357,
+      "tag": "0541_public_link_ended",
+      "breakpoints": true
+    },
+    {
+      "idx": 542,
+      "version": "7",
+      "when": 1798231819576,
+      "tag": "0542_message_versions",
+      "breakpoints": true
+    },
+    {
+      "idx": 543,
+      "version": "7",
+      "when": 1798237987882,
+      "tag": "0543_native_delegation",
       "breakpoints": true
     }
   ]

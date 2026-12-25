@@ -5217,7 +5217,8 @@
     "extra": "<from/> アカウントが有料の追加利用に入るため、<to/> アカウントで続けました",
     "busy": "<from/> アカウントが同時に応答できる会話数の上限に達していたため、<to/> アカウントで続けました",
     "signed_out": "<from/> アカウントのサインインが切れたため、<to/> アカウントで続けました",
-    "not_shared": "<from/> アカウントが依頼した人に応答しないため、<to/> アカウントで続けました"
+    "not_shared": "<from/> アカウントが依頼した人に応答しないため、<to/> アカウントで続けました",
+    "wentOn": "<to></to>で続けました"
   },
   "channelRefs": {
     "list": "チャンネル",
@@ -6878,7 +6879,8 @@
           "waits": "上限に達したら、リセットされるまで待ちます。",
           "now": "その間は{{account}}で続けます。",
           "waitsNow": "リセットされるまで待ちます。",
-          "ownFirst": "このコンピューターのアカウントを先に使う"
+          "ownFirst": "このコンピューターのアカウントを先に使う",
+          "otherMaker": "{{account}}（{{maker}}）"
         },
         "pinned": "このアカウントのみ",
         "pinnedHint": "上限に達したら、次のアカウントに移らず、このアカウントのリセットを待ちます。",
@@ -11960,7 +11962,9 @@
       "held": "保留中 · スキップ",
       "oneAgents": "1体のエージェント専用 · スキップ",
       "fallback": "すべてのプランが上限に達したらAPIキーで続ける",
-      "fallbackHint": "オフ: エージェントは最初のプランの更新を待ちます。オン: 従量課金のワークスペースのAPIキーで続けます。ミッションでは続けません。"
+      "fallbackHint": "オフ: エージェントは最初のプランの更新を待ちます。オン: 従量課金のワークスペースのAPIキーで続けます。ミッションでは続けません。",
+      "allMakers": "すべてのプロバイダー",
+      "allMakersHint": "上限に達すると、エージェントはプロバイダーを問わず余裕のある次のアカウントで続け、最初のアカウントがリセットされたら戻ります。Googleが認めていないため、Geminiのアカウントから別のGeminiアカウントへ移ることはありません。"
     },
     "credits": {
       "label": "上限後にChatGPTクレジットを使う",
@@ -17822,6 +17826,7 @@
       "generalRename": "#generalの名前は変更できません。",
       "generalStays": "全員が#generalに残ります。",
       "dmFixed": "ダイレクトメッセージはチャンネルのようには変更できません。",
+      "messageFixed": "このメッセージは変更できません。",
       "rolesPrivate": "ロールに限定できるのはプライベートチャンネルだけです。先にプライベートにしてください。",
       "rolesUnknown": "そのロールのひとつはもうワークスペースにありません。",
       "rolesMax": "チャンネルを限定できるロールは最大{{max}}個です。",
@@ -19914,6 +19919,8 @@
       "approvalRuleAdded": "エージェントの操作を今後ずっと承認しました",
       "approvalRuleRemoved": "エージェントの操作で再び承認を求めるようにしました",
       "accentChanged": "ワークスペースのアクセントカラーを変更",
+      "publicLinkEnded": "ファイルの公開リンクが停止されました",
+      "publicLinkRestored": "ファイルに再び公開リンクを作成できるようになりました",
       "routineScriptUndone": "ルーティンをエージェントに戻しました",
       "pattern": "{{verb}}: {{area}}",
       "approval": {
@@ -21055,7 +21062,8 @@
     "moveFailed": "現在、このタスクは移動できません。",
     "viewQuestion": "質問を見る",
     "viewApproval": "リクエストを見る",
-    "openThread": "スレッドを開く",
+    "openConversation": "会話を開く",
+    "lastSaid": "最後のメッセージ · {{time}}",
     "plan": "エージェントの計画",
     "planProgress": "{{total}}件中{{done}}件",
     "lastUpdate": "最終更新",
@@ -24322,6 +24330,7 @@
     "revokeTitle": "公開リンクを無効にしますか？",
     "revokeText": "リンクを知っている人もファイルを開けなくなります。新しいリンクは別のアドレスになります。",
     "revoked": "リンクを無効にしました",
+    "ended": "このファイルの公開リンクは停止されました: {{reason}}",
     "created": "公開リンクを作成しました",
     "expiry": "有効期限 {{when}}",
     "never": "有効期限なし",
@@ -24333,6 +24342,22 @@
     "unavailable": "このリンクは利用できません",
     "unavailableText": "期限切れか、無効になった可能性があります。新しいリンクをリクエストしてください。",
     "noPreview": "ファイルをダウンロードして端末で開いてください。",
+    "notice": "ユーザーまたはエージェントが作成したものです。{{product}} は確認していません。",
+    "report": "報告",
+    "home": "{{product}} を使う人やエージェントが共有したファイルとアプリです。{{product}} は確認していません。",
+    "reportTitle": "リンクを報告",
+    "reportWhat": "何が問題ですか？",
+    "reportReasons": {
+      "deceptive": "他人になりすましている、またはパスワードを求めている",
+      "malware": "有害なソフトウェアである",
+      "illegal": "違法なものを表示している",
+      "other": "その他"
+    },
+    "reportLink": "リンク",
+    "reportDetails": "詳細（任意）",
+    "reportEmail": "あなたのメールアドレス（任意）",
+    "reportSend": "報告を送信",
+    "reportSent": "ありがとうございます。確認します。",
     "permission": "誰でも {{minutes}} 分間ログインせずに「{{name}}」を開けます。対象ファイル · {{total}} 件",
     "permissionPeriod": "{{duration}} · 誰でもログインせずに「{{name}}」を開けます。対象ファイル · {{total}} 件",
     "permissionOne": "誰でも {{minutes}} 分間ログインせずに「{{name}}」を開けます。",
