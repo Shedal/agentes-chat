@@ -4520,12 +4520,15 @@ export function useSetAgentMail(orgId: string) {
 
 // ── Management (phase 4) ────────────────────────────────────────────────────
 
-// A visible usage summary refreshes each minute and when its window or app returns to the foreground.
-const usageRefresh = {
-  refetchInterval: 60_000,
+// A usage read refreshes while its screen is visible, and on return once it is stale. The usage overview and the plan
+// usage add up the whole period's calls on every read, so they go five minutes apart; the others, one.
+const usageRefresh = (everyMs: number) => ({
+  refetchInterval: everyMs,
   refetchIntervalInBackground: false,
-  refetchOnWindowFocus: "always",
-} as const;
+  refetchOnWindowFocus: true,
+});
+const USAGE_REFRESH_MS = 60_000;
+const HEAVY_USAGE_REFRESH_MS = 5 * 60_000;
 
 export const useOverview = (orgId: string, refresh = false) => {
   const api = useApi();
@@ -4533,7 +4536,7 @@ export const useOverview = (orgId: string, refresh = false) => {
     queryKey: keys.overview(orgId),
     queryFn: () => api.orgs.overview(orgId),
     staleTime: 30_000,
-    ...(refresh ? usageRefresh : {}),
+    ...(refresh ? usageRefresh(USAGE_REFRESH_MS) : {}),
   });
 };
 
@@ -5188,7 +5191,7 @@ export const useUsageReport = (orgId: string, enabled = true, refresh = false) =
     queryKey: keys.usageReport(orgId),
     queryFn: () => api.orgs.usageReport(orgId),
     enabled,
-    ...(refresh ? usageRefresh : {}),
+    ...(refresh ? usageRefresh(USAGE_REFRESH_MS) : {}),
   });
 };
 
@@ -5238,7 +5241,7 @@ export const usePlanUsage = (orgId: string, enabled = true, refresh = false) => 
     queryKey: keys.planUsage(orgId),
     queryFn: () => api.orgs.planUsage(orgId),
     enabled,
-    ...(refresh ? usageRefresh : {}),
+    ...(refresh ? usageRefresh(HEAVY_USAGE_REFRESH_MS) : {}),
   });
 };
 
@@ -5256,7 +5259,7 @@ export const useUsageOverview = (
   return useQuery({
     queryKey: keys.usageOverview(orgId, period, account),
     queryFn: () => api.orgs.usageOverview(orgId, period, account, browserTimezone()),
-    ...(refresh ? usageRefresh : {}),
+    ...(refresh ? usageRefresh(HEAVY_USAGE_REFRESH_MS) : {}),
     // Another period or account keeps the last one's numbers on screen until its own come.
     placeholderData: (previous) => previous,
   });
