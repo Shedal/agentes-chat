@@ -90,9 +90,10 @@ p.uso-status,
 }
 .uso-say__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-1) var(--space-4);
 }
 .uso-say__of {
   min-width: 0;
@@ -323,7 +324,7 @@ html:not([data-pointer]) .uso-cut:focus-visible {
   --across: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 5px);
   --down: repeating-linear-gradient(#000 0 4px, transparent 4px 5px);
   display: block;
-  width: calc(round(up, var(--part), 5px) - 1px);
+  width: var(--part);
   min-width: 4px;
   max-width: 100%;
   height: 9px;
@@ -332,6 +333,12 @@ html:not([data-pointer]) .uso-cut:focus-visible {
   -webkit-mask-composite: source-in;
   mask: var(--across), var(--down);
   mask-composite: intersect;
+}
+/* Asked for, not only declared over the width above: a value with a var() that a browser can't read drops both. */
+@supports (width: round(up, 1px, 1px)) {
+  .uso-cut__part > i {
+    width: calc(round(up, var(--part), 5px) - 1px);
+  }
 }
 @media (max-width: 640px) {
   .uso-cut__name[data-raw="long"] {
@@ -498,7 +505,7 @@ html:not([data-pointer]) .uso-cut:focus-visible {
 .uso-week__row > i:hover {
   outline: 1px solid var(--ink);
 }
-.uso-week__hours > span + span {
+.uso-week__hours > span:where(:not(:first-child)) {
   grid-column: span 6;
 }
 

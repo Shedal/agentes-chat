@@ -110,15 +110,15 @@ export function serverBody(t: TFunction, body: string, meta: Meta, locale?: stri
   const m = meta ?? {};
   const interrupted = m.interrupted as { text?: unknown } | undefined;
   if (interrupted && typeof interrupted === "object" && typeof interrupted.text === "string") {
-    const note = `_${t("chat.body.interrupted", { defaultValue: "Interrupted by a server restart. Ask again to continue." })}_`;
+    const note = `_${t("chat.body.interrupted", { defaultValue: "Interrupted by a server restart." })}_`;
     return interrupted.text ? `${interrupted.text}\n\n${note}` : note;
   }
-  // A computer brain stopped mid-turn after its tools ran: what it wrote, then why it stopped and the way on. Which tools
+  // A computer brain stopped mid-turn after its tools ran: what it wrote, then why it stopped (Continuar is under it: `cutAnswer`). Which tools
   // ran is for the agent's next turn (the server's English body), not for people.
   const cut = m.brainInterrupted as { brain?: unknown; text?: unknown; code?: unknown } | undefined;
   if (cut && typeof cut === "object" && typeof cut.text === "string") {
     const brain = brainName(typeof cut.brain === "string" ? cut.brain : null);
-    const note = `_${t(brainCutKey(cut.code), { brain, defaultValue: `${brain} stopped before finishing. Ask again to continue.` })}_`;
+    const note = `_${t(brainCutKey(cut.code), { brain, defaultValue: `${brain} stopped before finishing.` })}_`;
     return cut.text ? `${cut.text}\n\n${note}` : note;
   }
   const code = typeof m.bodyCode === "string" ? m.bodyCode : null;
@@ -174,8 +174,11 @@ export function serverBody(t: TFunction, body: string, meta: Meta, locale?: stri
       noAi.reason === "account_on_hold")
       ? `no_ai_${noAi.reason}`
       : null;
-  // The plan's CLI failed: the line says what it said.
-  const cliSaid = noAi?.reason === "cli_failed" && typeof noAi.why === "string" && noAi.why ? noAi.why : null;
+  // The plan's CLI failed: the line says what it said. A guard stopped it: the tool it reached for.
+  const cause =
+    (noAi?.reason === "cli_failed" || noAi?.reason === "plan_tools") && typeof noAi.why === "string" && noAi.why
+      ? noAi.why
+      : null;
   const own =
     signedOut &&
     (noAi?.own === "codex" ||
@@ -273,7 +276,7 @@ export function serverBody(t: TFunction, body: string, meta: Meta, locale?: stri
     : signedOut
       ? "no_ai_signed_out"
       : planLine
-        ? `${planLine}${cliSaid ? "Why" : ""}`
+        ? `${planLine}${cause ? "Why" : ""}`
         : anon
           ? "secret_requestAnon"
           : code;
@@ -292,7 +295,7 @@ export function serverBody(t: TFunction, body: string, meta: Meta, locale?: stri
     ...params,
     ...model,
     ...notYours,
-    ...(cliSaid ? { why: cliSaid } : {}),
+    ...(cause ? { why: cause } : {}),
     defaultValue: body,
   });
 }
