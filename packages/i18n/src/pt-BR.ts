@@ -2339,6 +2339,10 @@ export const ptBR = {
         title: "Menções e mensagens de agentes",
         help: "Quando um agente menciona você ou escreve primeiro, lembretes também",
       },
+      agentCalls: {
+        title: "Agentes podem me ligar quando for urgente",
+        help: "Desligado: só ligam quando você pede",
+      },
       threads: { title: "Threads que você segue", help: "Respostas nas threads em que você escreveu ou que segue" },
       tasks: { title: "Tarefas", help: "Tarefa para você, comentários e quando muda de etapa" },
       routines: {
@@ -3803,6 +3807,8 @@ export const ptBR = {
       set_my_status: "Mudar seu status: <b>{{what}}</b>",
       set_notifications_on: "Ligar suas notificações de <b>{{category}}</b>",
       set_notifications_off: "Desligar suas notificações de <b>{{category}}</b>",
+      set_notifications_calls_on: "Deixar os agentes ligarem para você <b>quando for urgente</b>",
+      set_notifications_calls_off: "Deixar os agentes ligarem para você <b>só quando você pedir</b>",
       set_my_timezone: "Mudar seu fuso horário para <b>{{timezone}}</b>",
       set_my_timezone_workspace: "Voltar a seguir o fuso horário do workspace",
       set_computer_help: "Deixar <b>{{computer}}</b> ajudar quando o computador dos seus agentes estiver cheio ou fora",
@@ -4233,6 +4239,7 @@ export const ptBR = {
       runner_outdated:
         "{{name}} não consegue responder agora: o programa no computador do plano precisa ser atualizado.",
       plan_tools: "{{name}} parou: a IA do plano tentou usar uma ferramenta fora do agentes.chat.",
+      plan_toolsWhy: "{{name}} parou: a IA do plano tentou usar uma ferramenta fora do agentes.chat ({{why}}).",
       /** `model`: the model whose own limit it is (not the plan's); the plan's other models still work. */
       model_limit:
         "{{name}} não consegue responder agora: o {{model}} chegou ao limite dele no plano. Os outros modelos do plano continuam funcionando.",
@@ -4725,6 +4732,7 @@ export const ptBR = {
       undeliverable: "As respostas para este endereço sempre voltam",
       senderLeft: "Quem enviou saiu de {{org}}",
       noApproval: "Ninguém aprovou a resposta a tempo",
+      refused: "A resposta foi recusada",
       notSent: "A resposta aprovada não pôde ser enviada",
       notNeeded: "Não precisava de resposta",
     },
@@ -4797,9 +4805,10 @@ export const ptBR = {
       whoHelp: "Spam e e-mails suspeitos são retidos antes de {{name}} ler.",
       /** What it does by itself, after how much it asks before acting (`approvalsLevel`). */
       asks: {
-        risky: "Responde por conta própria a quem escreveu. Pergunta a você antes de escrever para alguém novo.",
+        risky:
+          "Responde por conta própria. Pergunta a você antes de uma resposta a alguém de fora que use algo de dentro do workspace, e antes de escrever para alguém novo.",
         never:
-          "Escreve para qualquer pessoa sem perguntar. Quando o trabalho começa com o e-mail de alguém de fora, pergunta a você antes de tudo que não for a resposta.",
+          "Escreve para qualquer pessoa sem perguntar. Quando o trabalho começa com o e-mail de alguém de fora, ainda pergunta a você antes de uma resposta que use algo de dentro do workspace, e antes de qualquer outra coisa que fizer.",
         always: "Pergunta a você antes de cada e-mail.",
       },
       strangers:
@@ -4946,6 +4955,8 @@ export const ptBR = {
     projectHelp: "Agentes de projetos diferentes não chamam uns aos outros.",
     projectPlaceholder: "App mobile",
     otherProjects: "Pode chamar agentes de outros projetos",
+    callPeople: "Pode ligar para as pessoas quando for urgente",
+    callPeopleHelp: "Desligado: só liga para alguém quando pedem.",
     peopleNote: "Esses limites nunca seguram o que uma pessoa pede.",
     failed: "Não deu para salvar. Tente de novo.",
   },
@@ -5285,6 +5296,8 @@ export const ptBR = {
       changed_set_my_status: "Mudei seu status: <b>{{what}}</b>",
       changed_set_notifications_on: "Liguei suas notificações de <b>{{category}}</b>",
       changed_set_notifications_off: "Desliguei suas notificações de <b>{{category}}</b>",
+      changed_set_notifications_calls_on: "Agora os agentes podem ligar para você <b>quando for urgente</b>",
+      changed_set_notifications_calls_off: "Agora os agentes ligam para você <b>só quando você pedir</b>",
       changed_set_my_timezone: "Mudei seu fuso horário para <b>{{timezone}}</b>",
       changed_set_my_timezone_workspace: "Seu fuso horário voltou a seguir o do workspace",
       changed_set_computer_help:
@@ -6595,7 +6608,10 @@ export const ptBR = {
       /** Its author has no name to show (an app, or someone no longer here). */
       plain: "Em resposta a uma mensagem",
       open: "Abrir na conversa",
+      email: "{{from}} escreveu",
     },
+    readIt: "Ler",
+    mayHoldInside: "Isto pode usar algo de dentro de {{org}}. Leia antes de aprovar.",
     /** Over the command a request runs, in its details. */
     command: "Comando",
     commandIn: "Comando em {{language}}",
@@ -6766,7 +6782,6 @@ export const ptBR = {
     asksYou: "<b>{{name}}</b> pede sua aprovação",
     asksAny: "<b>{{name}}</b> pede uma aprovação",
     openIn: "Abrir no {{service}}",
-    answersTo: "O que for encontrado pode entrar na resposta para {{address}}, enviada sem perguntar de novo.",
     /** Where an email goes out from, under its title. */
     from: "de {{mailbox}}",
     nextTime: "Da próxima vez",
@@ -7294,6 +7309,7 @@ export const ptBR = {
     refusePlaceholder: "Opcional",
     refuseLearn: "Vira uma lição na memória do {{name}}",
     refuseLearn_female: "Vira uma lição na memória da {{name}}",
+    refuseEmailHelp: "{{name}} escreve de novo e pergunta a você. Sem explicação, nada é enviado.",
     back: "Voltar",
     refuseConfirm: "Recusar e avisar",
     refused: "Recusado. {{name}} já sabe o motivo.",
@@ -18018,6 +18034,7 @@ export const ptBR = {
       mouse_move: "Mover o mouse",
       screenshot: "Tirar uma captura de tela",
       send_dm: "Enviar mensagem direta",
+      call_person: "Ligar para uma pessoa",
       read_conversation: "Ler conversa",
       read_call_transcript: "Ler a transcrição de uma chamada",
       add_agent_to_channel: "Adicionar agente a um canal",
@@ -23274,6 +23291,7 @@ export const ptBR = {
         deletingBranches: "Apagou branches",
         postingMessage: "Postou uma mensagem",
         sendingDm: "Enviou uma mensagem direta",
+        callingPerson: "Ligou para uma pessoa",
         settingStatus: "Atualizou o próprio status",
         settingReplyStyle: "Ajustou como responde",
         settingVoice: "Mudou a própria voz",
@@ -23423,6 +23441,7 @@ export const ptBR = {
       deletingBranches: "apagando branches",
       postingMessage: "postando uma mensagem",
       sendingDm: "enviando uma mensagem direta",
+      callingPerson: "ligando para uma pessoa",
       settingStatus: "atualizando o próprio status",
       settingReplyStyle: "ajustando como responde",
       settingVoice: "mudando a própria voz",
@@ -23518,6 +23537,7 @@ export const ptBR = {
       call_voice_capped:
         "O tempo de voz deste mês acabou. Os agentes nesta chamada continuam ouvindo, anotando e respondendo aqui no chat. A voz volta em {{date}}.",
       call_missed: "Chamada perdida",
+      call_answered: "Chamada atendida",
       routine_declined: "Ok, desta vez não vou rodar. Ela roda de novo {{when}}.",
       routine_declinedNoNext: "Ok, desta vez não vou rodar.",
       lodi_slowed:
@@ -23660,6 +23680,7 @@ export const ptBR = {
       no_ai_runner_outdated:
         "Agora não consigo responder: o programa no computador do meu plano precisa ser atualizado.",
       no_ai_plan_tools: "Parei: a IA do meu plano tentou usar uma ferramenta fora do agentes.chat.",
+      no_ai_plan_toolsWhy: "Parei: a IA do meu plano tentou usar uma ferramenta fora do agentes.chat ({{why}}).",
       no_ai_model_limit: "Agora não consigo responder: o {{model}} chegou ao limite dele no meu plano.",
       no_ai_model_region:
         "Não consigo responder: o {{model}} precisa da região Global ligada no OpenCode (Settings\u00a0›\u00a0Privacy).",
@@ -29061,6 +29082,14 @@ export const ptBR = {
     missed: {
       noAnswer: "Sem resposta",
       callBack: "Ligar de volta",
+      declined: "Chamada recusada",
+      why: "{{said}}. {{reason}}",
+      asked: "Você pediu: “{{words}}”",
+    },
+    dontCall: {
+      ask: "Não me ligue mais por isso",
+      done: "Sem mais ligações sobre isso",
+      undo: "Desfazer",
     },
     problem: {
       micBlocked:
