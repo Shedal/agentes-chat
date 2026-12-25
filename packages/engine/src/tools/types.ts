@@ -95,6 +95,11 @@ export interface ToolContext {
   /** Only the executor sets this on a verified scheduled update. It never comes from tool arguments. */
   widgetReplay?: { fingerprint: string; updatedAt: Date; alerting: boolean };
   /**
+   * Set by the gateway for a read a widget's number may come from, never from a call's input: a connected server's JSON
+   * answer stays as written, since the number is read from it by its path, now and at each refresh.
+   */
+  widgetRead?: true;
+  /**
    * Only the executor sets this, for the report of a routine's proven script (ADR 0317 §2), never from a call's input:
    * `hand_off` posts it without its resourcefulness hold, which judges a model's turn, not code.
    */
@@ -116,6 +121,8 @@ export interface ToolContext {
   approvedBy?: string;
   /** That approval's id, set with `approvedBy`. One given ahead for a routine is of another run and call than this. */
   approvalId?: string;
+  /** The certificates that approval's card named: its command gets no other (ADR 0144). */
+  certificatesApproved?: string[];
   /**
    * Set by the gateway for our own tools, never a connected server's (`schedule_action`): asks a person now to
    * approve one exact call for a routine's run later, after every check that call meets then (ADR 0015, ahead).
