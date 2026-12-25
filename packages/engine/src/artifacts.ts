@@ -71,6 +71,7 @@ export { tableToCsv };
 import { assertStorageRoom } from "./limits";
 import { can, getMembership, requireActiveMembership } from "./organizations";
 import { runItselfReadOutside } from "./outside";
+import { askedFromOutside } from "./outsider";
 import { markdownToPdf } from "./pdf";
 import { maySql } from "./permissions";
 import { routineCreatorOf } from "./requester";
@@ -1432,6 +1433,32 @@ function fileClosedToAgent(agentId: string) {
     and (${artifacts.createdByType} <> 'agent' or ${artifacts.createdById} <> ${agentId}))`;
 }
 
+/**
+ * What a search over everything hands an agent, without the files it can't open: in the trash since (the index follows
+ * a moment later) or closed to it (the index doesn't know).
+ */
+export async function fileHitsForAgent<T extends { kind: string; sourceId: string }>(
+  db: Executor,
+  agent: { orgId: string; agentId: string },
+  hits: T[],
+): Promise<T[]> {
+  const ids = hits.filter((h) => h.kind === "file").map((h) => h.sourceId);
+  if (ids.length === 0) return hits;
+  const rows = await db
+    .select({ id: artifacts.id })
+    .from(artifacts)
+    .where(
+      and(
+        eq(artifacts.orgId, agent.orgId),
+        inArray(artifacts.id, ids),
+        isNull(artifacts.deletedAt),
+        not(fileClosedToAgent(agent.agentId)),
+      ),
+    );
+  const open = new Set(rows.map((r) => r.id));
+  return hits.filter((h) => h.kind !== "file" || open.has(h.sourceId));
+}
+
 /** Closed to agents by whoever shares it (ADR 0202), but for the agent that made it or one named on it. */
 const closedTo = (
   a: Pick<ArtifactRow, "agentBase" | "agentViewIds" | "agentEditIds" | "createdByType" | "createdById">,
@@ -2446,6 +2473,12 @@ async function contentOf(deps: ArtifactDeps, a: ArtifactRow, v: VersionRow): Pro
   }
 }
 
+/** What an artifact holds and where it lives, for the server's own work on it (a poll's close): nobody's access is checked. */
+export async function artifactContent(deps: ArtifactDeps, orgId: string, artifactId: string) {
+  const a = await loadArtifact(deps.db, orgId, artifactId);
+  return a && { channelId: a.channelId, content: await contentOf(deps, a, await versionRow(deps.db, a)) };
+}
+
 /**
  * A block's parts at `version`, or null for a page or anything else: what the agent's context computes the block's
  * results from (`blockStateNotes`). The context only names blocks of messages the run already reads.
@@ -3006,8 +3039,10 @@ export async function artifactScope(db: Database, actor: ArtifactActor, orgId: s
     if (await agentRoom(db, orgId, actor.channelId)) ownRoom = madeInRoomSql(actor.channelId);
     if (filters.requesterUserId) {
       const shared = await requesterSharedChannels(db, orgId, actor.agentId, filters.requesterUserId);
-      // A run where the agent isn't a member (the right hand, called by name) still lists that conversation.
+      // A run where the agent isn't a member (the right hand, called by name) still lists that conversation, but not
+      // one asked from outside a channel: it opens a file its thread carries by id.
       const here =
+        !(await askedFromOutside(db, { orgId, agentId: actor.agentId, channelId: actor.channelId })) &&
         (await getMembership(db, filters.requesterUserId, orgId)) &&
         (await readsWhereItLives(db, filters.requesterUserId, orgId, actor.channelId));
       visible = [...new Set([...visible, ...shared, ...(here ? [actor.channelId] : [])])];

@@ -5208,9 +5208,11 @@
     "inWorkspace": "Di ruang kerja",
     "notInChannel": "tidak ada di kanal",
     "everyone": "Semua di percakapan ini, orang dan agen",
-    "offer": "{{name}} tidak ada di kanal dan tidak akan melihat sebutan ini.",
+    "offer": "{{name}} tidak ada di kanal ini.",
     "add": "Tambahkan ke kanal",
     "dismiss": "Nanti saja",
+    "askOnce": "Tanya sekali",
+    "askOnceOn": "{{name}} hanya akan membalas pesan ini.",
     "added": "{{name}} bergabung ke kanal."
   },
   "adminAsk": {
@@ -6361,6 +6363,8 @@
       "proposalAppliedAuto_other": "{{count}} perbaikan diterapkan secara otomatis",
       "changeRequestAgent": "<b>{{name}}</b> meminta agen baru: <b>{{agent}}</b>",
       "changeRequestAction": "<b>{{name}}</b> meminta perubahan di ruang kerja",
+      "changeRequestTeam_other": "<b>{{name}}</b> mengusulkan tim berisi <b>{{count}} agen</b>",
+      "changeRequestSkill": "<b>{{name}}</b> meminta memasang skill <b>{{skill}}</b>",
       "approvalCover": "<b>{{name}}</b> memilihmu di Siapa yang menyetujui untukku",
       "approvalCoverDeclined": "<b>{{name}}</b> tidak lagi menyetujui untukmu",
       "approvalCoverEnded": "<b>{{name}}</b> mengakhiri siapa yang menyetujui untukmu",
@@ -9561,10 +9565,8 @@
     "unreadElsewhere_other": "{{count}} tugas dengan pesan belum dibaca tidak tampil di sini.",
     "conversation": {
       "button": "Percakapan",
-      "toggle_other": "Percakapan, {{count}} pesan",
       "title": "Percakapan tugas",
       "messages_other": "{{count}} pesan",
-      "open": "Buka",
       "start": "Bicarakan tugas ini",
       "close": "Tutup percakapan"
     },
@@ -17845,6 +17847,8 @@
       "accountStart": "Komputer tidak bisa memulai proses masuk. Pastikan komputer menyala dan coba lagi.",
       "accountInUse": "Akun itu sudah berpikir untuk agen lain.",
       "noAiYet": "Belum ada AI yang terhubung.",
+      "noSummaryAi": "Untuk merangkum chat, perlu kunci API. Admin bisa menambahkannya di pengaturan ruang kerja.",
+      "nothingToSumUp": "Tidak ada yang bisa dirangkum di sini.",
       "filePurged": "File ini dihapus lebih dari 30 hari lalu dan tidak bisa kembali.",
       "looksSecret": "Itu terlihat seperti kata sandi atau kunci, dan semua orang di sini akan melihatnya. Minta agen untuk memintanya secara pribadi saja.",
       "blockSpec": "Blok ini punya kesalahan di bagian atau rumusnya, jadi tidak bisa ditampilkan. Perbaiki lalu coba lagi.",

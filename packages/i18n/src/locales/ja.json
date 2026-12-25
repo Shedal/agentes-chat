@@ -5191,9 +5191,11 @@
     "inWorkspace": "ワークスペース内",
     "notInChannel": "チャンネル外",
     "everyone": "この会話の全員（人とエージェント）",
-    "offer": "{{name}}はチャンネルにいないため、メンションが届きません。",
+    "offer": "{{name}}はこのチャンネルにいません。",
     "add": "チャンネルに追加",
     "dismiss": "今はしない",
+    "askOnce": "一度だけ聞く",
+    "askOnceOn": "{{name}}はこのメッセージにだけ返信します。",
     "added": "{{name}}がチャンネルに参加しました。"
   },
   "adminAsk": {
@@ -6341,6 +6343,8 @@
       "proposalAppliedAuto_other": "{{count}}件の改善が自動で適用されました",
       "changeRequestAgent": "<b>{{name}}</b>が新しいエージェントを依頼しています：<b>{{agent}}</b>",
       "changeRequestAction": "<b>{{name}}</b>がワークスペースの変更を依頼しています",
+      "changeRequestTeam_other": "<b>{{name}}</b>が<b>エージェント{{count}}体</b>のチームを提案しています",
+      "changeRequestSkill": "<b>{{name}}</b>がスキル<b>{{skill}}</b>のインストールを依頼しています",
       "approvalCover": "<b>{{name}}</b>が「代わりに承認する人」にあなたを選びました",
       "approvalCoverDeclined": "<b>{{name}}</b>はあなたの代わりに承認しなくなりました",
       "approvalCoverEnded": "<b>{{name}}</b>があなたの代わりに承認する人を解除しました",
@@ -9521,10 +9525,8 @@
     "unreadElsewhere_other": "未読メッセージのあるタスク{{count}}件は、ここに表示されていません。",
     "conversation": {
       "button": "会話",
-      "toggle_other": "会話、{{count}} 件のメッセージ",
       "title": "タスクの会話",
       "messages_other": "{{count}} 件のメッセージ",
-      "open": "開く",
       "start": "タスクについて話す",
       "close": "会話を閉じる"
     },
@@ -17790,6 +17792,8 @@
       "accountStart": "コンピューターがログインを開始できませんでした。電源が入っているか確認して、もう一度お試しください。",
       "accountInUse": "そのアカウントはすでに別のエージェントのために考えています。",
       "noAiYet": "まだAIが接続されていません。",
+      "noSummaryAi": "チャットの要約にはAPIキーが必要です。管理者がワークスペースの設定で追加できます。",
+      "nothingToSumUp": "ここには要約する内容がありません。",
       "filePurged": "このファイルは30日以上前に削除されたため、元に戻せません。",
       "looksSecret": "パスワードかキーのようです。ここにいる全員に見えてしまいます。代わりに、非公開でリクエストするようエージェントに頼んでください。",
       "blockSpec": "このブロックのパーツか数式に誤りがあるため、表示できません。直してからもう一度お試しください。",
