@@ -26,6 +26,7 @@ import {
 } from "@agenteschat/db";
 import type { EmbeddingResult } from "@agenteschat/providers";
 import { agentIdsSeen, isPlaybook } from "./audience";
+import { runAuthorityById } from "./authority";
 import { caches } from "./cache";
 import { CONFIDENTIAL_STUB, isConfidential } from "./confidential";
 import { ACCESS_WORD, HOW_TO_WORD } from "./context/items";
@@ -39,7 +40,7 @@ import { isQuietNotice } from "./notices";
 import { can, requirePermission } from "./organizations";
 import { enqueue } from "./outbox";
 import { rightHandId } from "./right-hand";
-import { isRoutineRoomKey } from "./routine-brief";
+import { isHiddenRoomKey, isRoutineRoomKey, routineBriefOf } from "./routine-brief";
 import { openOrg } from "./standing";
 import { adminChannelSql, fileSeenSql, fileSharedSql, taskSeenSql } from "./task-access";
 import { visibleWikiPageIds } from "./wiki-links";
@@ -63,13 +64,17 @@ export function registerDocumentBuilder(kind: SearchKind, builder: DocumentBuild
 }
 
 registerDocumentBuilder("message", async (db, orgId, id) => {
-  const [m] = await db
-    .select()
+  const [row] = await db
+    .select({ m: messages, channelDeletedAt: channels.deletedAt })
     .from(messages)
+    .innerJoin(channels, eq(channels.id, messages.channelId))
     .where(and(eq(messages.id, id), eq(messages.orgId, orgId)));
+  if (!row || row.channelDeletedAt) return null;
+  const { m } = row;
   // A notice only its agent reads, or one written for the agent that is never news, is nobody's to find. Nor is a
   // message of a confidential thread (ADR 0190): the job that asks for it deletes what was indexed before the mark.
-  if (!m || m.deletedAt || isQuietNotice(m.meta) || isConfidential(m.meta)) return null;
+  // Nor a routine's brief: every firing writes the same instructions again, and the copies would bury what was said.
+  if (m.deletedAt || isQuietNotice(m.meta) || isConfidential(m.meta) || routineBriefOf(m.meta)) return null;
   return { orgId, kind: "message", sourceId: m.id, channelIds: [m.channelId], body: m.body, createdAt: m.createdAt };
 });
 
@@ -147,7 +152,12 @@ async function upsertWithEmbeddings(deps: SearchDeps, orgId: string, docs: Searc
       withVectors.push({ ...d, embedding: embedded?.vectors[i] ?? null, embeddingModel: embedded?.model ?? null });
     }
   }
-  await (await deps.search.forOrg(orgId)).upsert(withVectors);
+  const index = await deps.search.forOrg(orgId);
+  await index.upsert(withVectors);
+  // What was deleted since `docs` were built may have left the index before they went in: nothing else takes it out.
+  const gone: SearchDocument[] = [];
+  for (const d of docs) if (!(await builders.get(d.kind)?.(deps.db, orgId, d.sourceId))) gone.push(d);
+  if (gone.length > 0) await index.delete(gone.map(({ kind, sourceId }) => ({ kind, sourceId })));
   if (failed) throw failure;
 }
 
@@ -266,17 +276,19 @@ async function loadAgentChannels(db: Database, orgId: string, agentId: string) {
  * DMs it belongs to stay out, so a question in one place can't pull private
  * conversations from another. A routine's room (ADR 0053 §4) is read only by
  * that routine's own runs: never by another routine's run or a conversation's.
- * A routine's run also reads the conversation it reports to, private or a DM,
- * while its creator is still in it (`routineReportChannel`); `files: true` leaves that conversation out, since a
- * routine never holds its creator's files (ADR 0053 §2).
+ * A routine's run also reads the conversation it reports to, private or a DM, its files included, while its creator
+ * is still in it (`routineReportChannel`): everyone who reads its report reads them already (ADR 0053 §2).
+ * `runId`: work heard apart from its conversation (`RunAuthority`) reads its thread alone there, so nothing of it here.
  */
 export async function agentSearchChannels(
   db: Database,
   orgId: string,
   agentId: string,
-  currentChannelId: string,
-  { files = false }: { files?: boolean } = {},
+  conversationId: string,
+  runId?: string | null,
 ) {
+  const authority = runId ? await runAuthorityById(db, orgId, runId) : null;
+  const currentChannelId = authority?.kind === "person" && authority.apart ? "" : conversationId;
   const rows = (await caches.scopes.getOrLoad(`${orgId}:${agentId}:visible-kind`, async () =>
     db
       .select({
@@ -290,13 +302,13 @@ export async function agentSearchChannels(
       .where(and(eq(channelMembers.orgId, orgId), eq(channelMembers.agentId, agentId), isNull(channels.archivedAt))),
   )) as { id: string; visibility: string; kind: string; dmKey: string | null }[];
   const room = rows.find((r) => r.id === currentChannelId && isRoutineRoomKey(r.dmKey));
-  const reports = room?.dmKey && !files ? await routineReportChannel(db, orgId, agentId, room.dmKey) : null;
+  const reports = room?.dmKey ? await routineReportChannel(db, orgId, agentId, room.dmKey) : null;
   return rows
     .filter(
       (r) =>
         r.id === currentChannelId ||
         r.id === reports ||
-        (r.visibility === "public" && r.kind === "channel" && !isRoutineRoomKey(r.dmKey)),
+        (r.visibility === "public" && r.kind === "channel" && !isHiddenRoomKey(r.dmKey)),
     )
     .map((r) => r.id);
 }
@@ -541,21 +553,20 @@ export async function searchVisible(
   // A list by date ranks by no vector: no embedding to pay for. A provider that fails or is slow leaves the words.
   const embedded =
     !input.wordsOnly && input.text.trim() && (input.sort ?? "relevance") === "relevance"
-      ? await (input.queryEmbedding?.() ??
-          deps.gateway
-            .embed({
-              orgId: input.orgId,
-              texts: [input.text],
-              inputType: "query",
-              kinds: input.messages ? ["message"] : input.kinds,
-            })
-            .catch(() => null))
-      : null;
+      ? (input.queryEmbedding?.() ??
+        deps.gateway
+          .embed({
+            orgId: input.orgId,
+            texts: [input.text],
+            inputType: "query",
+            kinds: input.messages ? ["message"] : input.kinds,
+          })
+          .catch(() => null))
+      : undefined;
   const index = await deps.search.forOrg(input.orgId);
   return index.query({
     text: input.text,
-    embedding: embedded?.vectors[0] ?? null,
-    embeddingModel: embedded?.model,
+    embedded,
     visibleChannelIds: input.visibleChannelIds,
     visibleIssueScopes: input.visibleIssueScopes,
     visibleFileScopes: input.visibleFileScopes,
@@ -568,6 +579,24 @@ export async function searchVisible(
     messages: input.messages,
     sort: input.sort,
   });
+}
+
+/** The most hits an index gives (`SearchIndex.query`). */
+const MOST_HITS = 100;
+
+/**
+ * Up to `limit` hits of `search` that `open` keeps. The index also ranks what the reader can't open: where some of it
+ * came up, it searches again for all there is, so none of that takes the place of what the reader can open.
+ */
+// ponytail: the index ranks 50 documents by words and 50 by meaning: more closed ones than that before an open one still hide it. Leave them out in the index's query if it happens.
+export async function openHits(
+  limit: number,
+  search: (limit: number) => Promise<SearchHit[]>,
+  open: (hits: SearchHit[]) => Promise<SearchHit[]>,
+): Promise<SearchHit[]> {
+  const first = await search(limit);
+  const kept = await open(first);
+  return kept.length === first.length ? kept : (await open(await search(MOST_HITS))).slice(0, limit);
 }
 
 /** A person's search filters (ADR 0123): what `searchForUser` takes besides the words. */
@@ -626,13 +655,15 @@ export async function searchForUser(
     const gone = new Set(archived.map((r) => r.id));
     hits = hits.filter((h) => h.kind !== "message" || !gone.has(h.sourceId));
   }
-  // A file's document follows a change of who sees it a moment later: the file itself decides.
+  // A file's document follows its trip to the trash and a change of who sees it a moment later: the file decides.
   const files = hits.filter((h) => h.kind === "file").map((h) => h.sourceId);
   if (files.length > 0) {
     const shown = await deps.db
       .select({ id: schema.artifacts.id })
       .from(schema.artifacts)
-      .where(and(inArray(schema.artifacts.id, files), fileSeenSql(sql`${userId}::text`)));
+      .where(
+        and(inArray(schema.artifacts.id, files), isNull(schema.artifacts.deletedAt), fileSeenSql(sql`${userId}::text`)),
+      );
     const seen = new Set(shown.map((f) => f.id));
     hits = hits.filter((h) => h.kind !== "file" || seen.has(h.sourceId));
   }

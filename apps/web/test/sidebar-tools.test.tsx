@@ -141,7 +141,12 @@ describe("the tools on top", () => {
     search.focus();
     await act(async () => fireEvent.keyDown(search, { key: "ArrowDown" }));
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Início");
+    // The column ends on my face, Help over it, then the collapse.
     await act(async () => fireEvent.keyDown(document.activeElement as HTMLElement, { key: "End" }));
+    expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^Conta: /);
+    await act(async () => fireEvent.keyDown(document.activeElement as HTMLElement, { key: "ArrowUp" }));
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Ajuda");
+    await act(async () => fireEvent.keyDown(document.activeElement as HTMLElement, { key: "ArrowUp" }));
     expect(document.activeElement?.getAttribute("data-sidebar-toggle")).toBe("");
   });
 
@@ -213,7 +218,7 @@ describe("the tools on top", () => {
     // Approvals is no longer a tool (ADR 0218): the inbox lists them.
     expect(within(dialog).queryByRole("radiogroup", { name: "Aprovações" })).toBeNull();
     expect(offered("Wiki")).toEqual(["Sempre", "Em Mais"]);
-    expect(offered("Rotinas")).toEqual(["Sempre", "Calendário"]);
+    expect(offered("Rotinas")).toEqual(["Sempre", "No Calendário"]);
     const reset = within(dialog).getByRole("button", { name: "Restaurar o padrão" }) as HTMLButtonElement;
     expect(reset.disabled).toBe(true);
 
