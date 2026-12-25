@@ -3498,8 +3498,15 @@
     {
       "idx": 540,
       "version": "7",
-      "when": 1798194452177,
-      "tag": "0540_native_delegation",
+      "when": 1798194806470,
+      "tag": "0540_machine_holds_restart",
+      "breakpoints": true
+    },
+    {
+      "idx": 541,
+      "version": "7",
+      "when": 1798201939164,
+      "tag": "0541_native_delegation",
       "breakpoints": true
     }
   ]

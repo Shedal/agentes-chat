@@ -1,5 +1,5 @@
 {
-  "id": "5ce1d271-1a84-4b19-a25d-5903b8f400a2",
+  "id": "fb6a3544-48d5-4f90-98c9-3c348944b512",
   "prevId": "d7d95f61-9082-4ac4-ab7d-cd02805eba7d",
   "version": "7",
   "dialect": "postgresql",
@@ -1778,12 +1778,6 @@
         "context_tokens": {
           "name": "context_tokens",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "native_delegation": {
-          "name": "native_delegation",
-          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },
@@ -27029,6 +27023,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "restart": {
+          "name": "restart",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "until": {
           "name": "until",
