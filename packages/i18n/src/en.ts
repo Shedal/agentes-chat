@@ -6237,6 +6237,8 @@ export const en = {
     busy: "Went on with the <to/> account because the <from/> account was already answering as many conversations as it can at once",
     signed_out: "Went on with the <to/> account because the <from/> account is signed out",
     not_shared: "Went on with the <to/> account because the <from/> account doesn't answer the person who asked",
+    /** Under the reply whose run went on (`meta.wentOn`): the account alone, as its pill. */
+    wentOn: "Went on with <to></to>",
   },
   channelRefs: {
     list: "Channels",
@@ -8161,6 +8163,8 @@ export const en = {
           now: "Goes on with {{account}} meanwhile.",
           /** At its limit now, no account of the order with room. */
           waitsNow: "Waits for it to reset.",
+          /** An account of another maker than the agent's own in the line above. */
+          otherMaker: "{{account}} ({{maker}})",
           /**
            * The way out on an added account nothing follows: the agent thinks with the computer's own sign-in instead,
            * this account next after it.
@@ -13662,6 +13666,10 @@ export const en = {
       title: "Order of use",
       sub: "At a limit, agents move on to the next account.",
       group: "{{maker}} · {{computer}}",
+      /** The order's heading when it goes across makers. */
+      allMakers: "All providers",
+      allMakersHint:
+        "At a limit, agents go on with the next account that has room, whatever its provider, and go back to the first when it resets. They never go from one Gemini account to another, because Google doesn't allow it.",
       signedOut: "Signed out · skipped",
       /** Its provider put it on hold. */
       held: "On hold · skipped",
@@ -19869,6 +19877,8 @@ export const en = {
       generalStays: "Everyone stays in #general.",
       /** A direct conversation's settings: its name, its people and who sees it come from who is in it. */
       dmFixed: "A direct conversation can't be changed like a channel.",
+      /** Editing or deleting a message that can't be: a voice message, an answer on a card, a line the app wrote. */
+      messageFixed: "This message can't be changed.",
       /** Limiting a public channel to roles: only a private one is. */
       rolesPrivate: "Only a private channel can be limited to roles. Make it private first.",
       rolesUnknown: "One of those roles isn't in the workspace anymore.",
@@ -22336,6 +22346,9 @@ export const en = {
       approvalRuleAdded: "Approved an agent's action for good",
       approvalRuleRemoved: "Made an agent's action ask for approval again",
       accentChanged: "Changed the workspace's accent color",
+      /** Whoever runs the server ended one file's public link, or undid that. Nobody's name comes before it. */
+      publicLinkEnded: "A file's public link was ended",
+      publicLinkRestored: "A file can have a public link again",
       /** A person retired a routine's script, giving the routine back to its agent (ADR 0317). */
       routineScriptUndone: "Sent a routine back to its agent",
       pattern: "{{verb}} {{area}}",
@@ -23565,7 +23578,8 @@ export const en = {
     moveFailed: "This task can't be moved right now.",
     viewQuestion: "View question",
     viewApproval: "View request",
-    openThread: "Open thread",
+    lastSaid: "Last message · {{time}}",
+    openConversation: "Open conversation",
     plan: "The agent's plan",
     planProgress: "{{done}} of {{total}}",
     lastUpdate: "Last update",
@@ -27428,6 +27442,8 @@ export const en = {
     revokeTitle: "Revoke the public link?",
     revokeText: "Whoever has it can't open the file anymore. A new link gets another address.",
     revoked: "Link revoked",
+    /** Whoever runs the server ended it and wrote why. Stands alone: the file can't get another link. */
+    ended: "This file's public link was ended: {{reason}}",
     created: "Public link created",
     expiry: "Expires {{when}}",
     never: "No expiration",
@@ -27439,6 +27455,26 @@ export const en = {
     unavailable: "This link is unavailable",
     unavailableText: "It may have expired or been revoked. Ask for a new link.",
     noPreview: "Download the file to open it on your device.",
+    /** Always at the top of a public link's page. {{product}} is the app's name. */
+    notice: "Made by a user or an agent. Not verified by {{product}}.",
+    /** The link that ends that notice: it opens the form below. */
+    report: "Report",
+    /** The first page of the address that serves public links. */
+    home: "Files and apps shared by people and agents who use {{product}}. They aren't verified by {{product}}.",
+    reportTitle: "Report a link",
+    reportWhat: "What's wrong?",
+    /** What is wrong with the link's content: "it" is the file or the app. */
+    reportReasons: {
+      deceptive: "It pretends to be someone else or asks for passwords",
+      malware: "It is harmful software",
+      illegal: "It shows something illegal",
+      other: "Something else",
+    },
+    reportLink: "Link",
+    reportDetails: "Details (optional)",
+    reportEmail: "Your email (optional)",
+    reportSend: "Send report",
+    reportSent: "Thanks. We'll look at it.",
     permission: "Anyone can open “{{name}}” without signing in for {{minutes}} min. Files included · {{total}}",
     permissionPeriod: "{{duration}} · Anyone can open “{{name}}” without signing in. Files included · {{total}}",
     /** One file: its name says everything the count would. */

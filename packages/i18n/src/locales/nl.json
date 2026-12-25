@@ -5414,7 +5414,8 @@
     "extra": "Ging verder met het account <to/> omdat het account <from/> in betaald extra gebruik zou gaan",
     "busy": "Ging verder met het account <to/> omdat het account <from/> al zoveel gesprekken tegelijk beantwoordde als het kan",
     "signed_out": "Ging verder met het account <to/> omdat het account <from/> is uitgelogd",
-    "not_shared": "Ging verder met het account <to/> omdat het account <from/> de persoon die het vroeg niet beantwoordt"
+    "not_shared": "Ging verder met het account <to/> omdat het account <from/> de persoon die het vroeg niet beantwoordt",
+    "wentOn": "Ging verder met <to></to>"
   },
   "channelRefs": {
     "list": "Kanalen",
@@ -7180,7 +7181,8 @@
           "waits": "Bij de limiet wacht het tot het account is gereset.",
           "now": "Gaat intussen verder met {{account}}.",
           "waitsNow": "Wacht tot het account is gereset.",
-          "ownFirst": "Eerst het account van deze computer gebruiken"
+          "ownFirst": "Eerst het account van deze computer gebruiken",
+          "otherMaker": "{{account}} ({{maker}})"
         },
         "pinned": "Alleen dit account",
         "pinnedHint": "Wacht bij een limiet tot dit account is gereset, in plaats van naar het volgende te gaan.",
@@ -12508,7 +12510,9 @@
       "held": "Geblokkeerd · overgeslagen",
       "oneAgents": "Maar één agent gebruikt het · overgeslagen",
       "fallback": "Doorgaan met de API-sleutel als alle abonnementen hun limiet bereiken",
-      "fallbackHint": "Uit: agents wachten tot het eerste abonnement vernieuwt. Aan: ze gaan door met de API-sleutel van de werkruimte, die per gebruik wordt betaald. Een missie nooit."
+      "fallbackHint": "Uit: agents wachten tot het eerste abonnement vernieuwt. Aan: ze gaan door met de API-sleutel van de werkruimte, die per gebruik wordt betaald. Een missie nooit.",
+      "allMakers": "Alle aanbieders",
+      "allMakersHint": "Bij een limiet gaan agents verder met het volgende account dat nog ruimte heeft, van welke aanbieder ook, en keren ze terug naar het eerste zodra dat is gereset. Ze gaan nooit van het ene Gemini-account naar een ander, omdat Google dat niet toestaat."
     },
     "credits": {
       "label": "ChatGPT-tegoed gebruiken na de limiet",
@@ -18568,6 +18572,7 @@
       "generalRename": "#general kan niet worden hernoemd.",
       "generalStays": "Iedereen blijft in #general.",
       "dmFixed": "Een direct gesprek verander je niet zoals een kanaal.",
+      "messageFixed": "Dit bericht kan niet worden gewijzigd.",
       "rolesPrivate": "Alleen een privékanaal kan tot rollen worden beperkt. Maak het eerst privé.",
       "rolesUnknown": "Een van die rollen staat niet meer in de workspace.",
       "rolesMax": "Een kanaal kan tot hoogstens {{max}} rollen worden beperkt.",
@@ -20686,6 +20691,8 @@
       "approvalRuleAdded": "Heeft een actie van een agent voorgoed goedgekeurd",
       "approvalRuleRemoved": "Heeft een actie van een agent weer om goedkeuring laten vragen",
       "accentChanged": "Heeft de accentkleur van de werkruimte gewijzigd",
+      "publicLinkEnded": "De openbare link van een bestand is beëindigd",
+      "publicLinkRestored": "Een bestand kan weer een openbare link krijgen",
       "routineScriptUndone": "Heeft een routine teruggegeven aan de agent",
       "pattern": "{{verb}}: {{area}}",
       "approval": {
@@ -21851,7 +21858,8 @@
     "moveFailed": "Deze taak kan nu niet worden verplaatst.",
     "viewQuestion": "Vraag bekijken",
     "viewApproval": "Verzoek bekijken",
-    "openThread": "Thread openen",
+    "lastSaid": "Laatste bericht · {{time}}",
+    "openConversation": "Gesprek openen",
     "plan": "Het plan van de agent",
     "planProgress": "{{done}} van {{total}}",
     "lastUpdate": "Laatste update",
@@ -25292,6 +25300,7 @@
     "revokeTitle": "Openbare link intrekken?",
     "revokeText": "Wie hem heeft, kan het bestand niet meer openen. Een nieuwe link krijgt een ander adres.",
     "revoked": "Link ingetrokken",
+    "ended": "De openbare link van dit bestand is beëindigd: {{reason}}",
     "created": "Openbare link gemaakt",
     "expiry": "Verloopt op {{when}}",
     "never": "Verloopt niet",
@@ -25303,6 +25312,22 @@
     "unavailable": "Deze link is niet beschikbaar",
     "unavailableText": "De link is mogelijk verlopen of ingetrokken. Vraag een nieuwe link aan.",
     "noPreview": "Download het bestand om het op je apparaat te openen.",
+    "notice": "Gemaakt door een gebruiker of een agent. Niet gecontroleerd door {{product}}.",
+    "report": "Melden",
+    "home": "Bestanden en apps gedeeld door mensen en agents die {{product}} gebruiken. {{product}} controleert ze niet.",
+    "reportTitle": "Een link melden",
+    "reportWhat": "Wat is er mis?",
+    "reportReasons": {
+      "deceptive": "Doet zich voor als iemand anders of vraagt om wachtwoorden",
+      "malware": "Is schadelijke software",
+      "illegal": "Toont iets illegaals",
+      "other": "Iets anders"
+    },
+    "reportLink": "Link",
+    "reportDetails": "Details (optioneel)",
+    "reportEmail": "Je e-mailadres (optioneel)",
+    "reportSend": "Melding versturen",
+    "reportSent": "Bedankt. We kijken ernaar.",
     "permission": "Iedereen kan ‘{{name}}’ {{minutes}} min. zonder inloggen openen. Inbegrepen bestanden · {{total}}",
     "permissionPeriod": "{{duration}} · Iedereen kan ‘{{name}}’ zonder inloggen openen. Inbegrepen bestanden · {{total}}",
     "permissionOne": "Iedereen kan ‘{{name}}’ {{minutes}} min. zonder inloggen openen.",
