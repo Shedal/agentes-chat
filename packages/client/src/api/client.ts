@@ -722,8 +722,10 @@ export interface ApiClient {
      */
     start(orgId: string, returnTo?: string): Promise<{ authorizeUrl: string }>;
     unlink(): Promise<void>;
-    /** Not now: `offer` ends with the second. */
-    skip(): Promise<void>;
+    /** Which card of a Google Meet offers it to me, by the meeting's call. */
+    offer(orgId: string, callId: string): Promise<{ on: "meeting" | "recap" | null }>;
+    /** Not now, beside that call's meeting: `offer` ends with the second. */
+    skip(orgId: string, callId: string): Promise<void>;
   };
   /** Linking an outside chat surface to my account (ADR 0187). Per person, not per organization. */
   surfaces: {
@@ -1369,6 +1371,8 @@ export interface ApiClient {
         liveRef?: LiveRefInput;
         /** "Citar": the passages quoted in `body`, in order, each with its message or file. Stored as `meta.quotes`. */
         quotes?: { text: string; messageId?: string; artifactId?: string }[];
+        /** Coding sessions of mine `body` names as `#handle`. The server stores the ones it links in `meta.codingRefs`. */
+        codingRefs?: { handle: string; connectionId: string; sessionId: string }[];
       },
     ): Promise<Message>;
     reactions(orgId: string, messageId: string): Promise<ReactionCount[]>;
@@ -1410,6 +1414,8 @@ export interface ApiClient {
       reason?: string,
       always?: boolean | "everyone",
       via?: string,
+      /** The person was shown the whole of it: a request that is `readFirst` takes it (else 409 `approval.read_first`). */
+      read?: boolean,
     ): Promise<Approval>;
     refuse(orgId: string, approvalId: string, reason?: string, via?: string): Promise<Approval>;
     /** Withdraws an action approved ahead before its time: its routine's run won't do it. */
@@ -1884,7 +1890,8 @@ export interface ApiClient {
     makeTeam(orgId: string, memoryId: string): Promise<Memory>;
     /** "Forget all" on the right hand's Memory tab: what it learned from me on its own, for me alone. */
     forgetRightHandLearned(orgId: string): Promise<{ forgotten: number }>;
-    edit(orgId: string, memoryId: string, text: string): Promise<Memory>;
+    /** Its text and its title (`summary`) together: a new text sent alone clears the title. */
+    edit(orgId: string, memoryId: string, to: { text: string; title: string }): Promise<Memory>;
     setPinned(orgId: string, memoryId: string, pinned: boolean): Promise<Memory>;
     setArchived(orgId: string, memoryId: string, archived: boolean): Promise<Memory>;
     /** Confirmar (ADR 0167): trusted and verified, by who may edit it or the person who said it. */
@@ -2782,8 +2789,24 @@ export interface ApiClient {
       agentId: string,
       query?: { filter?: AgentEmailFilter; q?: string; cursor?: string },
     ): Promise<AgentEmailPage>;
-    /** 404 `agent_mail.thread_not_found`. */
+    /** 404 `agent_mail.thread_not_found`. Reading it doesn't mark it read. */
     thread(orgId: string, agentId: string, threadId: string): Promise<AgentEmailConversation>;
+    /** Read or unread, for me alone. `asOf`: of the answer it was read in; what came after stays unread. */
+    markRead(orgId: string, agentId: string, threadId: string, read: boolean, asOf?: string): Promise<void>;
+    /** The whole inbox, for me alone. */
+    markAllRead(orgId: string, agentId: string, asOf?: string): Promise<void>;
+    /**
+     * `true`: what came in it goes to Spam, and so does later email from who wrote it. `false` undoes that, and leaves
+     * alone what was held for another reason.
+     */
+    setSpam(orgId: string, agentId: string, threadId: string, spam: boolean): Promise<AgentEmailConversation>;
+    /** The text of an email held as spam, asked for by a person. 410 `agent_mail.held_gone`. */
+    heldText(orgId: string, agentId: string, threadId: string, itemId: string): Promise<{ text: string }>;
+    /**
+     * "Not spam": out of Spam, for the agent to read and answer. One that is out already answers the same. 409 `agent_mail.still_held` (the mail service holds it
+     * all the same), `agent_mail.release_off` (the agent takes no email now); 410 `agent_mail.held_gone`.
+     */
+    release(orgId: string, agentId: string, threadId: string, itemId: string): Promise<AgentEmailConversation>;
     settings(orgId: string, agentId: string): Promise<AgentEmailSettings>;
     /** 422 `agent_mail.rule` (`params.entry`: the one that is neither an address nor a domain); nothing is saved. */
     update(orgId: string, agentId: string, input: AgentEmailInput): Promise<AgentEmailSettings>;

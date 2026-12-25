@@ -133,7 +133,7 @@ import type {
   WikiGitSync,
   WorkspaceLimits,
 } from "@agenteschat/client";
-import { ApiError, codeSuggestionOf } from "@agenteschat/client";
+import { ApiError, BRAKES_DEFAULTS, codeSuggestionOf } from "@agenteschat/client";
 import { moveInGroups } from "@agenteschat/client/lib/agent-groups";
 import { answersOthers, audienceOf, listsAllAgents } from "@agenteschat/client/lib/audience";
 import type { ChatPrefs } from "@agenteschat/client/lib/chat-look";
@@ -628,6 +628,8 @@ export interface FakeState {
   };
   /** How Lodi knows the person in a Google Meet (`meetingGoogle.get`); unset: this server can't connect one. */
   meetingGoogle?: MeetingGoogle;
+  /** Which card of a meeting offers it, by its call (`meetingGoogle.offer`); unset: the meeting's own. */
+  meetingGoogleOn?: Record<string, "meeting" | "recap" | null>;
   /**
    * The outside chat surface (`surfaces.*`, ADR 0187); unset: the server bridges none. Set, `authConfig.surface` is
    * true. `undo` is what `surfaces.undo` answers, or the error it throws.
@@ -2571,7 +2573,12 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         log("meetingGoogle.unlink");
         if (state.meetingGoogle) state.meetingGoogle = { ...state.meetingGoogle, email: null };
       },
-      skip: async () => log("meetingGoogle.skip"),
+      offer: async (orgId, callId) => {
+        log("meetingGoogle.offer", orgId, callId);
+        const on = state.meetingGoogleOn?.[callId];
+        return { on: on === undefined ? "meeting" : on };
+      },
+      skip: async (orgId, callId) => log("meetingGoogle.skip", orgId, callId),
     },
     surfaces: {
       list: async () => {
@@ -3732,6 +3739,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         }
         // As the backend: a mailbox given since the person was asked refuses the save.
         const { mailLossSeen, approvalsLevel, editors, ...fields } = input;
+        if (fields.brakes) fields.brakes = { ...BRAKES_DEFAULTS, ...agent.brakes, ...fields.brakes };
         // As the backend: a level is the agent's own choice; null follows the workspace's again.
         if (approvalsLevel !== undefined)
           Object.assign(agent, {
@@ -4663,10 +4671,11 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       },
       deleteChannel: async (orgId, channelId, name) => {
         log("chat.deleteChannel", orgId, channelId, name);
-        const c = state.channels.find((x) => x.id === channelId);
+        const c = [...state.channels, ...(state.archivedChannels ?? [])].find((x) => x.id === channelId);
         if (!c || c.name !== name.trim().replace(/^#/, "").toLowerCase())
           throw new ApiError(400, "channel.delete_name", "Type the channel's name to delete it");
         state.channels = state.channels.filter((x) => x.id !== channelId);
+        state.archivedChannels = state.archivedChannels?.filter((x) => x.id !== channelId);
       },
       update: async (orgId, channelId, input) => {
         log("chat.update", orgId, channelId, input);
@@ -4910,8 +4919,10 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         if (!a) throw new ApiError(404, "not_found", "Approval not found");
         return offNow(structuredClone(a));
       },
-      approve: async (orgId, approvalId, reason, always, via) => {
+      approve: async (orgId, approvalId, reason, always, via, read) => {
         if (via) log("via", via);
+        if (state.approvals.find((x) => x.id === approvalId)?.readFirst && !read)
+          throw new ApiError(409, "approval.read_first", "Open this request in agentes.chat and read all of it");
         if (!always) return decide(orgId, approvalId, "approved", reason);
         const a = state.approvals.find((x) => x.id === approvalId);
         const kind = a?.approveAlways;
@@ -4970,7 +4981,12 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         const skipped: string[] = [];
         for (const approvalId of input.ids) {
           const a = state.approvals.find((x) => x.id === approvalId);
-          if (a?.status !== "pending" || !a.canDecide || (input.only === "routine" && !a.routine))
+          if (
+            a?.status !== "pending" ||
+            !a.canDecide ||
+            (input.only === "routine" && !a.routine) ||
+            (input.decision === "approve" && a.readFirst)
+          )
             skipped.push(approvalId);
           else {
             Object.assign(a, {
@@ -5215,7 +5231,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
     memory: {
       list: async (_orgId, agentId) => structuredClone(state.memories.filter((m) => m.agentId === agentId)),
       listAll: async () => structuredClone(state.memories),
-      edit: async (orgId, id, text) => patchMemory(orgId, id, { text }),
+      edit: async (orgId, id, to) => patchMemory(orgId, id, to),
       setPinned: async (orgId, id, pinned) => patchMemory(orgId, id, { pinned }),
       setArchived: async (orgId, id, archived) => patchMemory(orgId, id, { archived }),
       confirm: async (orgId, id) => patchMemory(orgId, id, { confirmed: true }),
@@ -5561,7 +5577,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
   function patchMemory(
     orgId: string,
     id: string,
-    patch: { text?: string; pinned?: boolean; archived?: boolean; confirmed?: boolean },
+    patch: { text?: string; title?: string; pinned?: boolean; archived?: boolean; confirmed?: boolean },
   ) {
     log("memory.patch", orgId, id, patch);
     const m = state.memories.find((x) => x.id === id);
@@ -5572,6 +5588,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       m.editedByUserId = state.me?.user.id ?? null;
       m.verified = true;
     }
+    if (patch.title !== undefined) m.summary = patch.title || null;
     if (patch.pinned !== undefined) m.pinned = patch.pinned;
     if (patch.archived !== undefined) m.archived = patch.archived;
     if (patch.confirmed) {
@@ -6101,6 +6118,13 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
       act: async () => {
         throw new Error("no external coding task");
       },
+      activity: async () => ({ state: "completed", steps: [], words: [], after: 0, behind: false }),
+      sessionFiles: async () => ({ from: "edits", files: [], total: 0 }),
+      sessionDiff: async (_orgId, _id, path) => ({ path, patch: "", partial: false }),
+      merge: async () => {
+        throw new Error("no external coding task");
+      },
+      ownSessions: async () => ({ connected: false, sessions: [] }),
       agentCoding: async () => ({
         provider: null,
         connectionId: null,

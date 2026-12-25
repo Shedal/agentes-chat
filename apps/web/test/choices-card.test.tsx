@@ -70,7 +70,7 @@ test("drawn as an agent's question: Pergunta, the question at a message's size, 
   await renderPage(<ChoicesCard id="card-1" />, { api, org: true });
   await settle(6);
   // The question card's frame and parts (RequestCard), not a card of its own.
-  expect(document.querySelector(".rq.rq--ask")).toBeTruthy();
+  expect(document.querySelector(".rq")).toBeTruthy();
   expect(document.querySelector(".rq__kind")?.textContent).toBe("Pergunta");
   expect(document.querySelector(".rq__lead")?.textContent).toBe("Qual cor?");
   expect(text(".rq__choice[data-choice] .rq__key")).toEqual(["1", "2"]);
@@ -293,6 +293,34 @@ test("the agent's recommended option says so on its quiet line; a card it went o
   await renderPage(<ChoicesCard id="card-2" />, { api, org: true });
   await settle(6);
   expect(text(".rq__choice[data-choice] .rq__choice-detail")).toEqual(["Seguindo com esta · Fundo branco"]);
+});
+
+test("a link in an option's line opens on its own, outside the option's button, which the line still describes", async () => {
+  const sent: unknown[] = [];
+  await card(
+    [
+      {
+        question: "Qual capa?",
+        options: [
+          { label: "Clara", description: "Veja [a prévia](https://example.com/clara) antes" },
+          { label: "Escura", description: "Fundo preto" },
+        ],
+      },
+    ] as never,
+    async (...args: unknown[]) => {
+      sent.push(args[2]);
+      return new Promise<never>(() => {});
+    },
+  );
+  const link = document.querySelector<HTMLAnchorElement>('a[href="https://example.com/clara"]');
+  expect([link?.textContent, link?.closest("button") === null]).toEqual(["a prévia", true]);
+  const line = document.getElementById(option().getAttribute("aria-describedby") ?? "");
+  expect(line?.textContent).toBe("Veja a prévia antes");
+  await act(async () => fireEvent.click(link as HTMLElement));
+  expect(sent).toEqual([]);
+  await act(async () => fireEvent.click(option()));
+  await settle(4);
+  expect(sent).toEqual([[0]]);
 });
 
 test("answered in a conversation it folds to one line, how many and when; a click opens it and its chevron folds it", async () => {

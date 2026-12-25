@@ -42,6 +42,24 @@ export const Messages: StoryObj = {
   tags: ["mid-width"],
 };
 
+export const NestedLists: StoryObj = screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
+  state: (s) => {
+    const answer = s.messages.find((message) => message.id === "m-2");
+    if (answer) {
+      answer.body = [
+        "- Prepare the release",
+        "  - [x] Review the notes",
+        "    - [ ] Confirm details with the team",
+        "  8. Check the instructions for installing updates on a constrained network",
+        "  9. Sign off",
+        "- Share the release summary",
+        "  11. Send the link to the team",
+      ].join("\n");
+    }
+    return s;
+  },
+});
+
 /** Ada's DM shows both the action to review and the link back to the original request in #eng. */
 export const ThreadApproval: StoryObj = {
   ...screen(`/org/${ORG_ID}/dm/agent/${ADA_ID}`, {
@@ -569,13 +587,13 @@ function checkTurn(ids: string[], count: number) {
     );
 }
 
-/** Standalone notices share the date divider's centre. Only a reply request needs a row of buttons. */
+/** What came from GitHub stands on the messages' edge, as wide as their cards. Only a reply request has a row of buttons. */
 function checkEvents() {
   checkTurn(["merge"], 2);
   const list = document.querySelector(".channel__messages");
   const events = list?.querySelectorAll<HTMLElement>(":scope > .cn-pill > .cn-github");
   if (!list || events?.length !== 3) throw new Error("Missing the GitHub comments or merge");
-  const centre = list.getBoundingClientRect().left + list.clientLeft + list.clientWidth / 2;
+  const edge = list.querySelector(".ac-msg__body")?.getBoundingClientRect().left ?? Number.NaN;
   let bottom: number | undefined;
   for (const event of events) {
     const frame = event.getBoundingClientRect();
@@ -584,7 +602,7 @@ function checkEvents() {
     if (!main) throw new Error("Missing the event summary");
     if (bottom !== undefined && frame.top - bottom < 8) throw new Error("The GitHub cards are too close");
     bottom = frame.bottom;
-    if (Math.abs(frame.left + frame.width / 2 - centre) > 1) throw new Error("Off-centre event");
+    if (!(Math.abs(frame.left - edge) <= 1)) throw new Error(`An event at ${frame.left}, the messages at ${edge}`);
     if (event.parentElement?.dataset.messageId === "pr-merged") {
       const show = buttons[0]?.getBoundingClientRect();
       if (!show || buttons.length !== 1 || show.width >= frame.width / 2)
@@ -595,8 +613,8 @@ function checkEvents() {
     } else {
       const actions = event.querySelector(".cn-github__actions")?.getBoundingClientRect();
       if (!actions || buttons.length !== 2) throw new Error("Missing the comment's actions");
-      if (actions.top < main.bottom || Math.abs(actions.left + actions.width / 2 - centre) > 1)
-        throw new Error("Off-centre or overlapping actions");
+      if (actions.top < main.bottom || Math.abs(actions.left - main.left) > 1)
+        throw new Error("The actions overlap the summary or leave its edge");
     }
     for (const button of buttons) {
       const box = button.getBoundingClientRect();
@@ -643,6 +661,49 @@ export const BackgroundWorkFurtherUp: StoryObj = {
       await expect(within(tail).getByRole("button", { name: storyI18n(context).t("run.strip.see") })).toBeVisible();
     },
   }),
+};
+
+/** Ada at work in #eng, then one Esc on the page. */
+const escOnce = async (context: Parameters<typeof channelHears>[0], ready: string) => {
+  const run = { type: "agent.run", threadId: null, runId: "stops", agentId: ADA_ID, status: "running" };
+  await waitFor(
+    () => {
+      channelHears(context, ENG_ID, run);
+      if (!document.querySelector(ready)) throw new Error("Not at work yet");
+    },
+    { timeout: 5000 },
+  );
+  // The line leaves after two seconds: the timer the press starts never runs, so it stays for the picture.
+  const later = window.setTimeout;
+  window.setTimeout = ((then: () => void, ms?: number) =>
+    ms === 2000 ? 0 : later(then, ms)) as typeof window.setTimeout;
+  try {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await within(document.body).findByText(storyI18n(context).t("run.escAgain", { name: "Ada" }));
+  } finally {
+    window.setTimeout = later;
+  }
+};
+
+/** Esc pressed once while an agent works: the line in the composer says a second press stops it. */
+export const PressEscAgain: StoryObj = {
+  ...screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
+    play: (context) => escOnce(context, '.ac-composer [data-mode="stop"]'),
+  }),
+  tags: ["narrow", "long-text"],
+};
+
+/** The same where I only read: with no composer, the line stands over the note in its place. */
+export const PressEscAgainReadOnly: StoryObj = {
+  ...screen(`/org/${ORG_ID}/c/${ENG_ID}`, {
+    state: (s) => {
+      const eng = s.channels.find((c) => c.id === ENG_ID);
+      if (eng) eng.can = { post: false, callAgents: true, manage: false };
+      return s;
+    },
+    play: (context) => escOnce(context, ".working-tail .ac-typing__text"),
+  }),
+  tags: ["narrow", "long-text"],
 };
 
 /** More sites than the row names, one that didn't open and an address wider than a phone: what wraps and is counted. */

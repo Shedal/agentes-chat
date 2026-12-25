@@ -1,13 +1,16 @@
 import { type AgentMail, AgentMailError, type AgentMailSent, MailAuthError } from "@agenteschat/adapters";
 import { and, type Database, desc, type Executor, eq, gt, lt, schema, sql } from "@agenteschat/db";
 import { recordAudit } from "../audit";
+import { plainLines } from "../email/inert";
 import { addressDomain, oneLine } from "../mail/text";
 import { recordOperatorEvent } from "../operator-events";
 import { enqueue } from "../outbox";
 import { standingRefusal } from "../standing";
 import { agentMailFor, provisionAgain } from "./addresses";
+import { CUT_REFUSAL, isCut } from "./cut";
 import { sendingWaits } from "./domains";
 import { type AgentMailItem, distinctAddresses, mailSettings, teammatesAt } from "./ingest";
+import { MAY_SAY_INSIDE } from "./inside";
 import { emailHealth, lockAgentMail, OUTGOING, recipientsSql, sendLimitReached, tellOfPause } from "./limits";
 
 const { agentMailItems, agentMailThreads, agentRunSteps, agents, approvals } = schema;
@@ -41,7 +44,7 @@ export type SendResult =
   | { state: "sent" }
   /** Not taken yet: it goes out by itself. */
   | { state: "later" }
-  /** `sentId`: the email of this run that had already left in its place (`sentBeforeCut`). */
+  /** `sentId`: the email of this run that had already left in its place (`sentAlready`, `sentBeforeCut`). */
   | { state: "refused"; message: string; sentId?: string };
 
 /** What a send stopped by the server's own rules is told, by `agent_mail_items.reason`. */
@@ -58,10 +61,13 @@ export const STOPPED = {
 export const everyone = (mail: Pick<OwnEmail, "to" | "cc" | "bcc">) =>
   distinctAddresses([...mail.to, ...mail.cc, ...mail.bcc]);
 
-/** `text` ending with who wrote it, once: the server's own words, whatever the agent wrote there. */
+/**
+ * `text` as a person sees it (`plainLines`), ending with who wrote it, once: the server's own words, whatever the agent
+ * wrote there.
+ */
 export function signed(text: string, agent: string, workspace: string): string {
   const signature = [oneLine(agent), `AI agent at ${oneLine(workspace)}`];
-  const lines = text.trimEnd().split("\n");
+  const lines = plainLines(text).split("\n");
   const drop = new Set([...signature, "", "--"].map((l) => l.toLowerCase()));
   while (lines.length > 0 && drop.has((lines.at(-1) ?? "").trim().toLowerCase())) lines.pop();
   return [...lines, "", ...signature].join("\n").trimStart();
@@ -105,14 +111,26 @@ export async function sendOwnEmail(
     await lockAgentMail(tx, call);
     const [begun] = await tx.select().from(agentMailItems).where(eq(agentMailItems.sendKey, key));
     if (begun) return outcome(begun) ?? LATER;
+    // Under a new id when the model makes the call again: its result never reached it.
+    const same = approvalId ? null : await sentAlready(tx, runId, mail);
+    if (same)
+      return { ...refused("You already sent this same email, and it won't go out twice. Go on."), sentId: same.id };
     const before = approvalId ? null : await sentBeforeCut(tx, runId, mail);
     if (before)
       return {
         ...refused(
-          `You already sent this before your work was cut off and began again. Don't send it again: write only what is new, if anything.\n\n${before.text}`,
+          `You already sent this before your work was interrupted. Don't send it again: write only what is new, if anything.\n\n${before.text}`,
         ),
         sentId: before.id,
       };
+    if (await isCut(tx, runId)) return refused(CUT_REFUSAL);
+    if (mail.answers) {
+      const [answered] = await tx
+        .select({ state: agentMailItems.state })
+        .from(agentMailItems)
+        .where(eq(agentMailItems.id, mail.answers.id));
+      if (answered?.state === "held") return refused("This email is in Spam now, so it is not answered.");
+    }
     const stopped = await sendStopped(tx, mail.addressId, now);
     if (stopped) return refused(stopped.message);
     const recipients = everyone(mail);
@@ -370,10 +388,32 @@ const notSent = (reason: string | null) =>
     ? STOPPED[reason as keyof typeof STOPPED]
     : `The email did not go out (${reason ?? "failed"}). Sending the same again won't help.`;
 
+/** What a run sent in the place of `mail`: to answer the same email, or as a new one to the same people. */
+function inPlaceOf(runId: string, mail: OwnEmail) {
+  const people = sql.param(everyone(mail), agentMailItems.toAddresses);
+  return and(
+    eq(agentMailItems.runId, runId),
+    OUTGOING,
+    mail.answers
+      ? eq(agentMailItems.answersId, mail.answers.id)
+      : sql`${agentMailItems.answersId} is null and ${recipientsSql} @> ${people} and ${recipientsSql} <@ ${people}`,
+  );
+}
+
+/** This very email, when the run already sent it. */
+async function sentAlready(db: Executor, runId: string, mail: OwnEmail) {
+  const [sent] = await db
+    .select({ id: agentMailItems.id })
+    .from(agentMailItems)
+    .where(and(inPlaceOf(runId, mail), eq(agentMailItems.subject, mail.subject), eq(agentMailItems.text, mail.text)))
+    .limit(1);
+  return sent ?? null;
+}
+
 /**
- * What this run had sent to answer the same email, or to the same people, before it was cut off (its worker died, or
- * its job failed and ran again): the run's transcript may not say so, and the model then writes it again in other
- * words. Null once the run was told.
+ * What this run had sent in the place of `mail` before it was cut off (its worker died, its job failed and ran again,
+ * or another worker took over its live turn): the model may not know, and then writes it again in other words. Null
+ * once the run was told.
  */
 async function sentBeforeCut(db: Executor, runId: string, mail: OwnEmail) {
   const [cut] = await db
@@ -382,27 +422,17 @@ async function sentBeforeCut(db: Executor, runId: string, mail: OwnEmail) {
     .where(
       and(
         eq(agentRunSteps.runId, runId),
-        eq(agentRunSteps.kind, "error"),
-        sql`${agentRunSteps.data}->>'reason' in ('recovered', 'retried')`,
+        sql`(${agentRunSteps.kind} = 'error' and ${agentRunSteps.data}->>'reason' in ('recovered', 'retried')
+          or ${agentRunSteps.kind} = 'context' and ${agentRunSteps.data}->>'turnTakenOver' = 'true')`,
       ),
     )
     .orderBy(desc(agentRunSteps.seq))
     .limit(1);
   if (!cut) return null;
-  const people = sql.param(everyone(mail), agentMailItems.toAddresses);
   const [sent] = await db
     .select({ id: agentMailItems.id, text: agentMailItems.text })
     .from(agentMailItems)
-    .where(
-      and(
-        eq(agentMailItems.runId, runId),
-        OUTGOING,
-        lt(agentMailItems.at, cut.at),
-        mail.answers
-          ? eq(agentMailItems.answersId, mail.answers.id)
-          : sql`${agentMailItems.answersId} is null and ${recipientsSql} @> ${people} and ${recipientsSql} <@ ${people}`,
-      ),
-    )
+    .where(and(inPlaceOf(runId, mail), lt(agentMailItems.at, cut.at)))
     .orderBy(desc(agentMailItems.at))
     .limit(1);
   if (!sent) return null;
@@ -423,9 +453,15 @@ async function sentBeforeCut(db: Executor, runId: string, mail: OwnEmail) {
 
 /**
  * Whether a later email of whoever wrote `answered` got its answer since the request `approvalId` was made: a yes that
- * comes after it would send them two.
+ * comes after it would send them two. In a stranger's run only one that may say something from inside counts
+ * (`MAY_SAY_INSIDE`): any other never said what the one that waits does.
  */
-export async function answeredSince(db: Executor, approvalId: string, answered: AgentMailItem): Promise<boolean> {
+export async function answeredSince(
+  db: Executor,
+  approvalId: string,
+  answered: AgentMailItem,
+  stranger: boolean,
+): Promise<boolean> {
   if (!answered.threadId) return false;
   const [later] = await db
     .select({ id: agentMailItems.id })
@@ -434,6 +470,7 @@ export async function answeredSince(db: Executor, approvalId: string, answered: 
       and(
         eq(agentMailItems.threadId, answered.threadId),
         OUTGOING,
+        stranger ? MAY_SAY_INSIDE : undefined,
         sql`${answered.fromAddress} = any(${recipientsSql})`,
         sql`${agentMailItems.at} > (select a.created_at from ${approvals} a where a.id = ${approvalId}::uuid)`,
         sql`exists (select 1 from ${agentMailItems} l where l.id = ${agentMailItems.answersId}

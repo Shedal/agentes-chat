@@ -146,7 +146,7 @@ export const agentReplyGroup = (channelId: string, threadId: string | null) =>
  * ADR 0207), whose reply notifies. Outside chat surfaces skip the same messages (ADR 0187).
  */
 export const quietForPeople = (meta: Record<string, unknown>) =>
-  isQuietNotice(meta) || Boolean(meta.workUpdate) || Boolean(meta.sayNow);
+  isQuietNotice(meta) || Boolean(meta.workUpdate) || Boolean(meta.sayNow) || Boolean(meta.callMissed);
 
 /**
  * Job `notifications.message` (enqueued in the message's own statement):
@@ -1079,11 +1079,19 @@ export async function notifyRoutinePaused(
 /**
  * A routine's run waits for the agent's computer (§6.4): its creator and the agent's owner hear it
  * once per outage (`outageKey`: the routine's last run that really ran; the next one that does starts a
- * new outage). Resolved by the next good run.
+ * new outage). Resolved by the next good run. `ai`: the computer is there and the agent's AI can't run on it, which
+ * the notice then says (`latest.reason` `waiting_ai`).
  */
 export async function notifyRoutineStalled(
   deps: NotificationDeps,
-  input: { orgId: string; routineId: string; machineId: string; machineName: string; outageKey: string },
+  input: {
+    orgId: string;
+    routineId: string;
+    machineId: string;
+    machineName: string;
+    outageKey: string;
+    ai?: boolean;
+  },
 ) {
   const r = await routineAudience(deps, input.orgId, input.routineId);
   if (!r || r.draft) return;
@@ -1094,7 +1102,11 @@ export async function notifyRoutineStalled(
     groupKey: `routine_stalled:${input.routineId}:${input.machineId}:${input.outageKey}`,
     actor: agent(r.agentId),
     source: { routineId: input.routineId, machineId: input.machineId, label: r.name },
-    latest: { title: r.name, ...(input.machineName ? { text: notificationSnippet(input.machineName) } : {}) },
+    latest: {
+      title: r.name,
+      ...(input.machineName ? { text: notificationSnippet(input.machineName) } : {}),
+      ...(input.ai ? { reason: "waiting_ai" } : {}),
+    },
   });
 }
 
@@ -1134,11 +1146,14 @@ export async function notifyPlanResetUnknown(
     waitKey: string;
     channelId: string;
     threadId: string | null;
+    /** The right hand's: the person it answers, whose plan and conversation these are. Absent: the agent's owners. */
+    person?: string | null;
   },
 ) {
+  const { person } = input;
   await notify(deps, {
     orgId: input.orgId,
-    userIds: await agentOwners(deps, input.agentId),
+    userIds: person === undefined ? await agentOwners(deps, input.agentId) : person ? [person] : [],
     kind: "plan_reset_unknown",
     groupKey: `plan_reset_unknown:${input.waitKey}`,
     actor: agent(input.agentId),

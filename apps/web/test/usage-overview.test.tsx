@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -8,6 +8,7 @@ import { environmentManager, focusManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { fileSaver } from "@/components/artifacts/fileSaver";
 import { type PosterShot, posterPicture } from "@/components/usage/poster-canvas";
+import { STALE_MS } from "../src/app/query-client";
 import { burnMarks } from "../src/components/usage/burn-marks";
 import { ADA_ID, createFakeApi, fakeUsageOverview, meWithRole, ORG_ID, seedState } from "./fake-api";
 import {
@@ -267,7 +268,7 @@ test("a long list folds past five rows and opens whole, with a search and what e
   expect(agents.getAllByRole("listitem")).toHaveLength(1);
   expect(text(agents.getByText("Jade").closest("li"))).toContain("1% · ≈ US$ 0,77");
   await act(async () => fireEvent.change(search, { target: { value: "zzzz" } }));
-  expect(agents.getByText("Nada com esse nome.")).toBeTruthy();
+  expect(agents.getByText("Nada encontrado com “zzzz”.")).toBeTruthy();
   await press(agents.getByRole("button", { name: "Fechar" }));
   expect(screen().queryByRole("dialog")).toBeNull();
   expect(document.activeElement).toBe(more);
@@ -310,7 +311,7 @@ test("a member sees shares and no amount, and searches a long list of raw model 
   expect(text(dialog.getByRole("listitem"))).not.toContain("$");
 });
 
-test("a plan that runs out says when, offers another account and opens its own limits", async () => {
+test("a plan that runs out says when, leaves connecting another to the page header and opens its own limits", async () => {
   const state = seedState();
   state.usageOverview = (money, period) => {
     const view = fakeUsageOverview(money, period);
@@ -321,7 +322,7 @@ test("a plan that runs out says when, offers another account and opens its own l
   };
   await openUsage(createFakeApi(state));
   expect(text(status())).toMatch(/^Vai faltar .+ chega ao limite .+, por volta das .+ Só renova /);
-  expect(within(status()).getByRole("button", { name: "Adicionar IA" })).toBeTruthy();
+  expect(within(status()).queryByRole("button", { name: "Conectar uma IA" })).toBeNull();
   // The plans cover it all: no amount paid by a key.
   expect(text(document.querySelector(".uso-facts > div:last-child"))).toBe("Preço na API≈ US$ 77,00");
   await press(within(status()).getByRole("button", { name: "Ver detalhes" }));
@@ -358,16 +359,18 @@ test("the usage summary refreshes while open and skips polling in a hidden brows
   const workspace = spyOn(api.orgs, "overview");
   const plans = spyOn(api.orgs, "planUsage");
   const breakdown = spyOn(api.orgs, "usageReport");
-  const reads = () => [overview, workspace, plans, breakdown].map((read) => read.mock.calls.length);
+  // The two that add up the whole period's calls on every read, then the two light ones.
+  const reads = () => [overview, plans, workspace, breakdown].map((read) => read.mock.calls.length);
+  const MINUTE = 60_000;
 
-  // Run the currently scheduled minute callbacks without advancing the rest of the app's timers.
+  // Run the callbacks scheduled every `every` ms without advancing the rest of the app's timers.
   const scheduled = spyOn(globalThis, "setInterval");
   const cleared = spyOn(globalThis, "clearInterval");
-  const tick = () =>
+  const tick = (every: number) =>
     act(async () => {
       const active = scheduled.mock.calls.filter(([, ms], i) => {
         const timer = scheduled.mock.results[i]?.value;
-        return ms === 60_000 && !cleared.mock.calls.some(([id]) => id === timer);
+        return ms === every && !cleared.mock.calls.some(([id]) => id === timer);
       });
       for (const [callback] of active) callback();
     });
@@ -375,17 +378,32 @@ test("the usage summary refreshes while open and skips polling in a hidden brows
   environmentManager.setIsServer(() => false);
   focusManager.setFocused(true);
   try {
-    await renderApp(`/org/${ORG_ID}/settings/usage?tab=usage`, { api });
+    const { services } = await renderApp(`/org/${ORG_ID}/settings/usage?tab=people`, { api });
+    // As the app runs, set before the tab mounts: what was just read is not read again (the test's client leaves it out).
+    const { queries } = services.queryClient.getDefaultOptions();
+    services.queryClient.setDefaultOptions({ queries: { ...queries, staleTime: STALE_MS } });
+    await act(async () => fireEvent.mouseDown(screen().getByRole("tab", { name: "Consumo" }), { button: 0 }));
+    await settle();
     const first = reads();
     expect(first.every((n) => n > 0)).toBe(true);
-    await tick();
+    await tick(MINUTE);
+    await settle();
+    expect(reads()).toEqual(first.map((n, i) => n + (i < 2 ? 0 : 1)));
+    await tick(5 * MINUTE);
     await settle();
     const refreshed = first.map((n) => n + 1);
     expect(reads()).toEqual(refreshed);
 
     focusManager.setFocused(false);
-    await tick();
+    await tick(MINUTE);
+    await tick(5 * MINUTE);
     expect(reads()).toEqual(refreshed);
+    // Back at once: nothing is stale yet. Back a minute later: everything is.
+    await act(async () => focusManager.setFocused(true));
+    await settle();
+    expect(reads()).toEqual(refreshed);
+    focusManager.setFocused(false);
+    setSystemTime(Date.now() + MINUTE);
     await act(async () => focusManager.setFocused(true));
     await settle();
     expect(reads()).toEqual(refreshed.map((n) => n + 1));
@@ -393,20 +411,24 @@ test("the usage summary refreshes while open and skips polling in a hidden brows
     await pick("Conta", /^ChatGPT/);
     const picked = overview.mock.calls.at(-1);
     expect(picked?.[2]).toContain(":codex:");
+    // One account's view shows no API cards: only the overview, and the read that says whether they would show.
     const accountReads = reads();
-    await tick();
+    await tick(MINUTE);
+    await tick(5 * MINUTE);
     await settle();
     expect(overview.mock.calls.at(-1)).toEqual(picked);
-    expect(reads()).toEqual(accountReads.map((n, i) => n + (i < 2 ? 1 : 0)));
+    expect(reads()).toEqual(accountReads.map((n, i) => n + (i % 2 ? 0 : 1)));
 
     const people = screen().getByRole("tab", { name: "Pessoas" });
     await act(async () => fireEvent.mouseDown(people, { button: 0 }));
     expect(people.getAttribute("aria-selected")).toBe("true");
     const left = reads();
-    await tick();
+    await tick(MINUTE);
+    await tick(5 * MINUTE);
     expect(reads()).toEqual(left);
   } finally {
     cleanup();
+    setSystemTime();
     focusManager.setFocused(undefined);
     environmentManager.setIsServer(() => isServer);
     scheduled.mockRestore();
@@ -459,7 +481,9 @@ test("at the limit: every account says where it stands, one seat's logins as one
   const limits = screen().getByRole("region", { name: "Limites agora" });
   const who = within(limits).getByRole("list", { name: "Quem usou até agora" });
   expect(within(who).getAllByRole("listitem").map(text)).toEqual(["Mila 62%", "Sol 30%", "Didi 8%"]);
-  expect(text(limits)).toContain("No limite");
+  // The line over the page says it is at the limit and until when: its limits don't say it again.
+  expect(text(status())).toMatch(/^No limite .+ renovar/);
+  expect(text(limits)).not.toContain("No limite");
 });
 
 test("the first day: what a square of its column is worth, and no numbers to compare yet", async () => {

@@ -477,8 +477,9 @@ export interface NotificationLatest {
   round?: number;
   rounds?: number;
   /**
-   * `routine_paused`: why it paused itself; `routine_failed`: its failed run's code (coded reasons the app
-   * translates).
+   * `routine_paused`: why it paused itself; `routine_failed`: its failed run's code; `routine_stalled`: `waiting_ai`
+   * when its computer is there and the agent's AI can't run on it (coded reasons the app translates).
+   * `call_incoming`: how its ring ended (`CallRingEndedEvent.reason`), for `callsRinging`.
    */
   reason?: string;
   /**
@@ -522,7 +523,7 @@ export interface NotificationLatest {
   reminder?: boolean;
   /** `run_failed`: every run it stands for (`joinRunFailure`), one per agent and conversation. */
   failures?: RunFailure[];
-  /** `run_failed` on a computer brain: the plan's name its cause may name ("the Claude account was disconnected"). */
+  /** `run_failed` on a computer brain: the plan's name its cause may name ("the Claude account was signed out"). */
   plan?: string;
   /** `plan_model_dropped`: the model the agent's turns run now. */
   nowModel?: string;
@@ -725,7 +726,9 @@ export async function notify(deps: NotificationDeps, input: NotifyInput): Promis
     if (!row) continue;
     // Someone in a live call isn't interrupted by what isn't about that call: no banner, no push. It waits in Activity.
     // What waits on them (an approval, a question) still reaches them, or an agent sits blocked until the call ends.
-    const callQuiet = !row.waiting && inCall.has(userId) && inCall.get(userId) !== input.source.channelId;
+    // So does a missed call: it takes its ring's place on their devices, which would go on saying someone is calling.
+    const callQuiet =
+      !row.waiting && row.kind !== "call_missed" && inCall.has(userId) && inCall.get(userId) !== input.source.channelId;
     const view = notificationView(row);
     out.push(view);
     // Whether it reaches their devices as a notification (ADR 0071 §8): the desktop app's banner reads `alert`.
@@ -735,13 +738,15 @@ export async function notify(deps: NotificationDeps, input: NotifyInput): Promis
       await publishUserEvent(deps.pubsub, input.orgId, userId, {
         type: "notification.upserted",
         notification: view,
-        alert: !input.quiet && !callQuiet && noticeOn(prefs, row.kind, row.waiting),
+        alert: !input.quiet && !callQuiet && noticeOn(prefs, row),
       });
     await publishCounts(deps, input.orgId, userId);
     // Their phone and browsers too (ADR 0035, 0071), through the outbox; never undoes the notification. A group pushes
-    // once while unread: only the event that opened its row.
+    // once while unread: only the event that opened its row. A row that is news again (a call missed twice) has that push
+    // under its first name already.
+    const again = row.updatedAt > row.createdAt ? `push.send:${row.id}:${row.updatedAt.getTime()}` : undefined;
     if (row.count === 1 && !input.quiet && !noPush.has(userId) && !callQuiet)
-      await enqueuePush(deps.db, row, nowOf(deps), prefs).catch(() => false);
+      await enqueuePush(deps.db, row, nowOf(deps), prefs, again).catch(() => false);
   }
   return out;
 }
@@ -821,6 +826,23 @@ async function writeNotice(db: Executor, input: NotifyInput, userId: string, now
   if (!MERGING.has(input.kind)) {
     // One row per event: the same key again (a retried job) changes nothing.
     const [seen] = await db.select({ id: notifications.id }).from(notifications).where(sameGroup).limit(1);
+    if (seen && input.kind === "call_missed") {
+      // Except a call missed again, which says so once per ring missed: its one line is news again.
+      const [again] = await db
+        .update(notifications)
+        .set({
+          actors: mergeActors(input.actor, []),
+          source,
+          readAt: null,
+          doneAt: null,
+          doneByUser: false,
+          snoozedUntil: null,
+          updatedAt: now,
+        })
+        .where(eq(notifications.id, seen.id))
+        .returning();
+      return again ?? null;
+    }
     if (seen) return null;
     const [row] = await fresh();
     return row ?? null;
@@ -978,7 +1000,7 @@ export async function readConversationNotifications(
 
 /**
  * Runs failing for one cause this close together (a signed-out account, a computer refusing turns) share one
- * `run_failed` row while it is open: "15 agents couldn't go on: the Claude account was disconnected".
+ * `run_failed` row while it is open: "15 agents couldn't go on: the Claude account was signed out".
  */
 export const RUN_FAILED_GROUP_MS = 15 * 60_000;
 /** How many runs a row lists (`count` goes on counting). */
@@ -1232,7 +1254,7 @@ export async function remindNotifications(
       await publishUserEvent(deps.pubsub, orgId, row.userId, {
         type: "notification.upserted",
         notification: notificationView(row),
-        alert: noticeOn(prefs, row.kind, row.waiting),
+        alert: noticeOn(prefs, row),
       });
     await publishCounts(deps, orgId, row.userId);
     await enqueuePush(deps.db, row, now, prefs, `push.send:${row.id}:${key}`).catch(() => false);
@@ -1292,7 +1314,7 @@ export async function wakeSnoozedNotifications(deps: NotificationDeps): Promise<
     await publishUserEvent(deps.pubsub, r.orgId, r.userId, {
       type: "notification.upserted",
       notification: notificationView(r),
-      alert: noticeOn(prefs, r.kind, r.waiting),
+      alert: noticeOn(prefs, r),
     });
     await enqueuePush(deps.db, r, now, prefs, `push.send:${r.id}:woke:${now.getTime()}`).catch(() => false);
   }

@@ -77,6 +77,19 @@ export function approvalTitle(t: TFunction, approval: TitledApproval): string {
   return sentLine(namesAction(t, title) ? title : (carriedTitle(t, approval, true) ?? title));
 }
 
+/**
+ * The same title as it goes on from a lead ("Needs your OK: merge PR #42"): our own words start in lower case. The
+ * agent's and the server's stay as they were written, where the first word may be a name.
+ */
+export function approvalAsked(t: TFunction, approval: TitledApproval, locale: string): string {
+  const title = approvalTitle(t, approval);
+  const ours = asksInItsWords(approval) ? null : wordedTitle(t, approval);
+  return ours !== null && sentLine(ours) === title ? lowerFirst(title, locale) : title;
+}
+
+/** An agent's own request (ADR 0126) names no target: its title is the summary the agent wrote. */
+const asksInItsWords = ({ tool, params }: TitledApproval) => tool === "request_approval" && !say(params?.target).trim();
+
 /** The longest title a request's own words make (its details, its why): a card's two lines at most. */
 const CARRIED_MAX = 80;
 
@@ -247,8 +260,8 @@ function wordedTitle(t: TFunction, approval: TitledApproval): string | null {
       const action = ASKED_ACTIONS.has(say(p.action)) ? say(p.action) : "other";
       return t(`approval.titles.request_approval.${action}`, { target, defaultValue: approval.title });
     }
-    // The agent's own request (ADR 0126) names no target: its summary, written for the approvers in their language,
-    // says what is asked ("Approve {{target}}" with no target read only "Approve").
+    // The agent's own request (`asksInItsWords`): its summary, written for the approvers in their language, says what
+    // is asked ("Approve {{target}}" with no target read only "Approve").
     return oneLine(say(p.summary)) || null;
   }
   const own = ownToolName(approval);
@@ -622,8 +635,8 @@ export function alwaysRoutineName(t: TFunction, approval: Pick<Approval, "approv
 }
 
 /**
- * The line under "Aprovar sempre", on the card's face: exactly what approving for good covers (with any values, one
- * branch, or only the reads of one project) and where to undo it.
+ * Exactly what approving for good covers: with any values, one branch, or only the reads of one project. Says nothing of
+ * requests already waiting, which a card that only keeps the rule leaves waiting (`approveAlwaysMenuHint` adds them).
  */
 export function approveAlwaysHint(
   t: TFunction,
@@ -646,6 +659,13 @@ export function approveAlwaysHint(
   return t(key, { ...agentGrammar(agentName), actions: approveAlwaysWords(t, approval), target: target ?? "" });
 }
 
+/** Under "Aprovar sempre" on a request, which also approves the agent's waiting ones it covers (engine `waitingCovered`). */
+export const approveAlwaysMenuHint = (
+  t: TFunction,
+  approval: Parameters<typeof approveAlwaysHint>[1],
+  agentName: string,
+) => t("approval.always.andWaiting", { note: approveAlwaysHint(t, approval, agentName) });
+
 /** Covers its kind with any values from now on, and no narrower: what "Aprovar sempre: <request>" can say in a line. */
 const coversAnyValue = (kind: Approval["approveAlways"]) =>
   !!kind &&
@@ -667,7 +687,7 @@ export function approveAlwaysSeveralHint(
 ) {
   return coversAnyValue(approval.approveAlways)
     ? t("approval.always.several", { count: also + 1 })
-    : approveAlwaysHint(t, approval, agentName);
+    : approveAlwaysMenuHint(t, approval, agentName);
 }
 
 /**
@@ -685,6 +705,21 @@ export function approveAlwaysOffWhy(
   const label = approval.approvers?.label;
   if (off === "named") return label ? t("approval.always.off.named", { label }) : t("approval.always.off.once");
   return t(`approval.always.off.${off}`, { name: agentName });
+}
+
+/**
+ * What a no does with its note, said under it: a lesson for the agent; on an email of the agent's own that teaches
+ * nothing (`Approval.learns`), another version, or none without a note. Null: nothing to say.
+ */
+export function refuseHelp(
+  t: TFunction,
+  a: Pick<Approval, "tool" | "connector" | "learns">,
+  agentName: string,
+): string | null {
+  if (a.learns !== false) return t("approvals.refuseLearn", agentGrammar(agentName));
+  return !a.connector && a.tool.startsWith("mail_own_")
+    ? t("approvals.refuseEmailHelp", agentGrammar(agentName))
+    : null;
 }
 
 /** Where a rule applies, for its list: the connection's name, or the agent's computer for a command. */

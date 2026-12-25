@@ -54,6 +54,14 @@ describe("tables", () => {
     expect(marked?.next).toBe(3);
   });
 
+  test("an escaped pipe stays in its cell, also at the row's end", () => {
+    const table = tableAt(["| Command | Does |", "|---|---|", "| `ls \\| wc` | counts |", "| a | b \\|"], 0)?.table;
+    expect(table?.rows).toEqual([
+      ["`ls | wc`", "counts"],
+      ["a", "b |"],
+    ]);
+  });
+
   test("a line with pipes but no rule under it is text", () => {
     expect(tableAt(["a | b", "c | d"], 0)).toBeNull();
     expect(parseMarkdown("a | b\nc | d").map((b) => b.type)).toEqual(["paragraph"]);
@@ -275,6 +283,9 @@ describe("long lines", () => {
     expect(headingOf("## Notes ##")).toEqual({ level: 2, title: "Notes" });
     expect(headingOf("### Plan #")).toEqual({ level: 3, title: "Plan" });
     expect(headingOf("# Título  ")).toEqual({ level: 1, title: "Título" });
+    // A word's own mark stays.
+    expect(headingOf("## Notes on C#")).toEqual({ level: 2, title: "Notes on C#" });
+    expect(headingOf("## C# ##")).toEqual({ level: 2, title: "C#" });
     expect(headingOf("#NoSpace")).toBeNull();
     expect(headingOf("####### seven")).toBeNull();
   });
@@ -286,6 +297,8 @@ describe("long lines", () => {
     expect(tableAt(["a | b", `${blank}x`], 0)).toBeNull();
     expect(tableAt(["a | b", "--- | ---", `+${blank}x | 1`], 0)?.table.align).toEqual(["left", "right"]);
     parseMarkdown(`<details>\n<summary></summary>${"</summary>x".repeat(10_000)}\r`);
+    // A line separator, as documents paste it, ends no line here.
+    expect(parseMarkdown(`<details>${blank}x\u2028y`, { details: true })[0]?.type).toBe("details");
     expect(internalIds(`id${blank}x`)).toEqual([]);
     expect(performance.now() - started).toBeLessThan(1000);
   });
