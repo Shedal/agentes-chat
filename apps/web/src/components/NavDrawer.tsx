@@ -15,6 +15,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useWaitingTotal } from "@/hooks/useInboxWaiting";
+import { queryVisible } from "@/lib/activity-dom";
 import { droppedCount, useArrivals } from "./lodi-cursor/arrivals";
 import { useOrg } from "./org-context";
 import { MyFace, OrgMark } from "./ProfilePhoto";
@@ -122,12 +123,19 @@ export function NavDrawerProvider({ children, enabled = true }: { children: Reac
     const cancel = () => {
       start = null;
     };
-    const blocked = () => document.querySelector(OPEN_LAYER) || window.getSelection()?.toString();
+    // The members sheet handles swipes inside it. Its scrim and the portaled agent sidebar need the drawer's listener.
+    const blocked = () =>
+      Array.from(document.querySelectorAll(OPEN_LAYER)).some((layer) => !layer.matches(".members-sheet")) ||
+      window.getSelection()?.toString();
     const begin = (e: globalThis.TouchEvent) => {
       cancel();
       const point = e.touches[0];
       const target = e.target;
       if (!point || e.touches.length !== 1 || e.defaultPrevented || !(target instanceof Element) || blocked()) return;
+      if (target.closest(".members-sheet")) return;
+      if (!shell.contains(target) && !target.closest(".dm-side--float, .thread-panel__scrim:has(+ .dm-side--float)")) {
+        return;
+      }
       if (
         target.closest(
           'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="slider"], video, canvas, [inert]',
@@ -166,24 +174,27 @@ export function NavDrawerProvider({ children, enabled = true }: { children: Reac
         if (dx < 0) close({ restoreFocus: true });
         return;
       }
-      if (dx > 0) return show();
-      // Reuse the current view's own control so hidden, disabled or open panels stay untouched.
-      const toggle = shell.querySelector<HTMLButtonElement>(
-        '.shell__work button[data-open-right-swipe]:not(:disabled):not([aria-pressed="true"]):not([aria-expanded="true"])',
+      // The open sheet makes the chat inert, including its toggle. Only a closing swipe can use it then.
+      const toggle = queryVisible<HTMLButtonElement>(
+        ".shell__work button[data-open-right-swipe]:not(:disabled)",
+        shell,
       );
-      if (!toggle || toggle.closest('[inert], [hidden], [aria-hidden="true"]')) return;
+      const panelOpen = toggle?.matches('[aria-pressed="true"], [aria-expanded="true"]');
+      if (dx > 0 && !panelOpen) return show();
+      if (!toggle || (dx < 0 && panelOpen) || toggle.closest('[hidden], [aria-hidden="true"]')) return;
+      if (dx < 0 && toggle.closest("[inert]")) return;
       const { display, visibility } = getComputedStyle(toggle);
       if (display !== "none" && visibility !== "hidden") toggle.click();
     };
-    shell.addEventListener("touchstart", begin, { passive: true });
-    shell.addEventListener("touchmove", move, { passive: true });
-    shell.addEventListener("touchcancel", cancel);
-    shell.addEventListener("touchend", end, { passive: true });
+    document.addEventListener("touchstart", begin, { passive: true });
+    document.addEventListener("touchmove", move, { passive: true });
+    document.addEventListener("touchcancel", cancel);
+    document.addEventListener("touchend", end, { passive: true });
     return () => {
-      shell.removeEventListener("touchstart", begin);
-      shell.removeEventListener("touchmove", move);
-      shell.removeEventListener("touchcancel", cancel);
-      shell.removeEventListener("touchend", end);
+      document.removeEventListener("touchstart", begin);
+      document.removeEventListener("touchmove", move);
+      document.removeEventListener("touchcancel", cancel);
+      document.removeEventListener("touchend", end);
     };
   }, [compact, enabled, open, show, close, pathname]);
 

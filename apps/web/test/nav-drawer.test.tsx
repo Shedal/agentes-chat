@@ -5,15 +5,16 @@ setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { COMPACT_QUERY } from "@/components/NavDrawer";
+import { DM_SIDE_NARROW_QUERY } from "@/hooks/useMembersColumn";
 import { ADA_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
-/** A phone: only the compact query matches (the rest goes to the real `matchMedia`). */
+/** A phone: the drawer and the floating DM sidebar both use their narrow layouts. */
 let restore: (() => void) | null = null;
 function onPhone() {
   const real = window.matchMedia.bind(window);
   window.matchMedia = ((query: string) =>
-    query === COMPACT_QUERY
+    query === COMPACT_QUERY || query === DM_SIDE_NARROW_QUERY
       ? ({
           matches: true,
           media: query,
@@ -63,11 +64,12 @@ describe("the sidebar on a phone (drawer)", () => {
     expect(nav().getAttribute("data-open")).toBe("false");
   });
 
-  const left = async (el: Element) => {
+  const swipe = async (el: Element, direction: "left" | "right") => {
+    const [start, middle, end] = direction === "left" ? [360, 306, 225] : [100, 154, 235];
     await act(async () => {
-      fireEvent.touchStart(el, { touches: [{ clientX: 360, clientY: 300, identifier: 1 }] });
-      fireEvent.touchMove(el, { touches: [{ clientX: 306, clientY: 305, identifier: 1 }] });
-      fireEvent.touchEnd(el, { touches: [], changedTouches: [{ clientX: 225, clientY: 309, identifier: 1 }] });
+      fireEvent.touchStart(el, { touches: [{ clientX: start, clientY: 300, identifier: 1 }] });
+      fireEvent.touchMove(el, { touches: [{ clientX: middle, clientY: 305, identifier: 1 }] });
+      fireEvent.touchEnd(el, { touches: [], changedTouches: [{ clientX: end, clientY: 309, identifier: 1 }] });
     });
     await settle(3);
   };
@@ -77,28 +79,40 @@ describe("the sidebar on a phone (drawer)", () => {
     await go(`c/${GENERAL_ID}`);
     const details = document.querySelector(".channel__side-toggle") as HTMLElement;
     await click(menuButton());
-    await left(document.querySelector(".shell__scrim") as HTMLElement);
+    await swipe(document.querySelector(".shell__scrim") as HTMLElement, "left");
     expect(nav().getAttribute("data-open")).toBe("false");
     expect(details.getAttribute("aria-pressed")).toBe("false");
     const main = document.querySelector(".shell__work") as HTMLElement;
-    await left(main);
+    await swipe(main, "left");
     expect(details.getAttribute("aria-pressed")).toBe("true");
-    await left(main);
+    await swipe(main, "left");
     expect(details.getAttribute("aria-pressed")).toBe("true");
   });
 
-  test("left swipe opens an agent DM sidebar", async () => {
-    onPhone();
-    await go(`dm/agent/${ADA_ID}`);
-    await left(document.querySelector(".channel__body") as HTMLElement);
-    expect(document.querySelector(".dm-side-toggle")?.getAttribute("aria-pressed")).toBe("true");
-  });
+  for (const [view, path, role] of [
+    ["a channel", `c/${GENERAL_ID}`, "dialog"],
+    ["an agent DM", `dm/agent/${ADA_ID}`, "complementary"],
+  ] as const) {
+    test(`in ${view}, right swipes close details first, then open the menu`, async () => {
+      onPhone();
+      await go(path);
+      const chat = document.querySelector(".channel__body") as HTMLElement;
+      const details = screen().getByRole("button", { name: "Detalhes" });
+      await swipe(chat, "left");
+      expect(details.getAttribute("aria-pressed")).toBe("true");
+      await swipe(screen().getByRole(role, { name: /Membros de #|Detalhes/ }), "right");
+      expect(details.getAttribute("aria-pressed")).toBe("false");
+      expect(nav().getAttribute("data-open")).toBe("false");
+      await swipe(chat, "right");
+      expect(nav().getAttribute("data-open")).toBe("true");
+    });
+  }
 
   for (const path of ["calendar?view=week", "drive"]) {
     test(`left swipes leave ${path} alone without a right sidebar`, async () => {
       onPhone();
       await go(path);
-      await left(document.querySelector(".shell__work") as HTMLElement);
+      await swipe(document.querySelector(".shell__work") as HTMLElement, "left");
       expect(nav().getAttribute("data-open")).toBe("false");
       expect(document.querySelector(".shell__work [data-open-right-swipe]")).toBeNull();
     });
