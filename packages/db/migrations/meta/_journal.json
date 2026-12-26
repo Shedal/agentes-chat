@@ -3547,8 +3547,15 @@
     {
       "idx": 547,
       "version": "7",
-      "when": 1798266932945,
-      "tag": "0547_native_delegation",
+      "when": 1798273380232,
+      "tag": "0547_computer_wait_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 548,
+      "version": "7",
+      "when": 1798296182350,
+      "tag": "0548_native_delegation",
       "breakpoints": true
     }
   ]

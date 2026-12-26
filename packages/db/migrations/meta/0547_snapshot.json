@@ -1,5 +1,5 @@
 {
-  "id": "383acc3f-f84a-4887-8c2d-b7d93bef2046",
+  "id": "4a678f0b-483e-4924-a7b6-fbe6be6f72c7",
   "prevId": "b8989688-b7e2-4c52-8552-dec2c8648cb4",
   "version": "7",
   "dialect": "postgresql",
@@ -1778,12 +1778,6 @@
         "context_tokens": {
           "name": "context_tokens",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "native_delegation": {
-          "name": "native_delegation",
-          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },
@@ -24745,8 +24739,8 @@
         }
       },
       "indexes": {
-        "agent_run_steps_run_id_index": {
-          "name": "agent_run_steps_run_id_index",
+        "agent_run_steps_computer_wait_idx": {
+          "name": "agent_run_steps_computer_wait_idx",
           "columns": [
             {
               "expression": "run_id",
@@ -24756,8 +24750,8 @@
             }
           ],
           "isUnique": false,
-          "where": "\"agent_run_steps\".\"kind\" = 'error' and \"agent_run_steps\".\"data\"->>'reason' = 'brain_unavailable'",
-          "concurrently": false,
+          "where": "(\"agent_run_steps\".\"kind\" = 'error' or \"agent_run_steps\".\"kind\" = 'context') and \"agent_run_steps\".\"data\"->>'reason' = 'brain_unavailable'",
+          "concurrently": true,
           "method": "btree",
           "with": {}
         },

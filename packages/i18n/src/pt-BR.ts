@@ -4612,7 +4612,8 @@ export const ptBR = {
     risky: {
       title: "Só o arriscado",
       text: "Pergunta antes de enviar, pagar ou apagar de vez.",
-      textAsked: "Pergunta antes de enviar, pagar ou apagar de vez. Posts que você pediu saem sem perguntar de novo.",
+      textAsked:
+        "Pergunta antes de enviar, pagar ou apagar de vez. Posts e links públicos que você pediu saem sem perguntar de novo.",
       when: "Só o arriscado",
     },
     never: {
@@ -4726,6 +4727,8 @@ export const ptBR = {
       broken: "{{name}} parou de funcionar, então os e-mails dos seus agentes esperam",
       givenUp: "Os registros de {{name}} sumiram por 30 dias, então seus agentes saíram dele",
     },
+    unansweredNotice_one: "{{name}} tem {{count}} conversa por e-mail de fora sem resposta",
+    unansweredNotice_other: "{{name}} tem {{count}} conversas por e-mail de fora sem resposta",
     /** Its state in a word or two, on the agent's overview, where its address stands while it works. */
     state: { off: "Desligado", creating: "Preparando", failed: "Ainda não está pronto" },
     /** Why an email was held back, and why one got no answer. */
@@ -4740,6 +4743,7 @@ export const ptBR = {
       archived: "{{name}} estava no arquivo",
       workspace: "O trabalho de {{name}} estava em pausa",
       audience: "{{name}} só fala com algumas pessoas",
+      plan: "O plano de IA de {{name}} só responde a algumas pessoas",
       limit: "E-mails demais de fora naquele dia",
       sending: "O envio estava em pausa",
       undeliverable: "As respostas para este endereço sempre voltam",
@@ -4813,6 +4817,7 @@ export const ptBR = {
       why: "Por quê?",
       changePlan: "Trocar o plano de IA",
       workspacePaused: "O trabalho de {{name}} está em pausa, por isso os e-mails ficam sem resposta.",
+      wroteFirst: "Quem é de fora só recebe resposta quando {{name}} escreveu primeiro.",
     },
     /** How the workspace's email fares. {{rate}}, {{limit}}: percentages, as "4.3%". */
     health: {
@@ -4848,7 +4853,7 @@ export const ptBR = {
         always: "Pergunta a você antes de cada e-mail.",
       },
       strangers:
-        "Respostas a pessoas de fora podem usar o que está nas instruções de {{name}} e na descrição de {{org}}.",
+        "Respostas a pessoas de fora podem usar as instruções de {{name}} e a descrição de {{org}}. {{name}} também pode consultar a wiki, as tarefas, os arquivos compartilhados, a memória do time e os canais públicos que pode ler. Nesse caso, uma pessoa aprova a resposta antes de ela sair.",
       done: "Pronto",
     },
     /** After the agent's @ changed. */
@@ -19387,6 +19392,7 @@ export const ptBR = {
       generalStays: "Todo mundo fica no #general.",
       dmFixed: "Uma conversa direta não muda como um canal.",
       messageFixed: "Esta mensagem não pode ser alterada.",
+      messageWaiting: "Algo nesta mensagem ainda está em aberto. Apague quando isso estiver resolvido.",
       rolesPrivate: "Só um canal privado pode ser limitado a funções. Torne o canal privado primeiro.",
       rolesUnknown: "Uma dessas funções não está mais no workspace.",
       rolesMax: "Um canal pode ser limitado a no máximo {{max}} funções.",
@@ -24128,7 +24134,7 @@ export const ptBR = {
     list_issue_columns: { label: "Listar colunas do quadro", description: "Mostra a ordem e a etapa de cada coluna." },
     request_public_link: {
       label: "Solicitar link público",
-      description: "Pede sua confirmação para criar um link público de um único arquivo do Drive.",
+      description: "Cria um link público de um único arquivo do Drive.",
     },
     list_issues: {
       label: "Ver tarefas",

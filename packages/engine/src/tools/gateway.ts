@@ -68,6 +68,7 @@ import { actionLevel, namesAChange, nameWords, openEnded } from "../connectors/c
 import { COMPOSIO_EXECUTOR, isComposioSlug } from "../connectors/custom";
 import { missingConnectors, type ServerCatalog } from "../connectors/listing";
 import { answersAgentsOnly, cardOrigin, consultationOrigin } from "../consultations";
+import { type AskedMeasureDeps, measureAsked } from "../context/asked-measure";
 import { recordOutcome } from "../context/outcomes";
 import { sha256 } from "../crypto";
 import { provenReadOnly } from "../databases/guard";
@@ -425,8 +426,9 @@ export const asksByChoice = (tool: Pick<ToolDefinition, "name" | "connectionId">
  * runs without any card, on every run that has one (a person's, the agent's own, a routine's, one a routine's reading
  * feeds). Everything the agent may already use: merge, deploy, rollback, a tool that runs whatever its arguments say,
  * someone's mailbox, a push to someone else's branch, a command the computer holds, a workspace where every command
- * asks. Only our tools whose job is asking keep their card. It is the one place that says so: the call, the listing, a
- * held command and the autonomy brakes all read it. A stranger's email is the exception (`strangerMail`): a person's
+ * asks. Only our tools whose job is asking keep their card (a public link they already asked for opens none:
+ * `askedForLink`). It is the one place that says so: the call, the listing, a held command and the autonomy brakes all
+ * read it. A stranger's email is the exception (`strangerMail`): a person's
  * yes stands behind each call it causes, whatever the agent's level; a member's email asks nothing here. It lifts
  * asking and nothing else: the policy's refusals, scopes, a tool turned off, the budget and the tools' own checks all
  * come before or apart from it. A call outside a run (a mission task's) has no level.
@@ -1000,6 +1002,8 @@ export function createToolGateway(deps: {
   pubsub?: PubSub;
   /** `ASKED_MEANS_APPROVED`: a post set for later asks only where a call now would (`postsUnasked`). */
   askedMeansApproved?: boolean;
+  /** `ASKED_MEASURE`: counts, silently, which cards the person's own words had already asked for. */
+  askedMeasure?: AskedMeasureDeps;
   /** A tool's call starts, once nothing holds it. */
   beforeTool?: (tool: ToolDefinition, ctx: ToolContext, input: Record<string, unknown>) => void;
   /** After a tool's call ran without failing: what other flows follow (a call's screen follows the computer's tools). */
@@ -2311,6 +2315,12 @@ export function createToolGateway(deps: {
         const data = { code: "tool.not_allowed", refusal: "policy" };
         return finish({ content: insideRefusal, isError: true, data }, "refused");
       }
+      // What every member may read, a stranger's run looks at by itself: what it answers then waits (`holdsInside`).
+      const openRead =
+        stranger &&
+        !tool.connectionId &&
+        toolKind(tool).kind === "read" &&
+        (tool.everyMember === true || (await tool.everyMember?.(call.input, ctx)) === true);
       const lifted = tool.sensitive && !inside && (await tool.asksNobody?.(call.input));
       const askedNobody = Boolean(lifted);
       if (typeof lifted === "object") already = lifted;
@@ -2341,6 +2351,7 @@ export function createToolGateway(deps: {
       const decision: PolicyDecision =
         policy.action === "allow" &&
         ((inside && opensWeb) ||
+          (stranger && !tool.connectionId && tool.everyMember !== undefined && !openRead) ||
           (mailFed(authority) && tool.connectionId && toolKind(tool).kind === "read" && carriesAddress(call.input)))
           ? { action: "approve" }
           : policy;
@@ -2478,7 +2489,7 @@ export function createToolGateway(deps: {
       const check = await checkToolCall(tool, call.input, ctx);
       if (!check.ok) {
         // Its reason may list what the agent holds (repositories, tables, folders), before anyone said yes.
-        const said = fromApp(authority) && approves && !isOwnMail(tool) ? UNSAID_REFUSAL : check.message;
+        const said = fromApp(authority) && (approves || openRead) && !isOwnMail(tool) ? UNSAID_REFUSAL : check.message;
         return finish({ content: said, isError: true, data: check.data ?? {} }, "refused");
       }
       // "Aprovar sempre": a call of a kind someone approved for good runs like an allowed one, why or not.
@@ -2875,6 +2886,15 @@ export function createToolGateway(deps: {
         if (!row) throw new Error("approval insert returned nothing");
         await record(ctx.db, step, "approval", { approvalId: row.id, toolUseId: call.toolUseId, title: row.title });
         await audit("pending", { reason: why || null, approvalId: row.id });
+        if (
+          approval &&
+          deps.askedMeasure &&
+          tool.connectionId &&
+          level === "risky" &&
+          authority?.kind === "person" &&
+          toolKind(tool).kind === "external"
+        )
+          void measureAsked(deps.askedMeasure, ctx, approval, tool).catch(() => {});
         return { type: "approval", approval: row, offers: cardOffers(level, tool, authority, remember) };
       };
       if (certificateAsk && approves) return askPerson(why, null, certificateTitle(certificates));
@@ -2890,7 +2910,12 @@ export function createToolGateway(deps: {
         return askPerson(why, own ?? remember);
       }
       // `readRun` ends here: a tool may work for minutes and call others, which read the run as it then is.
-      const runCtx: ToolContext = { ...ctx, toolUseId: call.toolUseId, readRun: undefined };
+      const runCtx: ToolContext = {
+        ...ctx,
+        toolUseId: call.toolUseId,
+        readRun: undefined,
+        everyMember: openRead || undefined,
+      };
       if (widgetRead) runCtx.widgetRead = true;
       // Our own tools only (`schedule_action`), never a connected server's.
       if (!tool.connectionId) {
