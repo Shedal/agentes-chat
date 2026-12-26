@@ -28,6 +28,9 @@ One row per change, holding the message as it was right before it: `edit`, `dele
 
 - **An edit** changes the words alone. Its earlier words are for whoever reads the conversation
   (`GET …/messages/{id}/versions`), as long as the message is there.
+- **An operator's review of a run or a task** ([0056](0056-operator-api-and-external-provisioning.md) §6) gives the
+  request as the work was given it, then each later wording (`Edited to`), so an edit never changes what a review
+  says was asked. Edited while the work ran, the request's label says so, as its agent was told of it. A deleted message's words are in no review, its earlier versions included.
 - **A delete** empties the row and moves everything it held into the version, for Undo. Nobody reads that version:
   not the conversation, not an administrator, not an operator's content read, which says `deleted` and no more.
 - **After 30 days** (the trash's own time) a daily job erases a deleted message for good: every version of it, its
@@ -99,7 +102,7 @@ Agents read `meta` from the row, so what a reply says of the message it answers 
 | Copy | Edited | Deleted (Undo puts it back) |
 |---|---|---|
 | Replies (`meta.replyTo`) | the new line | says it is gone |
-| Quotes (`meta.quotes`) | `editedSince` when it no longer says the passage | `deleted`; the passage is in the quoter's own words and stays |
+| Quotes (`meta.quotes`) | `editedSince` when it no longer says the passage; the web's card of it says Edited | `deleted`; the passage is in the quoter's own words and stays there, but the web's card in its place says only that the original is gone |
 | A thread's root | | with replies it keeps its place with no words (`deleted`), and everything that works in its thread goes on (`holdsThreadSql`) |
 | A thread's title a model wrote | asked for again a while later; one of an edited root goes at once | goes, and is asked for again; Undo asks too and brings no old one back |
 | What copied a thread's name: its inbox items, a mission's `mission.md`, which quotes the first message too | says what the thread is called now, whenever the title or the first message changes | the same |
