@@ -12,6 +12,7 @@ export interface ChannelActions {
   retry: (local: MessageType) => void;
   /** A message the server refused for its text: it leaves the list and its text returns to the composer. */
   editUnsent: (local: MessageType) => void;
+  /** Sends words nobody typed here: a ready answer, a button's request, a message that got no answer. */
   resend: (body: string) => void;
   /** "Responder" on an agent's question: type the answer in the composer. */
   focusComposer: () => void;
@@ -36,6 +37,10 @@ export interface ChannelActions {
    * `focusMessageId`, it opens at that message (a pin).
    */
   openThread?: (threadId: string, focusMessageId?: string) => void;
+  /** Puts a message of mine in the composer to change its words. Absent where nothing can be written. */
+  edit?: (message: MessageType) => void;
+  /** Deletes a message of mine, with Undo in a toast. Absent where the place takes no change. */
+  remove?: (message: MessageType) => void;
   /** Whether this is a live, writable conversation. */
   canMoveWork?: boolean;
   /** Return to the main chat from its thread, including when opened directly. */

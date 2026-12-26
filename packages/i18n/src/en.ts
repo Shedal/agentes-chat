@@ -1548,6 +1548,8 @@ export const en = {
       systemFilesHelp:
         "Dependencies, caches and folders like node_modules and .git. We only read what belongs to the agents.",
       never: "Keys, passwords and chat history never come along.",
+      /** Under the preview, when it makes new agents. */
+      private: "New agents answer only you until you share each one on its page.",
       go_one: "Import {{count}} item",
       go_other: "Import {{count}} items",
       nothingNew: "All of this is already here.",
@@ -2145,6 +2147,9 @@ export const en = {
     label: "Actions",
     react: "React",
     reply: "Reply",
+    /** On a message I sent: its words go back to the message field to be changed. */
+    edit: "Edit message",
+    delete: "Delete message",
     copy: "Copy",
     copyText: "Copy text",
     textCopied: "Text copied.",
@@ -3441,6 +3446,16 @@ export const en = {
     quoteGone: "Original message deleted",
     quoteNoWords: "Message with no text",
     replyingTo: "Replying to {{name}}",
+    /** Over the message field while it holds a message I sent, to change it (as "Replying to Ana" stands there). */
+    editing: "Editing message",
+    /** Beside a message's time: its writer changed it. A click shows what it said before. */
+    edited: "Edited",
+    /** The dialog "Edited" opens: every version of the message, the newest first. */
+    editHistory: "Edit history",
+    /** In that dialog, beside the time of the first version. */
+    original: "Original",
+    /** In a deleted message's place while its thread goes on, and in the toast that offers Undo. */
+    deleted: "Message deleted",
     /** "Quote" refused: one message holds at most {{max}} quotes. */
     quoteFull: "This message already has {{max}} quotes. Send it and continue in the next one.",
     /** Phone: a message's menu opens its words in place, to select a passage and copy or quote it. */
@@ -4877,6 +4892,8 @@ export const en = {
     risky: {
       title: "Only what is risky",
       text: "Asks before sending, paying or deleting for good.",
+      /** With `askedMeansApproved` on (`approvalsLevelText`). */
+      textAsked: "Asks before sending, paying or deleting for good. Posts you asked for go out without asking again.",
       when: "Only what is risky",
     },
     never: {
@@ -4944,6 +4961,13 @@ export const en = {
     /** The same with two or more. */
     asks_one: "{{name}} needs your approval on {{count}} email",
     asks_other: "{{name}} needs your approval on {{count}} emails",
+    /**
+     * The same line when the agent asked the person something about the only email, whose subject is a stranger's words
+     * and never the question, and with several, some of them asked.
+     */
+    asksAnswer: "{{name}} has a question about the email “{{subject}}”",
+    asksAny_one: "{{name}} needs you on {{count}} email",
+    asksAny_other: "{{name}} needs you on {{count}} emails",
     /** A row in Sent: who the email went to. {{name}}: a name or an address. */
     sentTo: "To: {{name}}",
     /** A search with nothing in the open folder. */
@@ -4985,8 +5009,9 @@ export const en = {
     askAnswer: "Ask {{name}} to answer",
     answerDraft: "Answer the email from {{address}} ({{date}}).",
     waits: "{{name}} needs your approval to go on",
-    /** The same to who may not decide it. */
-    waitsOther: "{{name}} is waiting for an approval to go on.",
+    waitsAnswer: "{{name}} has a question for you",
+    /** The same to who may neither decide it nor answer. */
+    waitsOther: "{{name}} is waiting for someone else here.",
     /** The notification that the workspace's agents can't send, by why. */
     pausedNotice: {
       bounce: "Agents can't send email for now: too many of their emails came back",
@@ -5588,6 +5613,8 @@ export const en = {
     routine: {
       created: "Created the routine <b>{{name}}</b> · {{schedule}}",
       created_bare: "Created the routine <b>{{name}}</b>",
+      /** One action (a post) set for its time. {{when}}: "today 18:30", "tomorrow 09:00", "Fri 15 Jan, 10:00". */
+      created_scheduled: "Scheduled for {{when}}: <b>{{name}}</b>",
       /** Under a created routine's receipt: the connected-app actions its runs do without asking (tool names). */
       ownActions: "Does on its own, without asking: {{actions}}",
       updated: "Changed {{fields}} of the routine <b>{{name}}</b>",
@@ -7268,6 +7295,8 @@ export const en = {
       trashNamed: "Move {{target}} to the trash",
       trashFolderNamed: "Move the folder {{target}} to the trash",
       restoreNamed: "Restore {{target}} from the trash",
+      /** A post waiting for its yes. Also said after "Ada wants to …". */
+      postInstagram: "Post to Instagram",
       vault_make_password: "Make a password",
       /** A plan ask (`answer_with_plan`): the agent's plan doesn't answer `person` yet; `owner`: the plan's owner. */
       answer_with_plan: "Answer {{person}} with {{owner}}'s plan",
@@ -8629,8 +8658,6 @@ export const en = {
       does: "What {{name}} does",
       readAll: "Read all",
       seeAll: "See all",
-      changeAccess: "Change access",
-      seeAccess: "See access",
       who: "Who answers for him",
       who_female: "Who answers for her",
       ownerRole: "Owner · gets approvals and budget alerts",
@@ -8658,8 +8685,6 @@ export const en = {
       builtinCount_zero: "All {{total}} off",
       builtinCount_one: "{{count}} of {{total}} on",
       builtinCount_other: "{{count}} of {{total}} on",
-      /** Opens them, one level each. */
-      builtinChange: "Change",
       builtinSaved: "{{name}}'s built-in tools saved.",
       /** While its instructions are edited on the overview: the whole tab, for more room. */
       openInInstructions: "Open in Instructions",
@@ -10118,7 +10143,7 @@ export const en = {
       find: "Find people and agents",
     },
     agentsOnlyYou: "Your agents answer only you.",
-    agentsOnlyYouHint: "On a plan, you can let each one answer other people on its page.",
+    agentsOnlyYouHint: "You can let each one answer other people on its page.",
     filters: "Filter people",
     rolesOf: "{{name}}'s roles",
     moreOf: "More for {{name}}",
@@ -17224,8 +17249,6 @@ export const en = {
     all: "All repositories",
     none: "No repositories",
     noneChosen: "No repositories chosen.",
-    count_one: "{{count}} repository",
-    count_other: "{{count}} repositories",
     wholeAccount: "All of {{owner}}",
     wholeAccountHelp_one: "{{count}} repository today, and any added later",
     wholeAccountHelp_other: "{{count}} repositories today, and any added later",
@@ -17628,6 +17651,11 @@ export const en = {
       firecrawl: { "1": "Scrape, crawl and search websites" },
       apify: { "1": "Run Actors and get their data" },
       context7: { "1": "Look up current library docs" },
+      executor: {
+        "1": "Find and read the tools of your apps there",
+        "2": "Call those tools and run code with them",
+        ask: "By default, running tools and code asks for your approval",
+      },
       digitalocean: { "1": "See and change Droplets, apps and databases", ask: "Each action asks for your approval" },
       render: { "1": "See services, deploys and logs" },
       otter: { "1": "Search and read transcripts and summaries" },
@@ -17826,6 +17854,7 @@ export const en = {
       firecrawl: "Web scraping, crawling and search.",
       apify: "Scrapers and automations (Actors), and their data.",
       context7: "Current documentation and code examples of libraries.",
+      executor: "Your MCP servers and APIs, through one connection.",
       digitalocean: "Droplets, apps, databases and more.",
       render: "Services, deploys, logs and metrics.",
       otter: "Meeting transcripts and summaries.",
@@ -19158,6 +19187,11 @@ export const en = {
       notCreated: "Couldn't create the routine. You can create it in Routines.",
       /** Added to a mailbox routine's instructions: the mailbox it was made for. */
       mailboxOnly: "Only the mailbox {{address}}.",
+    },
+    /** A one-click server's address of one's own (`ownServerUrl`), under the connect form's advanced settings. */
+    ownAddress: {
+      label: "Your own address",
+      help: "Only for {{name}} you host yourself, or your organization's address there. Left blank, it signs in at {{name}} itself.",
     },
     git: {
       token: "Access token",
@@ -22712,6 +22746,12 @@ export const en = {
         /** The words of every message, in every look, smallest step first. */
         textSize: "Text size",
         textSizeHelp: "Of messages, in every conversation and on all your devices",
+        width: "Conversation width",
+        widthHelp: "On wide screens, centers messages and the message box, on the web and in the desktop app",
+        width_full: "Full width",
+        width_narrow: "Narrow",
+        width_medium: "Medium",
+        width_wide: "Wide",
         fullMessages: "Show full messages",
         fullMessagesHelp: "Show long messages without “See more”, in every conversation and on all your devices",
         dockRequests: "Requests above the message box",

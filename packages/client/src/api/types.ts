@@ -307,6 +307,8 @@ export interface AuthConfig {
   feedbackRelay?: boolean;
   /** The largest file the server takes, in bytes (ADR 0328); absent: a server from before, which takes 256 MB. */
   maxFileBytes?: number;
+  /** What a person asked for may go out without a card at the "risky" level (ADR 0338). Absent: no. */
+  askedMeansApproved?: boolean;
   /** Every workspace gets a computer of its own (the Cloud); absent: a server too old to say. */
   workspaceComputer?: boolean;
   /** The billing service (ADR 0079): owners and admins open a workspace's plan there; null or absent: no billing. */
@@ -1500,6 +1502,11 @@ export interface AgentInput {
   appearance?: AgentLookInput;
   /** Created from an agent's proposal (its card's message id, ADR 0081): the card is marked created. */
   proposal?: string;
+  /**
+   * The person chose `audience` on the screen. Without it, who a proposal's card says holds, and the phone app's
+   * `everyone` counts as left out (versions that never ask send it by themselves).
+   */
+  audienceChosen?: boolean;
   /** Its stickers and GIFs after a light reply (ADR 0091); same permission as editing the agent. */
   mediaReplies?: boolean;
   /** The Autonomia it starts with (the last setup's, ADR 0094): only an admin or its own owner sends it. */
@@ -1594,6 +1601,8 @@ export interface ProposalApplied {
   mailAccountIds: string[];
   /** The draft's settings it got (`field:channelId|skillId`), and "approvals". */
   settings?: string[];
+  /** Who talks to it, as whoever created it chose on the card, over what the draft said. */
+  audience?: AgentAudience;
 }
 
 /** One agent on the right hand's team card (ADR 0137 §10). */
@@ -1632,6 +1641,8 @@ export interface TeamPlan {
   invite: string[];
   /** The connected apps each agent gets as it is made, by name; absent on older cards. */
   apps?: string[];
+  /** Who talks to its agents; absent: only whoever creates them. */
+  audience?: AgentAudience;
   template?: string;
 }
 
@@ -3114,7 +3125,10 @@ export interface ConnectorDef {
   soon?: boolean;
   /** A connector of ours that needs a developer app this self-hosted server hasn't registered (ADR 0170). */
   needsApp?: boolean;
-  /** A git host at an address of one's own: the connect form asks for it (`required`) or offers it. */
+  /**
+   * A git host at an address of one's own: the connect form asks for it (`required`) or offers it. A one-click server
+   * (`remote_mcp`) that also runs at one's own address: offered under the form's advanced settings.
+   */
   address?: "optional" | "required";
   /** Connects through Composio (ADR 0107): its page signs in. Unavailable on a server without Composio. */
   via?: "composio";
@@ -4052,6 +4066,8 @@ export interface CustomServer {
   iconUrl?: string | null;
   /** A service through Composio (ADR 0107): its address means nothing to people. */
   via?: "composio";
+  /** The one-click server it is at an address of one's own: its catalog id. */
+  preset?: string;
   /** `needs_reconnect`: its Composio account stopped working; no tools until Reconectar. Older servers leave it out. */
   status?: "active" | "needs_reconnect";
   /** Why its tools couldn't be read the last time they were listed (short); null or absent when they were. */
@@ -4498,7 +4514,7 @@ export interface AgentActionTarget {
  * - `memory.saved`: `text` (and `previousText` when it replaced one); `memory.updated`: `text`, `previousText`;
  *   `memory.forgotten`: `text`
  * - `routine.created`: `name`, `rule` (an `ApiRule`, said in the person's language), `schedule` (the server's
- *   English words, never shown), `active`; `routine.updated`: `name`,
+ *   English words, never shown), `active`; `scheduledFor` (ISO 8601): one action set for that time; `routine.updated`: `name`,
  *   `fields` (name, prompt, target, schedule, active, model), `active`, `schedule`
  * - `channel.agent_added`: `agentId`, `agentName`, `agentHandle`, `channel`
  * - `channel.lead_changed` (ADR 0095): `channel`, `agentId`, `agentName`, `agentHandle` (null: the channel has no
@@ -11322,7 +11338,7 @@ export interface AgentEmailThread {
   lastIsOurs: boolean;
   files: number;
   /**
-   * `waiting`: something in it waits for a person's approval. `held`: an email in it was set aside unread, as spam or
+   * `waiting`: something in it waits for a person's approval or answer. `held`: an email in it was set aside unread, as spam or
    * unsafe. `failed`: the agent's last email didn't arrive. `not_answered`: the last one that came in got no answer.
    */
   state: "waiting" | "held" | "not_answered" | "failed" | null;
@@ -11342,12 +11358,30 @@ export interface AgentEmailThread {
   unread?: boolean;
 }
 
+/** A question of the agent's about an email, and where its card is. */
+export interface AgentEmailQuestion {
+  id: string;
+  channelId: string;
+  messageId: string;
+}
+
 export interface AgentEmailPage {
   threads: AgentEmailThread[];
   /** Of all its conversations, whatever the filter. `unread`: in the inbox, by me. `all`: in any folder. */
   counts: { waiting: number; held: number; unread?: number; all?: number };
   /** What waits for my decision: in how many conversations, and the one that has waited longest, by its request. */
   asks?: { count: number; approvalId: string; subject: string } | null;
+  /**
+   * The same with what waits for my answer (`questions`: some of it does): the one that has waited longest is a request
+   * or a question. Older servers send only `asks`.
+   */
+  waits?: {
+    count: number;
+    questions: boolean;
+    subject: string;
+    approvalId?: string;
+    question?: AgentEmailQuestion;
+  } | null;
   /** How far this answer goes, to mark as read what was shown and nothing that came since. */
   asOf?: string;
   nextCursor: string | null;
@@ -11385,8 +11419,9 @@ export interface AgentEmailItem {
 /** The oldest email first. */
 export interface AgentEmailConversation
   extends Pick<AgentEmailThread, "id" | "subject" | "state" | "reason" | "mine" | "unread"> {
-  /** Only while `mine`: the request to decide. */
+  /** Only while `mine`: the request to decide, or the question to answer. */
   approvalId?: string;
+  question?: AgentEmailQuestion;
   items: AgentEmailItem[];
   /** It has earlier emails than these. */
   more: boolean;

@@ -3526,8 +3526,29 @@
     {
       "idx": 544,
       "version": "7",
-      "when": 1798245338658,
-      "tag": "0544_native_delegation",
+      "when": 1798253690635,
+      "tag": "0544_call_seat_dropped",
+      "breakpoints": true
+    },
+    {
+      "idx": 545,
+      "version": "7",
+      "when": 1798262680617,
+      "tag": "0545_connection_preset",
+      "breakpoints": true
+    },
+    {
+      "idx": 546,
+      "version": "7",
+      "when": 1798265164923,
+      "tag": "0546_approval_unasked_for",
+      "breakpoints": true
+    },
+    {
+      "idx": 547,
+      "version": "7",
+      "when": 1798266932945,
+      "tag": "0547_native_delegation",
       "breakpoints": true
     }
   ]

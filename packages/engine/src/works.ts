@@ -43,7 +43,7 @@ import { enqueue } from "./outbox";
 import { lineLocale } from "./requester";
 import { personCanPost } from "./routine-state";
 import { personQuestionOf } from "./run-hold";
-import { ACTIVE_RUN_STATUSES, appendToWorkInbox, markPassedOn, passedOnTo } from "./run-inbox";
+import { ACTIVE_RUN_STATUSES, appendToWorkInbox, askTakenBack, markPassedOn, passedOnTo } from "./run-inbox";
 import { deliverNoticeToRun } from "./run-resume";
 import { AGENTS_PAUSED_WAIT, type RunRow, runColumns, runState } from "./run-state";
 import { type AgentRun, continuableEnd, isTerminal, personStopOf, replyThreadOf, runErrorDetail } from "./runs";
@@ -206,6 +206,14 @@ const plainText = (s: unknown, max: number) =>
 /** A progress note as the agent gave it (`progress_note`), credentials masked; null: none given. */
 export const cleanProgressNote = (s: unknown, max: number = WORK_LIMITS.noteMax) =>
   typeof s === "string" && s.trim() ? cutText(maskCredentials(s).trim(), max) : null;
+
+/** What a tool adds when `cleanProgressNote` cut the note: unsaid, its end is gone without the agent knowing. */
+export const progressNoteCut = (s: unknown, max: number = WORK_LIMITS.noteMax) => {
+  const length = typeof s === "string" ? s.trim().length : 0;
+  return length > max
+    ? ` Your progress_note was cut: only its first ${max} of ${length} characters are kept. Save a shorter one.`
+    : "";
+};
 
 /** A progress note as a run reads it again: its own words from earlier, data like any other saved text. */
 export const progressNoteText = (note: string) =>
@@ -1442,7 +1450,7 @@ export async function workQueued(db: Executor, workId: string) {
  */
 export async function endWork(
   deps: { db: Database; pubsub?: PubSub; stoppedWhileRunning?: boolean },
-  run: Pick<AgentRun, "id" | "orgId" | "workId" | "error" | "replyMessageId" | "hop" | "transcript">,
+  run: Omit<AgentRun, "profiles">,
   runStatus: "done" | "failed" | "canceled",
   now = new Date(),
 ): Promise<WorkRow | null> {
@@ -1490,7 +1498,8 @@ export async function endWork(
       });
       resultId = end.id;
     }
-    if (!resultId) {
+    // Its request was deleted and it ended without a word: a line saying it ended would answer what nobody asks.
+    if (!resultId && !(status === "done" && (await askTakenBack(tx, run)))) {
       const detail = status === "failed" ? runErrorDetail(run.error) : null;
       const minutes = Math.max(1, Math.round((now.getTime() - work.startedAt.getTime()) / 60_000));
       const stop = personStopOf(run.error);
