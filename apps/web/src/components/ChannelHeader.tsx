@@ -79,7 +79,7 @@ export function ChannelHeader({
             <h1 className="channel__title">
               <ConversationNameMenu build={entries}>
                 <Icon name={channel.visibility === "private" ? "lock" : "channel"} className="channel__title-hash" />
-                <span>{channel.name}</span>
+                <span data-tip-whole="">{channel.name}</span>
               </ConversationNameMenu>
             </h1>
             {channel.topic && (
@@ -99,7 +99,6 @@ export function ChannelHeader({
             variant="ghost"
             iconOnly
             icon="sidebar"
-            data-open-right-swipe=""
             className="channel__icon channel__side-toggle"
             aria-label={t("sideColumn.title")}
             aria-pressed={columnOpen}

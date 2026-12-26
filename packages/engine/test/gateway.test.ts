@@ -482,6 +482,25 @@ test("a stream that fails midway records partial usage (provider's input count) 
   expect(f.provider.countCalls).toHaveLength(0);
 });
 
+test("a call a person asked for that fails midway counts what it spent toward their month", async () => {
+  f = await setup({ reply: () => ({ chunks: ["Half"], failMidStream: { inputTokens: 500 } }) });
+  const failed = f.gateway.complete({
+    orgId: f.org.id,
+    personId: f.owner.id,
+    kind: "summary",
+    model: f.agent.model,
+    system: "",
+    maxTokens: 100,
+    messages: [{ role: "user", content: "oi" }],
+  });
+  await expect(failed).rejects.toBeInstanceOf(ProviderError);
+  const [record] = await f.db.select().from(schema.usageRecords);
+  expect(record).toMatchObject({ partial: true, personId: f.owner.id });
+  expect(await f.db.select().from(schema.personUsageMonths)).toMatchObject([
+    { personId: f.owner.id, spentNanoUsd: record?.costNanoUsd },
+  ]);
+});
+
 test("partial usage without the provider's input count uses the count-tokens API", async () => {
   f = await setup({ reply: () => ({ chunks: ["abc"], failMidStream: { inputTokens: null } }) });
   await expect(call(f)).rejects.toBeInstanceOf(ProviderError);
@@ -545,7 +564,10 @@ test("org calls prefer the org's default credential", async () => {
   };
   await f.gateway.complete(org);
   expect(f.provider.calls[0]?.apiKey).toBe("sk-ant-router-key-5555"); // newest
-  await f.db.insert(schema.organizationSettings).values({ orgId: f.org.id, defaultCredentialId: f.credential.id });
+  await f.db
+    .update(schema.organizationSettings)
+    .set({ defaultCredentialId: f.credential.id })
+    .where(eq(schema.organizationSettings.orgId, f.org.id));
   await f.gateway.complete(org);
   expect(f.provider.calls[1]?.apiKey).toBe("sk-ant-test-key-1234");
   expect(second.id).not.toBe(f.credential.id);
@@ -640,7 +662,10 @@ test("a key saved under another AGENTES_SECRET fails the run at once, saying to 
   });
   await expect(call(f)).rejects.toThrow(new MissingCredentialError(UNREADABLE_KEY));
   // The workspace's default key, when the agent has none of its own: the same words, not a crash.
-  await f.db.insert(schema.organizationSettings).values({ orgId: f.org.id, defaultCredentialId: f.credential.id });
+  await f.db
+    .update(schema.organizationSettings)
+    .set({ defaultCredentialId: f.credential.id })
+    .where(eq(schema.organizationSettings.orgId, f.org.id));
   await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { credentialId: null });
   await expect(call(f)).rejects.toThrow(new MissingCredentialError(UNREADABLE_KEY));
 
@@ -915,6 +940,9 @@ test("a workspace's router model that another process learned is its router here
   await refreshLearnedModels(f.db);
   clearLearnedModels();
   enableModelFeeds(lists(false));
-  await f.db.insert(schema.organizationSettings).values({ orgId: f.org.id, routerModel: "claude-opus-9" });
+  await f.db
+    .update(schema.organizationSettings)
+    .set({ routerModel: "claude-opus-9" })
+    .where(eq(schema.organizationSettings.orgId, f.org.id));
   expect(await smallModelFor(f, f.org.id)).toBe("claude-opus-9");
 });

@@ -5,9 +5,11 @@ import { useRouterState } from "@tanstack/react-router";
 import {
   createContext,
   type ReactNode,
+  type RefObject,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -15,7 +17,6 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useWaitingTotal } from "@/hooks/useInboxWaiting";
-import { queryVisible } from "@/lib/activity-dom";
 import { droppedCount, useArrivals } from "./lodi-cursor/arrivals";
 import { useOrg } from "./org-context";
 import { MyFace, OrgMark } from "./ProfilePhoto";
@@ -50,7 +51,13 @@ export function useMediaQuery(query: string) {
   );
 }
 
+interface RightPanel {
+  open: boolean;
+  toggle: () => void;
+}
+
 interface NavDrawer {
+  rightPanel: RefObject<RightPanel | null>;
   /** The sidebar is a drawer (narrow screen). */
   compact: boolean;
   open: boolean;
@@ -72,6 +79,18 @@ const NavDrawerContext = createContext<NavDrawer | null>(null);
 /** The drawer state, or null outside the workspace shell. */
 export const useNavDrawer = () => useContext(NavDrawerContext);
 
+/** The current conversation owns the right swipe target, even when its toggle lives in a menu. */
+export function useSwipePanel(panel: RightPanel | null) {
+  const rightPanel = useNavDrawer()?.rightPanel;
+  useLayoutEffect(() => {
+    if (!rightPanel || !panel) return;
+    rightPanel.current = panel;
+    return () => {
+      if (rightPanel.current === panel) rightPanel.current = null;
+    };
+  }, [rightPanel, panel]);
+}
+
 /** How far a finger must move horizontally to open or close a sidebar. */
 const SWIPE = 48;
 
@@ -83,6 +102,7 @@ const SWIPE = 48;
 export function NavDrawerProvider({ children, enabled = true }: { children: ReactNode; enabled?: boolean }) {
   const compact = useMediaQuery(COMPACT_QUERY);
   const [open, setOpen] = useState(false);
+  const rightPanel = useRef<RightPanel | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
@@ -174,17 +194,9 @@ export function NavDrawerProvider({ children, enabled = true }: { children: Reac
         if (dx < 0) close({ restoreFocus: true });
         return;
       }
-      // The open sheet makes the chat inert, including its toggle. Only a closing swipe can use it then.
-      const toggle = queryVisible<HTMLButtonElement>(
-        ".shell__work button[data-open-right-swipe]:not(:disabled)",
-        shell,
-      );
-      const panelOpen = toggle?.matches('[aria-pressed="true"], [aria-expanded="true"]');
-      if (dx > 0 && !panelOpen) return show();
-      if (!toggle || (dx < 0 && panelOpen) || toggle.closest('[hidden], [aria-hidden="true"]')) return;
-      if (dx < 0 && toggle.closest("[inert]")) return;
-      const { display, visibility } = getComputedStyle(toggle);
-      if (display !== "none" && visibility !== "hidden") toggle.click();
+      const panel = rightPanel.current;
+      if (dx > 0 && !panel?.open) return show();
+      if (panel && (dx > 0 || !panel.open)) panel.toggle();
     };
     document.addEventListener("touchstart", begin, { passive: true });
     document.addEventListener("touchmove", move, { passive: true });
@@ -235,6 +247,7 @@ export function NavDrawerProvider({ children, enabled = true }: { children: Reac
 
   const value = useMemo<NavDrawer>(
     () => ({
+      rightPanel,
       compact,
       open,
       show,

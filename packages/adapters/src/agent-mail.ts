@@ -3,18 +3,20 @@
  * inbox per agent, all in one team, reached with one full access key.
  *
  * Such a key reads the content of held mail too, and sending a draft with it counts there as a person's approval.
- * So this adapter hands out no text, headers or files of an email that isn't clean or released, and whoever sends a
- * draft has to hold it first.
+ * So this adapter hands out no text, headers or files of an email that isn't clean or released, unless its caller asks
+ * for a person who wants to see one (`received` with `held`), and whoever sends a draft has to hold it first.
  */
 import { simpleParser } from "mailparser";
 import { arr, type Obj, obj, parseAddressList, str, toIsoDate } from "./composio-mail";
 import { isUuid } from "./machine-protocol";
-import { FileTooLargeError, type MailAddress, MailAuthError, MailError } from "./mail";
+import { FileTooLargeError, type MailAddress, MailAuthError, MailError, type MailFile } from "./mail";
 import { readCapped } from "./read-capped";
 import { verifyStandardWebhook } from "./standard-webhooks";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+/** What MillionSend takes of files on one email, before base64. */
+export const AGENT_MAIL_FILES_MAX_BYTES = 10 * 1024 * 1024;
 /** How long to wait for a request that is still running under the same key. */
 const SAME_KEY_RETRY_MS = 5000;
 
@@ -59,11 +61,15 @@ export type AgentMailTrust = "failed" | "owner" | "allowlisted" | "known_thread"
 export interface ReceivedMail {
   emailId: string;
   threadId: string;
+  /** The other inboxes it reached with this same verdict, and its thread in each. Other workspaces' too: never shown. */
+  copies: { inboxId: string; threadId: string }[];
   /** The verdict for the inbox asked about: another inbox of the same email may have another. */
   verdict: AgentMailVerdict;
   trust: AgentMailTrust;
   /** Why this inbox holds or held it (`phishing`, `injection`, `virus`…). */
   heldReason: string | null;
+  /** What the screening saw in it for this inbox, as codes (`override`, `credential_lure`…); empty when it judged nothing. */
+  reasons: string[];
   authentication: { spf: string; dkim: string; dmarc: string };
   from: MailAddress;
   /** The From header names that one mailbox and no other. */
@@ -74,11 +80,11 @@ export interface ReceivedMail {
   replyTo: string[];
   subject: string;
   at: string;
-  /** Lower-case names, a repeated header's values joined by newlines. Empty unless the verdict is clean or released. */
+  /** Lower-case names, a repeated header's values joined by newlines. Empty for a held one, unless asked for. */
   headers: Record<string, string>;
-  /** Without hidden text, quotes and signature where MillionSend could take them out. Null unless clean or released. */
+  /** Without hidden text, quotes and signature where MillionSend could take them out. Null for a held one, unless asked for. */
   text: string | null;
-  /** Empty unless the verdict is clean or released. */
+  /** Empty for a held one, unless asked for. */
   attachments: { id: string; name: string; size: number; contentType: string }[];
 }
 
@@ -119,6 +125,29 @@ export interface AgentMailDraft {
   subject: string;
   text: string;
   answers?: { threadId: string; emailId: string };
+  /** `AGENT_MAIL_FILES_MAX_BYTES` in all; a program or a script among them is refused (`validation_error`). */
+  attachments?: MailFile[];
+}
+
+/** A domain at MillionSend. */
+export interface AgentMailDomain {
+  id: string;
+  /** May send. */
+  verified: boolean;
+  /** Given up there: only deleting it and adding it again gets it verified. */
+  failed: boolean;
+  /** Has inboxes. */
+  receiving: boolean;
+  createdAt: string;
+  /** What its DNS needs, text without the quotes of a zone file. The one for receiving is there once `receiving` is. */
+  records: {
+    type: "TXT" | "MX";
+    name: string;
+    value: string;
+    priority: number | null;
+    purpose: "sign" | "return" | "policy" | "receive";
+    found: boolean;
+  }[];
 }
 
 /** Every call may throw `MailAuthError` (the key is wrong) or `AgentMailError`. */
@@ -130,17 +159,37 @@ export interface AgentMail {
    */
   createInbox(i: { address: string; fromNames: string[] }): Promise<{ inboxId: string }>;
   renameInbox(inboxId: string, fromNames: string[]): Promise<void>;
-  deleteInbox(address: string): Promise<void>;
-  /** One email as this inbox got it; null when it is gone, or never reached it. */
-  received(emailId: string, inboxId: string): Promise<ReceivedMail | null>;
+  /** By its address or its id. */
+  deleteInbox(ref: string): Promise<void>;
+  /** The id of the team's domain called `name`; null when the team has none. */
+  findDomain(name: string): Promise<string | null>;
+  /** Where `domain` is, without tracking. Its code is `domain_exists` when this team or another has it. */
+  addDomain(name: string): Promise<AgentMailDomain>;
+  /** Null when it is gone. */
+  verifyDomain(id: string): Promise<AgentMailDomain | null>;
+  /** Only a verified one can. */
+  receiveOn(id: string): Promise<void>;
+  /** With its inboxes and their email. */
+  removeDomain(id: string): Promise<void>;
+  /** Where email for any domain of the team goes: the MX of `domain`. */
+  receivingMx(): Promise<{ host: string; priority: number }>;
+  /**
+   * One email as this inbox got it; null when it is gone, or never reached it. `held`: with what it says also when its
+   * verdict isn't clean or released, for a person who looks at it or lets it through, never for an agent.
+   */
+  received(emailId: string, inboxId: string, o?: { held: boolean }): Promise<ReceivedMail | null>;
+  /**
+   * Lets an email in quarantine through to its inbox. `held`: the screening looked again and holds it all the same.
+   * `not_held`: it isn't in quarantine there, or any more, or it is gone.
+   */
+  release(inboxId: string, emailId: string): Promise<"released" | "held" | "not_held">;
   /** What every inbox of the team got since then, newest first, 100 at a time; `held`: only what is held. */
   receivedSince(q: { since: Date; held: boolean; after?: string }): Promise<{ items: ReceivedRef[]; next?: string }>;
-  /** `not_found` for a file of an email this inbox didn't get, or whose verdict here isn't clean or released. */
-  attachment(
-    inboxId: string,
-    emailId: string,
-    attachmentId: string,
-  ): Promise<{ filename: string; contentType: string; data: Uint8Array }>;
+  /**
+   * `not_found` for a file of an email this inbox didn't get, or whose verdict here isn't clean or released.
+   * `suspicious`: one of that verdict will do too, as its caller holds those by itself and let this one out.
+   */
+  attachment(inboxId: string, emailId: string, attachmentId: string, o?: { suspicious: boolean }): Promise<MailFile>;
   /**
    * Answers one email by MillionSend's rules for agents. It goes to the email's Reply-To when it has one, and not to
    * its sender: unless `replyTo` is empty or `from` alone, use `createDraft`, which names its recipients. Held, it
@@ -158,8 +207,12 @@ export interface AgentMail {
   /** Sends it past every rule there. `key` is another than its reply's. A draft already sent answers with its email. */
   sendDraft(d: { inboxId: string; draftId: string; key: string }): Promise<AgentMailSent>;
   deleteDraft(inboxId: string, draftId: string): Promise<void>;
-  /** The last thing that happened to an email we sent (`sent`, `delivered`, `bounced`…); null when it is gone. */
-  emailStatus(emailId: string): Promise<string | null>;
+  /**
+   * The last thing that happened to an email we sent, and when MillionSend took it from us; null when it is gone.
+   * `queued`: it still holds it. `sent`: handed over, no answer from the receiving server yet. Then `delivered`,
+   * `bounced`…
+   */
+  emailStatus(emailId: string): Promise<{ last: string | null; takenAt: string } | null>;
   /** Throws `AgentMailSignatureError`, or a `SyntaxError` for a signed body that isn't JSON. Only ids are read. */
   readWebhook(headers: Headers, rawBody: string): AgentMailEvent;
   /** MillionSend turns a webhook off after 20 deliveries in a row that failed. */
@@ -185,7 +238,37 @@ function retryAfterMs(res: Response): number | undefined {
 
 const addressesOf = (value: unknown) => parseAddressList(value).map((a) => a.address);
 
-/** The mailboxes the From headers name, their display names decoded; `values` as `headers` joins them. */
+/**
+ * The most a MillionSend before 0.33 gives of `extracted_text`. It cuts there, or one before inside a pair, and doesn't
+ * say so. A newer one gives more, and says in `extracted.truncated` whether that is all.
+ */
+export const EXTRACTED_MAX = 32_000;
+const CUT_THERE = "[… the rest of this email is longer than the mail service passes on. Its sender didn't cut it.]";
+
+/** `text` as MillionSend cleans `extracted_text`: it keeps the control characters, and Postgres stores no NUL. */
+const cleaned = (text: string) =>
+  text
+    .replace(/\r\n?/g, "\n")
+    .replace(/[^\P{Cc}\n\t]/gu, "")
+    .trimStart();
+
+/**
+ * What a person sees of the email, without hidden text, quoted history or signature. A longer one goes on from its
+ * plain text, unless it came as HTML too: then the plain part may say what the HTML doesn't show, so the end tells of
+ * the cut instead. The plain part alone where the HTML shows nothing.
+ */
+function textOf({ extracted_text, extracted, text, html }: Obj): string {
+  const [seen, whole] = [str(extracted_text), cleaned(str(text) ?? "")];
+  if (seen === undefined) return whole;
+  const { truncated } = obj(extracted);
+  if (typeof truncated === "boolean" ? !truncated : seen.length < EXTRACTED_MAX - 1) return seen;
+  return html == null && whole.startsWith(seen) ? whole : `${seen}\n${CUT_THERE}`;
+}
+
+/**
+ * The mailboxes the From headers name, their display names decoded, without the control characters an encoded one can
+ * hold (Postgres stores no NUL); `values` as `headers` joins them.
+ */
 async function fromHeader(values: string): Promise<MailAddress[]> {
   const parsed = await Promise.all(
     values.split("\n").map((value) => simpleParser(Buffer.from(`From: ${value.replaceAll("\r", " ")}\r\n\r\n`))),
@@ -193,9 +276,33 @@ async function fromHeader(values: string): Promise<MailAddress[]> {
   return parsed
     .flatMap((mail) => mail.from?.value ?? [])
     .flatMap((entry) => entry.group ?? [entry])
-    .flatMap(({ address, name }) =>
-      address ? [{ address: address.toLowerCase(), ...(name.trim() ? { name: name.trim() } : {}) }] : [],
-    );
+    .flatMap(({ address, name: decoded }) => {
+      const name = decoded.replace(/\p{Cc}/gu, " ").trim();
+      return address ? [{ address: address.toLowerCase(), ...(name ? { name } : {}) }] : [];
+    });
+}
+
+const RECORD_PURPOSES = { DKIM: "sign", SPF: "return", DMARC: "policy", Receiving: "receive" } as const;
+
+function domainOf(data: Obj, id: string): AgentMailDomain {
+  return {
+    id,
+    verified: data.status === "verified",
+    failed: data.status === "failed",
+    receiving: obj(data.capabilities).receiving === "enabled",
+    createdAt: toIsoDate(data.created_at) ?? new Date().toISOString(),
+    records: arr(data.records)
+      .map(obj)
+      .flatMap((r) => {
+        const purpose = RECORD_PURPOSES[str(r.record) as keyof typeof RECORD_PURPOSES];
+        const [type, name] = [r.type, str(r.name)?.toLowerCase()];
+        if (!purpose || !name || (type !== "TXT" && type !== "MX")) return [];
+        // Its last look at the DNS, where it had an answer; else what it holds as verified.
+        const seen = r.live === undefined || r.live === "unknown" ? r.status === "verified" : r.live === "found";
+        const value = (str(r.value) ?? "").replace(/^"(.*)"$/s, "$1");
+        return [{ type, name, value, purpose, priority: type === "MX" ? Number(r.priority ?? 10) : null, found: seen }];
+      }),
+  };
 }
 
 const WEBHOOK_KINDS = {
@@ -319,18 +426,49 @@ export function createAgentMail(options: {
 
   const draftChanged = () => new AgentMailError("The draft was sent or changed meanwhile", true, "draft_changed");
 
-  async function received(emailId: string, inboxId: string): Promise<ReceivedMail | null> {
+  async function findDomain(name: string): Promise<string | null> {
+    for (let after = ""; ; ) {
+      const { data } = await call("GET", `/domains?limit=100${after && `&after=${after}`}`);
+      const page = arr(data.data).map(obj);
+      const found = page.find((d) => d.name === name);
+      if (found) return idIn(found, "id");
+      const last = page.at(-1);
+      if (data.has_more !== true || !last) return null;
+      after = idIn(last, "id");
+    }
+  }
+
+  let home: Promise<{ region: string; mx: { host: string; priority: number } }> | null = null;
+  /** What `domain` itself has at MillionSend, asked for once: where new domains go, and where their email does. */
+  function homeDomain() {
+    home ??= (async () => {
+      const id = await findDomain(options.domain);
+      if (!id) throw new AgentMailError(`${options.domain} is not a domain of this MillionSend team`, false, "no_home");
+      const { data } = await call("GET", `/domains/${id}`);
+      const mx = domainOf(data, id).records.find((r) => r.purpose === "receive");
+      const region = str(data.region);
+      if (!mx?.priority || !region) {
+        throw new AgentMailError(`${options.domain} doesn't receive email at MillionSend`, false, "no_home");
+      }
+      return { region, mx: { host: mx.value.toLowerCase().replace(/\.$/, ""), priority: mx.priority } };
+    })();
+    home.catch(() => {
+      home = null;
+    });
+    return home;
+  }
+
+  async function received(emailId: string, inboxId: string, o?: { held: boolean }): Promise<ReceivedMail | null> {
     // `cid`: without it every picture comes inside the HTML, which is not read.
     const answer = await request("GET", `/emails/receiving/${idOf(emailId)}?html_format=cid`);
     if (answer.status === 404) return null;
     if (!ok(answer)) throw refused(answer);
     const { data } = answer;
-    const here = arr(data.inboxes)
-      .map(obj)
-      .find((i) => i.inbox_id === inboxId);
+    const reached = arr(data.inboxes).map(obj);
+    const here = reached.find((i) => i.inbox_id === inboxId);
     if (!here) return null;
     const verdict = (str(here.verdict) ?? "pending") as AgentMailVerdict;
-    const readable = verdict === "clean" || verdict === "released";
+    const readable = o?.held || verdict === "clean" || verdict === "released";
     let screening = obj(data.screening);
     if (data.inbox_id !== inboxId) {
       // That one is for the oldest inbox the email reached: this inbox's own is on its copy. Missing there (still
@@ -347,9 +485,13 @@ export function createAgentMail(options: {
     return {
       emailId,
       threadId: idIn(here, "thread_id"),
+      copies: reached.flatMap(({ inbox_id: other, thread_id: threadId, verdict: its }) =>
+        other !== inboxId && its === verdict && isUuid(other) && isUuid(threadId) ? [{ inboxId: other, threadId }] : [],
+      ),
       verdict,
       trust: (str(screening.sender_trust) ?? "unauthenticated") as AgentMailTrust,
       heldReason: str(screening.quarantine_reason) ?? null,
+      reasons: arr(screening.reasons).flatMap((r) => str(r) ?? []),
       authentication: {
         spf: str(authentication.spf) ?? "unknown",
         dkim: str(authentication.dkim) ?? "unknown",
@@ -363,7 +505,7 @@ export function createAgentMail(options: {
       subject: str(data.subject) ?? "",
       at: toIsoDate(data.created_at) ?? new Date(0).toISOString(),
       headers: readable ? headers : {},
-      text: readable ? (str(data.extracted_text) ?? str(data.text) ?? "") : null,
+      text: readable ? textOf(data) : null,
       attachments: readable
         ? arr(data.attachments)
             .map(obj)
@@ -418,15 +560,51 @@ export function createAgentMail(options: {
 
     renameInbox,
 
-    async deleteInbox(address) {
-      const inbox = await request("GET", `/inboxes/${encodeURIComponent(address)}`);
+    async deleteInbox(ref) {
+      const inbox = await request("GET", `/inboxes/${encodeURIComponent(ref)}`);
       if (inbox.status === 404) return;
       if (!ok(inbox)) throw refused(inbox);
       const deleted = await request("DELETE", `/inboxes/${idIn(inbox.data, "id")}`);
       if (deleted.status !== 404 && !ok(deleted)) throw refused(deleted);
     },
 
+    findDomain,
+
+    async addDomain(name) {
+      const { region } = await homeDomain();
+      const answer = await request("POST", "/domains", { name, region, open_tracking: false, click_tracking: false });
+      if (answer.status === 409) throw new AgentMailError(`${name} is a domain there already`, false, "domain_exists");
+      if (!ok(answer)) throw refused(answer);
+      return domainOf(answer.data, idIn(answer.data, "id"));
+    },
+
+    async verifyDomain(id) {
+      const answer = await request("POST", `/domains/${idOf(id)}/verify`);
+      if (answer.status === 404) return null;
+      if (!ok(answer)) throw refused(answer);
+      return domainOf(answer.data, id);
+    },
+
+    async receiveOn(id) {
+      await call("PATCH", `/domains/${idOf(id)}`, { capabilities: { receiving: "enabled" } });
+    },
+
+    async removeDomain(id) {
+      const answer = await request("DELETE", `/domains/${idOf(id)}`);
+      if (answer.status !== 404 && !ok(answer)) throw refused(answer);
+    },
+
+    receivingMx: async () => (await homeDomain()).mx,
+
     received,
+
+    async release(inboxId, emailId) {
+      const answer = await post(inboxId, `/quarantine/${idOf(emailId)}/release`, {});
+      if (answer.status === 409 && answer.data.name === "held_by_screening") return "held";
+      if (answer.status === 404) return "not_held";
+      if (!ok(answer)) throw refused(answer);
+      return "released";
+    },
 
     async receivedSince({ since, held, after }) {
       const query = new URLSearchParams({ since: since.toISOString(), limit: "100" });
@@ -446,10 +624,11 @@ export function createAgentMail(options: {
       return { items, ...(data.has_more === true && last ? { next: last.emailId } : {}) };
     },
 
-    async attachment(inboxId, emailId, attachmentId) {
+    async attachment(inboxId, emailId, attachmentId, o) {
       // The key opens every inbox's files, held ones too, and the ids come from a model.
-      const mail = await received(emailId, inboxId);
-      if (!mail?.attachments.some((a) => a.id === attachmentId)) {
+      const mail = await received(emailId, inboxId, { held: o?.suspicious ?? false });
+      const waits = mail?.verdict === "quarantined" || mail?.verdict === "pending";
+      if (waits || !mail?.attachments.some((a) => a.id === attachmentId)) {
         throw new AgentMailError("This inbox has no such file", false, "not_found");
       }
       const { data } = await call("GET", `/emails/receiving/${idOf(emailId)}/attachments/${idOf(attachmentId)}`);
@@ -497,8 +676,13 @@ export function createAgentMail(options: {
       };
     },
 
-    async createDraft({ inboxId, to, cc, bcc, subject, text, answers }) {
-      const content = { to, cc, bcc, subject, text };
+    async createDraft({ inboxId, to, cc, bcc, subject, text, answers, attachments = [] }) {
+      const files = attachments.map(({ filename, contentType, data }) => ({
+        filename,
+        content: Buffer.from(data).toString("base64"),
+        content_type: contentType,
+      }));
+      const content = { to, cc, bcc, subject, text, ...(files.length > 0 ? { attachments: files } : {}) };
       const made = await post(inboxId, "/drafts", {
         ...content,
         ...(answers ? { thread_id: idOf(answers.threadId), reply_to_email_id: idOf(answers.emailId) } : {}),
@@ -508,7 +692,7 @@ export function createAgentMail(options: {
       if (made.status === 200) {
         // The unsent one that already answers this email, as it was.
         const path = `/inboxes/${idOf(inboxId)}/drafts/${draftId}`;
-        const patched = await request("PATCH", path, { ...content, attachments: null });
+        const patched = await request("PATCH", path, { attachments: null, ...content });
         if (patched.status === 409) {
           throw draftChanged();
         }
@@ -543,7 +727,10 @@ export function createAgentMail(options: {
       const answer = await request("GET", `/emails/${idOf(emailId)}`);
       if (answer.status === 404) return null;
       if (!ok(answer)) throw refused(answer);
-      return str(answer.data.last_event) ?? null;
+      return {
+        last: str(answer.data.last_event) ?? null,
+        takenAt: toIsoDate(answer.data.created_at) ?? new Date().toISOString(),
+      };
     },
 
     readWebhook(headers, rawBody) {

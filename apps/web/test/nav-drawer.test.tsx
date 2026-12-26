@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { COMPACT_QUERY } from "@/components/NavDrawer";
 import { DM_SIDE_NARROW_QUERY } from "@/hooks/useMembersColumn";
 import { ADA_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
-import { renderApp, screen, settle } from "./render";
+import { openMore, renderApp, screen, settle } from "./render";
 
 /** A phone: the drawer and the floating DM sidebar both use their narrow layouts. */
 let restore: (() => void) | null = null;
@@ -77,16 +77,16 @@ describe("the sidebar on a phone (drawer)", () => {
   test("left swipes close navigation first, then open channel details and keep them open", async () => {
     onPhone();
     await go(`c/${GENERAL_ID}`);
-    const details = document.querySelector(".channel__side-toggle") as HTMLElement;
+    const details = () => screen().queryByRole("dialog", { name: /Membros de #/ });
     await click(menuButton());
     await swipe(document.querySelector(".shell__scrim") as HTMLElement, "left");
     expect(nav().getAttribute("data-open")).toBe("false");
-    expect(details.getAttribute("aria-pressed")).toBe("false");
+    expect(details()).toBeNull();
     const main = document.querySelector(".shell__work") as HTMLElement;
     await swipe(main, "left");
-    expect(details.getAttribute("aria-pressed")).toBe("true");
+    expect(details()).toBeTruthy();
     await swipe(main, "left");
-    expect(details.getAttribute("aria-pressed")).toBe("true");
+    expect(details()).toBeTruthy();
   });
 
   for (const [view, path, role] of [
@@ -97,16 +97,28 @@ describe("the sidebar on a phone (drawer)", () => {
       onPhone();
       await go(path);
       const chat = document.querySelector(".channel__body") as HTMLElement;
-      const details = screen().getByRole("button", { name: "Detalhes" });
+      const details = () => screen().queryByRole(role, { name: /Membros de #|Detalhes/ });
       await swipe(chat, "left");
-      expect(details.getAttribute("aria-pressed")).toBe("true");
-      await swipe(screen().getByRole(role, { name: /Membros de #|Detalhes/ }), "right");
-      expect(details.getAttribute("aria-pressed")).toBe("false");
+      const panel = screen().getByRole(role, { name: /Membros de #|Detalhes/ });
+      await swipe(panel, "right");
+      expect(details()).toBeNull();
       expect(nav().getAttribute("data-open")).toBe("false");
       await swipe(chat, "right");
       expect(nav().getAttribute("data-open")).toBe("true");
     });
   }
+
+  test("a right swipe closes agent details opened from the More menu", async () => {
+    onPhone();
+    await go(`dm/agent/${ADA_ID}`);
+    const menu = await openMore(document.querySelector(".channel__header") as HTMLElement);
+    await click(menu.getByRole("menuitem", { name: "Mostrar detalhes" }));
+    await settle(3);
+    const details = { name: "Detalhes" };
+    await swipe(screen().getByRole("complementary", details), "right");
+    expect(screen().queryByRole("complementary", details)).toBeNull();
+    expect(nav().getAttribute("data-open")).toBe("false");
+  });
 
   for (const path of ["calendar?view=week", "drive"]) {
     test(`left swipes leave ${path} alone without a right sidebar`, async () => {
@@ -114,7 +126,8 @@ describe("the sidebar on a phone (drawer)", () => {
       await go(path);
       await swipe(document.querySelector(".shell__work") as HTMLElement, "left");
       expect(nav().getAttribute("data-open")).toBe("false");
-      expect(document.querySelector(".shell__work [data-open-right-swipe]")).toBeNull();
+      expect(screen().queryByRole("dialog", { name: /Membros de #/ })).toBeNull();
+      expect(screen().queryByRole("complementary", { name: "Detalhes" })).toBeNull();
     });
   }
 

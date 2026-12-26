@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull, like, ne, or, schema, sql } from "@agenteschat/db";
 import { eraseAgentMail } from "./agent-mail/erase";
+import { unansweredGroup } from "./agent-mail/limits";
 import { deletedHandle, requireAgentManager } from "./agents";
 import { recordAudit } from "./audit";
 import { notifyBrowser, revokeAgentBrowsers } from "./browser/devices";
@@ -13,6 +14,7 @@ import { publishMachineAgentsChanged } from "./machines";
 import { concludeMission, type MissionDeps, OPEN_MISSION_STATUSES } from "./missions";
 import { resolveNotifications } from "./notifications";
 import { recordOperatorEvent } from "./operator-events";
+import { enqueueBatch } from "./outbox";
 import { removeAgentPlugins } from "./plugins/installs";
 import { refuseRightHand } from "./right-hand";
 import { deleteAgentRoutines, type RoutineDeps } from "./routines";
@@ -143,6 +145,15 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
     await tx
       .delete(searchDocuments)
       .where(and(eq(searchDocuments.kind, "context_item"), inArray(searchDocuments.sourceId, memory)));
+    // Again once this commits: a document stored until then still saw its source there (`upsertWithEmbeddings`).
+    await enqueueBatch(
+      tx,
+      (await memory).map(({ id }) => ({
+        orgId,
+        kind: "search.index",
+        payload: { kind: "context_item", sourceId: id },
+      })),
+    );
     // A decided card's rows stay: the card that deleted it (or changed it before) still reads how it ended.
     await tx
       .delete(contextProposals)
@@ -229,6 +240,7 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
       ),
     );
   for (const { groupKey } of waiting) await resolveNotifications(deps, orgId, { groupKey });
+  await resolveNotifications(deps, orgId, { groupKey: unansweredGroup(agentId) });
   await announceReleasedAccounts(deps, released, { wakeWaits: false });
   for (const dm of dms) await publishOrgEvent(deps.pubsub, { type: "channel.archived", orgId, channelId: dm.id });
   await publishAgentsChanged(deps.pubsub, orgId);

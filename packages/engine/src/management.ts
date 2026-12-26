@@ -37,10 +37,12 @@ import {
   mediaSettingsCacheKey,
   mediaSettingsFrom,
 } from "./media";
+import { snippetOf } from "./message-preview";
 import { can, lockOrgMembers, requireActiveMembership, requirePermission } from "./organizations";
 import { isRightHand, rightHandPermanent } from "./right-hand";
+import { pausedByAdminSql } from "./runs";
 import type { AccountSwitch } from "./spill";
-import { type ApprovalsLevel, DEFAULT_APPROVALS_LEVEL } from "./tools/run-policy";
+import { type ApprovalsLevel, NEW_WORKSPACE_APPROVALS_LEVEL } from "./tools/run-policy";
 import {
   agentBudgetState,
   agentBudgetsThisMonth,
@@ -142,7 +144,7 @@ export async function getOrgSettings(db: Database, actorId: string, orgId: strin
     teamWatch: s?.teamWatch ?? true,
     welcomePeople: s?.welcomePeople ?? true,
     rightHandLearns: s?.rightHandLearns ?? true,
-    approvalsLevel: s?.approvalsLevel ?? DEFAULT_APPROVALS_LEVEL,
+    approvalsLevel: s?.approvalsLevel ?? NEW_WORKSPACE_APPROVALS_LEVEL,
     ...mediaSettingsFrom(s),
   };
 }
@@ -241,7 +243,6 @@ export async function updateOrgSettings(
       );
     if (!cred) throw new ValidationError("defaultCredentialId does not belong to this organization");
   }
-  let renamed = false;
   await db.transaction(async (tx) => {
     // The mode before this change, read in the transaction: a switch is audited with where it came from.
     const modeBefore =
@@ -262,7 +263,7 @@ export async function updateOrgSettings(
     };
     if (input.name !== undefined) {
       const name = input.name.trim();
-      renamed = (await followWorkspaceName(tx, orgId, name)) !== name;
+      if ((await followWorkspaceName(tx, orgId, name)) !== name) await renameInboxes(tx, orgId);
     }
     if (input.name !== undefined || input.context !== undefined) {
       await tx
@@ -319,8 +320,6 @@ export async function updateOrgSettings(
       });
     }
   });
-  // Once committed: an inbox saved meanwhile then either is found here or reads the new name itself.
-  if (renamed) await renameInboxes(db, orgId);
   caches.orgs.delete(`${orgId}:`);
   caches.membership.deletePrefix(`${orgId}:`);
   caches.orgs.delete(`${orgId}:agent-budget`);
@@ -805,6 +804,8 @@ export interface RunSummary {
   threadId: string;
   trigger: string;
   status: string;
+  /** `waiting_input` because an admin paused every agent: it waits on nobody's answer. */
+  paused: boolean;
   error: string | null;
   /** First part of the message that started the run; empty when `private`. */
   what: string;
@@ -853,6 +854,7 @@ export async function listRuns(
       triggerMessageId: agentRuns.triggerMessageId,
       trigger: agentRuns.trigger,
       status: agentRuns.status,
+      paused: pausedByAdminSql,
       error: agentRuns.error,
       turns: agentRuns.turns,
       createdAt: agentRuns.createdAt,
@@ -890,11 +892,11 @@ export async function listRuns(
     .where(and(eq(usageRecords.orgId, orgId), inArray(usageRecords.runId, ids)))
     .groupBy(usageRecords.runId);
   const byRun = new Map(usage.map((u) => [u.runId, u]));
-  // The start of each message and whether a routine sent it, not its whole body and meta.
+  // The start of each message (more than `what` shows: its marks go) and whether a routine sent it, not all of it.
   const triggers = await db
     .select({
       id: messages.id,
-      body: sql<string>`left(${messages.body}, 200)`,
+      body: sql<string>`left(${messages.body}, 1600)`,
       routine: sql<boolean>`coalesce(jsonb_typeof(${messages.meta}->'routine'), 'null') <> 'null'`,
     })
     .from(messages)
@@ -925,8 +927,9 @@ export async function listRuns(
       threadId: r.threadRootId,
       trigger: r.trigger,
       status: r.status,
+      paused: r.paused,
       error: r.error,
-      what: hidden ? "" : (bodies.get(r.triggerMessageId) ?? "").slice(0, 200),
+      what: hidden ? "" : snippetOf(bodies.get(r.triggerMessageId), 200),
       private: hidden,
       routine: routineTriggers.has(r.triggerMessageId),
       turns: r.turns,
