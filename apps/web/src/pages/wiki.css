@@ -837,15 +837,9 @@ html:not([data-pointer]) button.wiki-chip:focus-visible {
 }
 
 /* The text of a page */
-/* Fit the whole diagram inline. The expanded viewer keeps its own readable scale. */
-.wiki-page__body .code-card__preview {
-  max-height: none;
-  overflow: visible;
-}
+/* Keep Mermaid labels near their authored size. The shared code card scrolls on both axes. */
 .wiki-page__body .code-card__preview img {
-  min-width: 0;
-  max-height: min(60vh, 404px);
-  object-fit: contain;
+  min-width: calc(var(--w, 0px) * 0.875);
 }
 .wiki-prose .md {
   font-size: var(--text-lg);
