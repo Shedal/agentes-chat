@@ -87,9 +87,9 @@ const agentRow = (id: string) => nav().querySelector(`[data-agent-row="${id}"]`)
 describe("the sidebar's agents", () => {
   test.each([
     ["task", { issueNumber: 38, threadId: "root" }, "issues/38?m=card"],
-    ["channel", {}, "c/" + GENERAL_ID + "?m=card"],
+    ["channel", {}, `c/${GENERAL_ID}?m=card`],
     ["channel", { threadId: "root" }, "threads/root?m=card"],
-    ["dm", {}, "c/" + GENERAL_ID + "?m=card"],
+    ["dm", {}, `c/${GENERAL_ID}?m=card`],
     ["file", { fileId: "doc" }, "drive/doc?m=card"],
     ["code", { sessionId: "session" }, "code/session"],
     ["channel", { approvalId: "decision" }, "approvals?open=decision"],
@@ -438,6 +438,19 @@ describe("a thread's chip", () => {
     const css = await Bun.file(new URL("../src/pages/threads.css", import.meta.url)).text();
     const tag = Number(/\.thread-row__end \{[^}]*grid-template-columns: (\d+)px/.exec(css)?.[1]);
     expect(tag).toBeGreaterThanOrEqual(184);
+  });
+
+  test("replies for me not read there: the channel's red count on the thread's line, gone while it is open", async () => {
+    const api = await withThread({ unread: 2 });
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(8);
+    const count = within(chip()).getByRole("img", { name: "2 para você" });
+    expect(count.textContent).toBe("2");
+    expect(count.classList.contains("sidebar__unread")).toBe(true);
+    fireEvent.click(chip());
+    await settle(8);
+    expect(chip().getAttribute("aria-pressed")).toBe("true");
+    expect(within(chip()).queryByRole("img", { name: "2 para você" })).toBeNull();
   });
 
   test("a return to come: 'Retorno às 00:32' with the quiet clock, its time in its words, no second clock", async () => {
