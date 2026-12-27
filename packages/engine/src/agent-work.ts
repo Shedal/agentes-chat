@@ -24,15 +24,15 @@ const { approvals } = schema;
 export type AgentWorkState = "you" | "working" | "approval" | "answer" | "computer" | "outage" | "queued" | "later";
 
 export interface AgentWork {
-  /** The viewer's pending card on this run. Never part of shared presence. */
+  /** The viewer's pending card on this run. Only the approval ID travels without a readable destination. */
   action?: {
     approvalId: string | null;
-    messageId: string | null;
-    threadId: string | null;
-    channelId: string;
-    issueNumber: number | null;
-    fileId: string | null;
-    sessionId: string | null;
+    messageId?: string | null;
+    threadId?: string | null;
+    channelId?: string;
+    issueNumber?: number | null;
+    fileId?: string | null;
+    sessionId?: string | null;
   };
   state: AgentWorkState;
   /** With `you`: what it waits on the viewer for. */
@@ -294,7 +294,7 @@ export async function agentWorkFor(
     if (!state) continue;
     const routine = truthy(r.anchor_background);
     const placed = readable && !routine;
-    const action = facts.waitsOn.get(r.run_id);
+    const action = state === "you" ? facts.waitsOn.get(r.run_id) : undefined;
     const work: AgentWork & { rank: number } = {
       state,
       ask: state !== "you" ? null : r.status === "waiting_approval" ? "approval" : "answer",
@@ -315,9 +315,11 @@ export async function agentWorkFor(
       routine,
       count: 1,
       ...(truthy(r.placeable) && !readable && !routine ? { private: true as const } : {}),
-      ...(state === "you" && action && (action.approvalId || (placed && action.channelId === r.channel_id))
+      ...(placed && action?.channelId === r.channel_id
         ? { action }
-        : {}),
+        : action?.approvalId
+          ? { action: { approvalId: action.approvalId } }
+          : {}),
       rank: RANK[state],
     };
     const best = out.get(r.agent_id);

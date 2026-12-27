@@ -2085,12 +2085,25 @@ function PinnedMark() {
 }
 
 /** Follow the viewer's actual pending card, including when the agent has several runs. */
-function agentTileLink(orgId: string, agentId: string, work: AgentWork | null) {
-  if (work?.state !== "you") return { to: "/org/$orgId/dm/agent/$agentId", params: { orgId, agentId } } as const;
+function agentTileLink(
+  orgId: string,
+  agentId: string,
+  work: AgentWork | null,
+  dmId: string | undefined,
+  dmOpen: boolean,
+) {
+  const dm = {
+    to: "/org/$orgId/dm/agent/$agentId",
+    params: { orgId, agentId },
+    activeOptions: { includeSearch: false },
+  } as const;
+  if (work?.state !== "you") return dm;
   const card = work.action;
+  if (dmId && card?.channelId === dmId) return card.messageId ? { ...dm, search: { m: card.messageId } } : dm;
+  if (dmOpen) return dm;
   if (card?.approvalId)
     return { to: "/org/$orgId/approvals", params: { orgId }, search: { open: card.approvalId } } as const;
-  if (card?.messageId && card.channelId === work.channelId) {
+  if (card?.messageId && card.channelId && card.channelId === work.channelId) {
     const search = { m: card.messageId };
     if (card.issueNumber != null)
       return { to: "/org/$orgId/issues/$number", params: { orgId, number: String(card.issueNumber) }, search } as const;
@@ -2156,6 +2169,9 @@ function AgentRow({
   // the list: the line shows where the agent is opened).
   const shown = useAgentPresence(a.id);
   const work = workForConversation(shown?.work, dm?.channelId);
+  const dmOpen = useRouterState({
+    select: (s) => s.location.pathname === `/org/${org.id}/dm/agent/${a.id}`,
+  });
   // At work: a run this tab hears, or its work for me anywhere (work handed off in two agents' DM too).
   const busy = (state !== "idle" && !waitingFor && !noInternet) || work?.state === "working";
   // Background work's minutes move with the anchor's line, every half minute; its work's every minute.
@@ -2255,7 +2271,7 @@ function AgentRow({
     >
       <Link
         onContextMenu={rowMenu.onContextMenu}
-        {...agentTileLink(org.id, a.id, work)}
+        {...agentTileLink(org.id, a.id, work, dm?.channelId, dmOpen)}
         className={cx("sidebar__item", list === "detailed" ? "sidebar__item--lines" : "sidebar__item--line")}
         title={rowTitle && upperFirst(rowTitle, i18n.language)}
         onMouseEnter={work?.state === "you" ? undefined : onPrefetch}

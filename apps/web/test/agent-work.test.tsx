@@ -85,6 +85,56 @@ const personal = () => {
 const agentRow = (id: string) => nav().querySelector(`[data-agent-row="${id}"]`) as HTMLElement;
 
 describe("the sidebar's agents", () => {
+  test.each(["approval", "answer"] as const)("the agent's DM stays current while its %s waits there", async (ask) => {
+    const state = personal();
+    const channelId = seedDm(state, { type: "agent", id: ADA_ID });
+    const messageId = `m-${channelId}`;
+    const action = {
+      channelId,
+      messageId,
+      threadId: null,
+      approvalId: ask === "approval" ? "decision" : null,
+      issueNumber: null,
+      fileId: null,
+      sessionId: null,
+    };
+    state.agentStatuses = [status(ADA_ID, { work: work({ state: "you", ask, channelKind: "dm", channelId, action }) })];
+    const dm = `/org/${ORG_ID}/dm/agent/${ADA_ID}`;
+    const app = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(8);
+    const fromChannel = within(agentRow(ADA_ID)).getByRole("link");
+    expect(fromChannel.getAttribute("href")).toBe(`${dm}?m=${messageId}`);
+    await act(async () =>
+      app.router.navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId: ORG_ID, agentId: ADA_ID } }),
+    );
+    await settle(8);
+    const link = within(agentRow(ADA_ID)).getByRole("link");
+    expect(link.getAttribute("href")).toBe(`${dm}?m=${messageId}`);
+    expect(link.getAttribute("data-status")).toBe("active");
+  });
+
+  test("an unplaced approval opens the inbox unless the agent's DM is already open", async () => {
+    const state = personal();
+    seedDm(state, { type: "agent", id: ADA_ID });
+    const action = { approvalId: "decision" };
+    state.agentStatuses = [
+      status(ADA_ID, { work: work({ state: "you", ask: "approval", channelId: null, channelKind: null, action }) }),
+    ];
+    const dm = `/org/${ORG_ID}/dm/agent/${ADA_ID}`;
+    const app = await renderApp(dm, { api: createFakeApi(state) });
+    await settle(8);
+    const link = within(agentRow(ADA_ID)).getByRole("link");
+    expect(link.getAttribute("href")).toBe(dm);
+    expect(link.getAttribute("data-status")).toBe("active");
+    await act(async () =>
+      app.router.navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: ORG_ID, channelId: ENG_ID } }),
+    );
+    await settle(8);
+    expect(within(agentRow(ADA_ID)).getByRole("link").getAttribute("href")).toBe(
+      `/org/${ORG_ID}/approvals?open=decision`,
+    );
+  });
+
   test.each([
     ["task", { issueNumber: 38, threadId: "root" }, "issues/38?m=card"],
     ["channel", {}, `c/${GENERAL_ID}?m=card`],

@@ -455,6 +455,35 @@ test("work in someone else's DM says it is private to who can't read it, and whe
   const hers = await workOf(bia.id, f.agent.id);
   expect(hers).toMatchObject({ state: "working", channelId: dm.id, channelKind: "dm" });
   expect(hers?.private).toBeUndefined();
+
+  // The owner can open the approval in their inbox without learning where the private conversation is.
+  const [run] = await f.db
+    .update(schema.agentRuns)
+    .set({ status: "waiting_approval" })
+    .where(eq(schema.agentRuns.triggerMessageId, asked.id))
+    .returning();
+  if (!run) throw new Error("missing DM run");
+  const [approval] = await f.db
+    .insert(schema.approvals)
+    .values({
+      orgId: f.org.id,
+      runId: run.id,
+      agentId: f.agent.id,
+      channelId: dm.id,
+      threadRootId: asked.id,
+      messageId: asked.id,
+      toolUseId: "toolu_dm",
+      tool: "github_merge_pull_request",
+      scope: "",
+      params: {},
+      actionHash: "dm",
+      title: "Merge PR #12",
+      ownerUserId: f.owner.id,
+      expiresAt: new Date(Date.now() + 3600_000),
+    })
+    .returning();
+  if (!approval) throw new Error("missing approval");
+  expect((await workOf(f.owner.id, f.agent.id))?.action).toEqual({ approvalId: approval.id });
 });
 
 test("how one run stands: in line, at work, waiting on someone, or nothing for a wait on its plan", () => {
