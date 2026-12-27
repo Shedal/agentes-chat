@@ -136,6 +136,8 @@ describe("the sidebar on a phone (drawer)", () => {
     await go(`c/${GENERAL_ID}`);
     const chat = document.querySelector(".channel__body") as HTMLElement;
     const svg = chat.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "svg"));
+    svg.setAttribute("width", "0");
+    svg.setAttribute("height", "0");
     // As on a zoomed wiki graph. The test DOM does not load the stylesheet.
     svg.style.touchAction = "none";
     const node = svg.appendChild(document.createElementNS(svg.namespaceURI, "circle"));
