@@ -21,6 +21,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from ".
 import { publishMessageCreated } from "./events";
 import { cutText } from "./format";
 import type { Judge } from "./judge";
+import { snippetOf } from "./message-preview";
 import { insertMessage, type Message, messageView } from "./messages";
 import { requireActiveMembership } from "./organizations";
 import { enqueue } from "./outbox";
@@ -57,7 +58,8 @@ export function endsAsking(text: string): boolean {
   if (!last) return false;
   return ASKS_AT_END.test(last.replace(/\uFE0F/g, ""));
 }
-const ASKS_AT_END = /\?[\s"'»”’)*_~\p{Extended_Pictographic}]*$/u;
+/** Japanese and Chinese end a question with "？", Arabic with "؟". */
+const ASKS_AT_END = /[?？؟][\s"'»”’」』）)*_~\p{Extended_Pictographic}]*$/u;
 
 /**
  * A reply that ends asking (`endsAsking`), split into what leads to its question and the question: the last sentence
@@ -68,8 +70,10 @@ export function splitLastQuestion(text: string): { lead: string; question: strin
   const body = text.trimEnd();
   const lineStart = body.lastIndexOf("\n") + 1;
   const line = body.slice(lineStart);
-  // Its last sentence starts after the last ". ", "! " or "? " before the line's final question mark.
-  const breaks = [...line.slice(0, line.lastIndexOf("?")).matchAll(/[.!?…]["'»”’)*_]*\s+/g)];
+  // Its last sentence starts after the last ". ", "! " or "? " before the line's final question mark; Japanese and
+  // Chinese put no space after theirs.
+  const mark = Math.max(line.lastIndexOf("?"), line.lastIndexOf("？"), line.lastIndexOf("؟"));
+  const breaks = [...line.slice(0, mark).matchAll(/[.!?؟…]["'»”’)*_]*\s+|[。！？]["'»”’」』）)*_]*\s*/g)];
   const last = breaks.at(-1);
   const at = lineStart + (last ? (last.index ?? 0) + last[0].length : 0);
   const lifted = body
@@ -481,7 +485,7 @@ export function signatureOf(body: string): { key: string; title: string; alert: 
   if (!basis) return null;
   return {
     key: createHash("sha256").update(basis).digest("hex").slice(0, 32),
-    title: cutText(unmention(first || url || ""), 200),
+    title: snippetOf(unmention(first || url || ""), 200),
     alert: item || FAILURE_LINE.test(first),
   };
 }
@@ -549,7 +553,8 @@ type Triage = Awaited<ReturnType<typeof triageItem>>;
  * Work one agent passes to another from a run of its own (`tell_agent`, a mention), whatever it links or says: never a
  * report of an item, so it neither links nor counts as a try at one (§4, §6). What a routine says is a report, since it
  * fires again by itself: from its background run, in a post of its own (`hand_off`), or from the run its report wakes
- * its agent with (`routine_handoff`). So is an agent's message with no run behind it.
+ * its agent with (`routine_handoff`). So is an agent's message with no run behind it. A run its own follow-up woke
+ * hands on as any other: coming back to pass work on is what a follow-up is for (§7's caps and the budget bound it).
  */
 async function isHandOff(db: Executor, message: Message): Promise<boolean> {
   if (message.authorType !== "agent" || !message.agentRunId) return false;
@@ -645,7 +650,7 @@ async function brakeOne(
         kind,
         // A wake that is no alert is no try at an item: an alert about the same one never counts it.
         signature: kind === "wake" && !sig?.alert ? null : (sig?.key ?? null),
-        title: sig?.title ?? cutText(unmention(message.body), 200),
+        title: sig?.title ?? snippetOf(unmention(message.body), 200),
         channelId: at.channelId,
         messageId: message.id,
         runId: extra.runId ?? null,
