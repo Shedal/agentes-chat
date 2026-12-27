@@ -3559,10 +3559,17 @@
       "breakpoints": true
     },
     {
-      "idx": 549,
+      "idx": 552,
       "version": "7",
-      "when": 1798332577195,
-      "tag": "0549_native_delegation",
+      "when": 1798353243524,
+      "tag": "0552_thread_writer_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 553,
+      "version": "7",
+      "when": 1798361610588,
+      "tag": "0553_native_delegation",
       "breakpoints": true
     }
   ]
