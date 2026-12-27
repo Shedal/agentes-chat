@@ -131,6 +131,20 @@ describe("the sidebar on a phone (drawer)", () => {
     });
   }
 
+  test("panning inside a touch-controlled graphic leaves both sidebars closed", async () => {
+    onPhone();
+    await go(`c/${GENERAL_ID}`);
+    const chat = document.querySelector(".channel__body") as HTMLElement;
+    const svg = chat.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "svg"));
+    // As on a zoomed wiki graph. The test DOM does not load the stylesheet.
+    svg.style.touchAction = "none";
+    const node = svg.appendChild(document.createElementNS(svg.namespaceURI, "circle"));
+    await swipe(node, "right");
+    expect(nav().getAttribute("data-open")).toBe("false");
+    await swipe(node, "left");
+    expect(screen().queryByRole("dialog", { name: /Membros de #/ })).toBeNull();
+  });
+
   test("scrolling, short drags, editing, overlays and interrupted gestures keep the drawer closed", async () => {
     onPhone();
     await go(`c/${GENERAL_ID}`);

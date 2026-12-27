@@ -163,7 +163,9 @@ export function NavDrawerProvider({ children, enabled = true }: { children: Reac
       )
         return;
       for (let el: Element | null = target; el && el !== shell; el = el.parentElement) {
-        if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(window.getComputedStyle(el).overflowX)) return;
+        const style = window.getComputedStyle(el);
+        if (style.touchAction === "none") return;
+        if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(style.overflowX)) return;
       }
       start = { x: point.clientX, y: point.clientY, id: point.identifier };
     };
