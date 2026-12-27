@@ -199,9 +199,11 @@ export async function viewerFacts(
       where c.org_id = ${orgId}::uuid and c.id = any(${uuids(channelIds)}) and ${channelReaderSql(sql`c.id`, viewer)}`);
   if (runIds.length > 0)
     parts.push(sql`select 'waitsOn' as fact, r.id, jsonb_build_object(
-      'approvalId', w.approval_id, 'channelId', w.channel_id, 'messageId', w.message_id, 'threadId', w.thread_id,
+      'approvalId', w.approval_id, 'channelId', w.channel_id, 'messageId', w.message_id, 'threadId', coalesce(w.thread_id, m.thread_id),
       'issueNumber', i.number, 'fileId', a.id, 'sessionId', cs.id) as card from agent_runs r
       cross join lateral (${requestsForViewer("r", viewerId)} order by created_at, message_id limit 1) w
+      left join messages m on w.approval_id is not null and m.org_id = r.org_id
+        and m.channel_id = w.channel_id and m.id = w.message_id
       left join issues i on i.org_id = r.org_id and i.conversation_channel_id = w.channel_id
       left join artifacts a on a.org_id = r.org_id and a.conversation_channel_id = w.channel_id
       left join code_sessions cs on cs.org_id = r.org_id and cs.channel_id = w.channel_id

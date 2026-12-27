@@ -484,6 +484,19 @@ test("work in someone else's DM says it is private to who can't read it, and whe
     .returning();
   if (!approval) throw new Error("missing approval");
   expect((await workOf(f.owner.id, f.agent.id))?.action).toEqual({ approvalId: approval.id });
+
+  // The approval's run has a root even when the card is top-level. Only a reply needs a thread link.
+  await f.db.update(schema.approvals).set({ ownerUserId: bia.id }).where(eq(schema.approvals.id, approval.id));
+  expect((await workOf(bia.id, f.agent.id))?.action).toMatchObject({ messageId: asked.id, threadId: null });
+  const reply = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: dm.id,
+    threadId: asked.id,
+    author: { type: "agent", agentId: f.agent.id, runId: run.id, hop: 1 },
+    body: "Posso continuar?",
+  });
+  await f.db.update(schema.approvals).set({ messageId: reply.id }).where(eq(schema.approvals.id, approval.id));
+  expect((await workOf(bia.id, f.agent.id))?.action).toMatchObject({ messageId: reply.id, threadId: asked.id });
 });
 
 test("how one run stands: in line, at work, waiting on someone, or nothing for a wait on its plan", () => {

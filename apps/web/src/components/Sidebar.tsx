@@ -159,7 +159,7 @@ import { entityMenu } from "@/lib/entity-menu";
 import { keysInTurn, moveStep } from "@/lib/keys";
 import { lazyDialog } from "@/lib/lazy-dialog";
 import { navigateAway } from "@/lib/navigate";
-import { useOpenParam } from "@/lib/open-param";
+import { threadInConversationSearch, useOpenParam } from "@/lib/open-param";
 import { markOpen } from "@/lib/perf";
 import { prefetchChannel, prefetchDm } from "@/lib/prefetch";
 import { STORAGE_KEYS, sessionStore, storage, storedStrings } from "@/lib/storage";
@@ -2099,7 +2099,13 @@ function agentTileLink(
   } as const;
   if (work?.state !== "you") return dm;
   const card = work.action;
-  if (dmId && card?.channelId === dmId) return card.messageId ? { ...dm, search: { m: card.messageId } } : dm;
+  if (dmId && card?.channelId === dmId) {
+    if (!card.messageId) return dm;
+    const search = card.threadId
+      ? threadInConversationSearch(card.threadId, null, { focus: card.messageId })
+      : { m: card.messageId };
+    return { ...dm, search };
+  }
   if (dmOpen) return dm;
   if (card?.approvalId)
     return { to: "/org/$orgId/approvals", params: { orgId }, search: { open: card.approvalId } } as const;
