@@ -10,6 +10,7 @@ import {
 } from "@agenteschat/client";
 import { upperFirst } from "@agenteschat/client/lib/format";
 import {
+  accessLines,
   addedWords,
   appLabel,
   type ChangedLine,
@@ -28,10 +29,11 @@ import { type ComponentRef, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { Button, Chip, DiffView, Icon, MESSAGE_CARD_X, RowAction, Text, useTheme } from "@/ui";
+import { Button, Chip, DiffView, Icon, LineIcon, MESSAGE_CARD_X, RowAction, Text, useTheme } from "@/ui";
 import { boldRuns } from "../chat/actions";
 import { AskStub, useDockedHere, useInDock } from "../chat/ask-dock-parts";
 import { type AskAnswer, AskButtons, AskCard, AskFoot, useAskStore } from "../chat/asks";
+import { useRowGrows } from "../chat/ClippedMessage";
 import { parseInline } from "../chat/logic";
 import { useCardTop, useMessageCardFrame } from "../chat/look";
 import { Spans } from "../chat/MessageSpans";
@@ -92,6 +94,7 @@ export function ChangeInChat({ rows }: { rows: Proposal[] }) {
 function ChangeBubble({ rows }: { rows: Proposal[] }) {
   const { t, i18n } = useTranslation();
   const { orgId, org } = useOrg();
+  const { colors } = useTheme();
   const dir = useDirectory();
   const meId = useMeId();
   const failed = useFailed();
@@ -100,6 +103,7 @@ function ChangeBubble({ rows }: { rows: Proposal[] }) {
   const card = useMessageCardFrame();
   const top = useCardTop();
   const [open, setOpen] = useState(false);
+  const grows = useRowGrows();
   const agentName = (id: string) => dir.anyAgent(id)?.name || t("channel.unknownAgent");
   const {
     states,
@@ -109,6 +113,8 @@ function ChangeBubble({ rows }: { rows: Proposal[] }) {
     deleting,
     each,
     state,
+    outside,
+    outsideWaiting,
     rows: rowSaid,
   } = changeBubbleWords(t, i18n.language, rows, meId);
   const runs = boldRuns(changeSentence(t, i18n.language, rows, agentName, asking ? "ask" : made ? "made" : "proposed"));
@@ -166,6 +172,23 @@ function ChangeBubble({ rows }: { rows: Proposal[] }) {
         <Text variant="footnote" tone="muted" numberOfLines={2} style={words.gone ? styles.struck : undefined}>
           <Spans inline={parseInline(words.text)} />
         </Text>
+      ) : null}
+      {outside ? (
+        <View style={styles.note}>
+          <LineIcon
+            name="alert"
+            variant="footnote"
+            size={14}
+            color={outsideWaiting ? colors.attention : colors.muted}
+          />
+          <Text
+            variant="footnote"
+            tone={outsideWaiting ? undefined : "muted"}
+            style={[styles.noteText, outsideWaiting ? [styles.bold, { color: colors.attention }] : null]}
+          >
+            {outside}
+          </Text>
+        </View>
       ) : null}
       {deleting ? (
         <Text variant="footnote" tone="muted">
@@ -293,7 +316,15 @@ function ChangeBubble({ rows }: { rows: Proposal[] }) {
                 {state}
               </Text>
             ) : null}
-            {seeing ? <RowAction label={t("ask.seeChange")} onPress={() => setOpen(!open)} /> : null}
+            {seeing ? (
+              <RowAction
+                label={t("ask.seeChange")}
+                onPress={() => {
+                  grows?.(!open);
+                  setOpen(!open);
+                }}
+              />
+            ) : null}
             {undoing ? (
               <RowAction
                 label={t("proposals.undo")}
@@ -528,7 +559,7 @@ function SettingChange({ p }: { p: Proposal }) {
   if (p.target.type !== "agent_access") return null;
   return (
     <View style={styles.chips}>
-      {(p.access ?? []).map((l) => (
+      {accessLines(p.access).map((l) => (
         <Chip
           key={l.id}
           icon={l.on ? "plus" : "x"}
@@ -547,6 +578,8 @@ const styles = StyleSheet.create({
   bold: { fontWeight: "600" },
   /** The agent's bubble of a change: the message card's frame (`useMessageCardFrame`), so the bubbles' own shape. */
   bubble: { alignSelf: "flex-start", maxWidth: "100%", paddingVertical: 12, paddingHorizontal: MESSAGE_CARD_X },
+  note: { flexDirection: "row", alignItems: "flex-start", gap: 4, marginTop: 8 },
+  noteText: { flexShrink: 1 },
   /** The apps turned on and off stand clear of the sentence. */
   set: { marginTop: 8 },
   rows: { marginTop: 4 },

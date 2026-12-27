@@ -165,7 +165,11 @@ export interface LiveRun {
   output?: LiveOutput[];
   /** Messages sent with "Parar e mandar" it hasn't read yet. */
   steerNow?: string[];
+  /** The sites it opened on the web so far, in order, each by its call (`webSites`). */
+  web?: LiveWebLook[];
 }
+
+export type LiveWebLook = WebLook & { callId: string };
 
 export interface LiveStep {
   said?: string;
@@ -278,6 +282,26 @@ export function appendOutput(list: LiveOutput[], chunk: LiveOutput, limit = OUTP
   }
   return next;
 }
+
+/** A site an agent looks at, by its host. */
+export interface WebLook {
+  site: string;
+  state: "open" | "done" | "failed";
+}
+
+/** The sites of one call, all of them each time one opens or ends (ADR 0109). */
+export interface AgentWebEvent {
+  type: "agent.web";
+  channelId: string;
+  threadId: string | null;
+  runId: string;
+  agentId: string;
+  toolUseId: string;
+  looks: WebLook[];
+}
+
+/** The most a live run keeps of what it looked at: the first ones, so the ones shown keep their place. */
+const WEB_LOOKS_MAX = 200;
 
 /**
  * "Theo está consultando o GitHub…": the tool an agent is calling. Not sent
@@ -506,6 +530,7 @@ type StreamEvent =
   | AgentPhaseEvent
   | AgentToolOutputEvent
   | AgentToolProgressEvent
+  | AgentWebEvent
   | RunCanceledEvent
   | RunSteeredEvent
   | RunReadEvent;
@@ -524,13 +549,18 @@ function backgroundRun(state: StreamsState, event: StreamEvent): StreamsState | 
   // The server flags a work run's end too (`run.finished`, `run.canceled`): that end still drops it aside.
   const ends = event.type === "run.finished" || event.type === "run.canceled";
   if (state.background?.[runId]) return ends ? aside(state, runId, event) : state;
-  // Long work moving there: its row goes, and what it was doing stays aside for its line.
+  const moved = toBackground(state, runId);
+  return ends ? aside(moved, runId, event) : moved;
+}
+
+/** Long work moving there: its row goes, and what it was doing stays aside for its line. */
+function toBackground(state: StreamsState, runId: string): StreamsState {
   const { [runId]: row, ...runs } = state.runs;
   return {
     ...state,
     runs,
     background: { ...state.background, [runId]: true },
-    ...(row && !ends ? { aside: { ...state.aside, [runId]: trimAside(row) } } : {}),
+    ...(row ? { aside: { ...state.aside, [runId]: trimAside(row) } } : {}),
   };
 }
 
@@ -773,6 +803,20 @@ function applyEvent(state: StreamsState, event: StreamEvent): StreamsState {
       return {
         ...state,
         runs: { ...state.runs, [event.runId]: { ...current, work: work.map((w, i) => (i === at ? next : w)) } },
+      };
+    }
+    case "agent.web": {
+      const current = state.runs[event.runId];
+      if (state.finished[event.runId] || !current || !Array.isArray(event.looks)) return state;
+      const web = current.web ?? [];
+      const looks = event.looks.map((look): LiveWebLook => ({ ...look, callId: event.toolUseId }));
+      // A call told before takes its own place again: what it opened keeps its order while others go on beside it.
+      const at = web.findIndex((l) => l.callId === event.toolUseId);
+      const others = web.filter((l) => l.callId !== event.toolUseId);
+      const next = at < 0 ? [...web, ...looks] : [...others.slice(0, at), ...looks, ...others.slice(at)];
+      return {
+        ...state,
+        runs: { ...state.runs, [event.runId]: { ...current, web: next.slice(0, WEB_LOOKS_MAX) } },
       };
     }
     case "agent.intent": {
@@ -1130,10 +1174,9 @@ export function reconcileRuns(
       ...(a.replyInThread !== undefined ? { replyInThread: a.replyInThread } : {}),
     });
   }
-  // Marked here too: its live events after a reload or a reconnect may not say so (`backgroundRun`).
-  const quiet = active.filter((a) => a.background && !s.background?.[a.runId]);
-  if (quiet.length)
-    s = { ...s, background: { ...s.background, ...Object.fromEntries(quiet.map((a) => [a.runId, true as const])) } };
+  // Marked here too: its live events after a reload or a reconnect may not say so (`backgroundRun`). One heard before
+  // this list answered had made a row, which its end would no longer reach.
+  for (const a of active) if (a.background && !s.background?.[a.runId]) s = toBackground(s, a.runId);
   return s;
 }
 

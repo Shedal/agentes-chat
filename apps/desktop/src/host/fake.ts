@@ -11,8 +11,8 @@
  * computer, its organization's agents too); `?link=` makes any scenario start with that link waiting. A pair link
  * (`agenteschat://pair?server=…&link=ABCDEFGH`) joins Estúdio Norte once its maker lets it in, `HGFEDCBA`'s maker
  * says no, and any other code expired.
- * `?mac=ready`: notifications, Screen Recording and Full Disk Access allowed already (Prepare this Mac is skipped);
- * `?mac=notifications,screen` allows only those, and `?asked=disk` (or `screen`) says it was asked in this version
+ * `?mac=ready`: notifications, Screen Recording, Full Disk Access and Accessibility allowed already (Prepare this Mac
+ * is skipped); `?mac=notifications,screen` allows only those, and `?asked=disk` (or `screen`) says it was asked in this version
  * and is still off (Prepare waits on it in System Settings). The sheets: `?tools=` (`claude`, `none`) is which coding
  * tools this computer has (both by default), `?ask=<permission>` (`disk`, `automation`…) makes an agent's work here
  * wait on that permission, and a pair link from chat.example.com can't be read (its server doesn't answer).
@@ -88,6 +88,8 @@ export const SCENARIOS: readonly Scenario[] = ["first", "windows", "linux", "clo
 /** The fake server here's options (`?phase=`, `?reach=1`, …, see above). */
 export interface HereOptions {
   phase?: LocalPhase;
+  /** With `foreign`: another app's data, which the person may use. */
+  keepable?: boolean;
   reach?: boolean;
   back?: string | null;
   run?: boolean;
@@ -98,8 +100,14 @@ export interface HereOptions {
   installed?: "terminal";
   claim?: boolean;
   serving?: boolean;
-  /** The step that fails, or `foreign`: another app's database in the data folder (the database step). */
-  fail?: SetupStep | "foreign";
+  /**
+   * The step that fails, or whose data is in the folder (the database step): `foreign`, a database another build
+   * migrated; `otherApp`, another app's data, which the person may use; `oldProcessor`, a processor the
+   * runner refused.
+   */
+  fail?: SetupStep | "foreign" | "otherApp" | "oldProcessor";
+  /** `?old=1`: this computer's processor can't run the server or agents' work. */
+  oldProcessor?: boolean;
   /** Why reach didn't turn on (`?reason=`; HTTPS off by default). */
   reason?: ServeProblem["reason"];
   hold?: SetupStep;
@@ -148,12 +156,13 @@ export interface FakeHost extends Host {
   onDev(cb: () => void): () => void;
   setVersion(version: string): void;
   /**
-   * This Mac's permissions: Screen Recording, Full Disk Access, the app's notifications (`?mac=ready`: all three on),
-   * the notification and Local Network prompts raised, the setup kept, the panes opened.
+   * This Mac's permissions: Screen Recording, Full Disk Access, Accessibility, the app's notifications (`?mac=ready`:
+   * all four on), the notification and Local Network prompts raised, the setup kept, the panes opened.
    */
   readonly mac: {
     screen: boolean;
     disk: boolean;
+    accessibility: boolean;
     notifications: NotifyPermission;
     notifyAsks: number;
     networkAsks: number;
@@ -234,7 +243,7 @@ export function createFakeHost(
     someCommands?: boolean;
     /** The app layer's first route (`?route=`); by default the first run, or settings once a server is chosen. */
     route?: LayerRoute | null;
-    /** Screen Recording and Full Disk Access allowed already (`?mac=ready`). */
+    /** Every Mac permission allowed already (`?mac=ready`). */
     macReady?: boolean;
     /** Only these of the Mac's permissions allowed already (`?mac=notifications,screen`). */
     macOn?: readonly MacPermission[];
@@ -291,12 +300,14 @@ export function createFakeHost(
     bundled: true,
     dir: "/Users/voce/.agentes",
     usage: here.usage !== false,
+    oldProcessor: !!here.oldProcessor,
     ...(scenario === "here"
       ? {
           installed: "app" as const,
           run: running,
           owner: here.owner !== false,
           phase: running ? (here.phase ?? "running") : "off",
+          keepable: !!here.keepable,
           url: LOCAL_URL,
           localUrl: running ? LOCAL_URL : null,
           publicUrl: here.reach ? peopleOf(savedWay) : null,
@@ -766,6 +777,10 @@ export function createFakeHost(
           reject("cancelled");
         };
       }),
+    // Someone is at the computer.
+    updateMoment: async () => ({ idleSecs: 0, cuts: false, unopened: false, busy: false, serverHere: local.run }),
+    fetchUpdate: async () => false,
+    finishUpdate: async () => {},
     cancelUpdate: async () => dropUpdate?.(),
     onUpdateProgress: (cb) => {
       progressListeners.add(cb);
@@ -868,9 +883,12 @@ export function createFakeHost(
           say({ step, state: "warn", reason });
           continue;
         }
-        if (here.fail === "foreign" && step === "database") {
+        if (
+          (here.fail === "foreign" || here.fail === "otherApp" || here.fail === "oldProcessor") &&
+          step === "database"
+        ) {
           say({ step, state: "failed" });
-          throw "foreign";
+          throw here.fail;
         }
         if (here.fail === step) {
           say({ step, state: "failed" });
@@ -1014,6 +1032,10 @@ export function createFakeHost(
       setLocal({ ...NO_SERVER, bundled: true, dir, systemName: "Ana Souza" });
       return dir;
     },
+    keepLocalFolder: async () => {
+      here.fail = undefined;
+      if (local.run) await host.startLocalServer();
+    },
     syncLocalHomes: async () => {},
     onLocalReach: (cb) => {
       reachListeners.add(cb);
@@ -1061,6 +1083,7 @@ export function createFakeHost(
     mac: {
       screen: macOn("screen"),
       disk: macOn("disk"),
+      accessibility: macOn("accessibility"),
       notifications: macOn("notifications") ? "granted" : "notDetermined",
       notifyAsks: 0,
       networkAsks: 0,
@@ -1076,6 +1099,7 @@ export function createFakeHost(
       return false;
     },
     diskAccess: async () => platform !== "mac" || host.mac.disk,
+    accessibilityAccess: async () => platform !== "mac" || host.mac.accessibility,
     askLocalNetwork: async () => {
       host.mac.networkAsks++;
     },

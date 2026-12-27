@@ -7,6 +7,7 @@ import type {
   AgentStatusLine,
   AgentUsage,
   Approval,
+  ApprovalsLevel,
   DirectMessage,
   MediaKind,
   Memory,
@@ -23,8 +24,8 @@ import { planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
 import { planMeterText, usageShown } from "@agenteschat/client/lib/plan-usage";
 import { isOutOfOffice } from "@agenteschat/client/lib/presence";
-import { type ChangeState, changeState, removalOf, reviewWords } from "@agenteschat/client/lib/proposals";
-import { isAuto, providerLabel } from "@agenteschat/client/lib/providers";
+import { type ChangeState, changeState, proposalWhy, removalOf, reviewWords } from "@agenteschat/client/lib/proposals";
+import { isAuto, makerName } from "@agenteschat/client/lib/providers";
 import { splitPinned } from "@agenteschat/client/lib/sidebar-view";
 import { breaksAfterAt } from "@agenteschat/client/lib/text";
 import { type WorkItem, workByAgent } from "@agenteschat/client/lib/working";
@@ -524,8 +525,14 @@ export interface UseLine {
   personal: boolean;
 }
 
-/** What the agent uses, the team's first and then the viewer's own personal connections (ADR 0099 addendum). */
-export function usesOf(access: AgentAccess | null | undefined): { lines: UseLine[]; asks: boolean } {
+/**
+ * What the agent uses, the team's first and then the viewer's own personal connections (ADR 0099 addendum), and whether
+ * any of it asks at the agent's approvals level (`approvals`, ADR 0173).
+ */
+export function usesOf(
+  access: AgentAccess | null | undefined,
+  approvals?: ApprovalsLevel | null,
+): { lines: UseLine[]; asks: boolean } {
   if (!access) return { lines: [], asks: false };
   const lines: UseLine[] = [];
   const personal = new Set(access.connectors.filter((c) => c.ownerUserId).map((c) => c.connectionId));
@@ -533,7 +540,7 @@ export function usesOf(access: AgentAccess | null | undefined): { lines: UseLine
   for (const r of resourcesOf(access)) {
     const level = levelOf(r);
     if (level === "none") continue;
-    if (asksAt(r, level).length > 0) asks = true;
+    if (asksAt(r, level, approvals).length > 0) asks = true;
     lines.push({
       key: r.id,
       label: r.kind === "connector" || !r.area ? { text: r.label } : { area: r.area },
@@ -595,8 +602,8 @@ export const othersPersonalOf = (access: AgentAccess | null | undefined, me: str
 export function modelRow(t: TFunction, brain: AgentBrainLine | undefined, apiModel: string) {
   // Only Automático carries a maker. `apiModel` may already be that maker's name (`apiModelName`): the note says
   // Automático itself, never "Claude · Claude".
-  if (brain?.kind === "model" && brain.maker)
-    return { value: providerLabel(brain.maker), valueNote: t("brain.auto.label") };
+  const maker = brain?.kind === "model" ? makerName(brain.maker) : null;
+  if (maker) return { value: maker, valueNote: t("brain.auto.label") };
   if (!brain || brain.kind === "model") return { value: apiModel, valueNote: t("brain.foot.api") };
   return {
     value: isAuto(brain.model) ? t("brain.auto.label") : (brain.model ?? apiModel),
@@ -712,6 +719,8 @@ export interface ChangeBubbleWords {
   each: boolean;
   /** How the whole change stands, in the foot line ("Reviewing…", "Left out: why"), when the rows agree. */
   state: string | null;
+  outside: string | null;
+  outsideWaiting: boolean;
   /** Each row's words on its own line; a made row says who made it. */
   rows: (string | null)[];
 }
@@ -737,6 +746,7 @@ export function changeBubbleWords(
   });
   const settings = rows.some((p) => !changesText(p));
   const each = rows.length > 1 && (said.some((w) => w !== said[0]) || (settings && !deleting));
+  const outsideRow = rows.find((p) => p.whyCode === "outside");
   return {
     states,
     asking,
@@ -745,6 +755,8 @@ export function changeBubbleWords(
     deleting,
     each,
     state: each ? null : (said[0] ?? null),
+    outside: outsideRow ? proposalWhy(t, outsideRow) : null,
+    outsideWaiting: rows.some((p, i) => p.whyCode === "outside" && (states[i] === "ask" || states[i] === "waiting")),
     rows: rows.map((p, i) => said[i] ?? (states[i] === "made" ? proposalOutcome(t, p, meId).words : null)),
   };
 }
