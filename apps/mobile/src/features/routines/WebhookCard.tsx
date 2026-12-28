@@ -19,8 +19,9 @@ import {
 } from "@agenteschat/client/lib/routines";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, TextInput, View } from "react-native";
+import { StyleSheet, TextInput } from "react-native";
 import {
+  confirmAction,
   fieldText,
   GROUPED_ROW,
   GroupedFooter,
@@ -32,7 +33,7 @@ import {
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { chatHref } from "../links/logic";
-import { CommandBlock, confirmAction } from "../settings/parts";
+import { CommandBlock, Gap } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useMeId, useOrgId } from "../shared/hooks";
 import { useFailed } from "./hooks";
@@ -78,7 +79,11 @@ export function WebhookCard({ routine: r, runs }: { routine: Routine; runs: Rout
     return (
       <>
         <GroupedHeader>{t("routines.webhook.address")}</GroupedHeader>
-        {hook.isError ? <LoadFailed onRetry={() => void hook.refetch()} /> : <SkeletonList rows={2} />}
+        {hook.isError ? (
+          <LoadFailed error={hook.error} onRetry={() => void hook.refetch()} />
+        ) : (
+          <SkeletonList rows={2} />
+        )}
       </>
     );
   }
@@ -108,17 +113,16 @@ export function WebhookCard({ routine: r, runs }: { routine: Routine; runs: Rout
       title: t(QUESTIONS[what].title),
       text: t(QUESTIONS[what].text),
       action: t(QUESTIONS[what].action),
-      cancel: t("mobile.common.cancel"),
       onConfirm: () => run(what),
     });
   return (
     <>
       <GroupedHeader>{t("routines.webhook.address")}</GroupedHeader>
-      <CommandBlock command={data.url} copiedTitle={t("routines.webhook.copied")} />
+      <CommandBlock command={data.url} copiedTitle={t("routines.webhook.copied")} sensitive />
       <GroupedFooter>
         {t("common.joinSentences", { a: t("routines.webhook.addressHelp"), b: t(hookAccessKey(r)) })}
       </GroupedFooter>
-      <View style={styles.gap} />
+      <Gap />
       <GroupedList>
         <GroupedRow
           icon="undo"
@@ -175,7 +179,7 @@ export function WebhookCard({ routine: r, runs }: { routine: Routine; runs: Rout
         </>
       ) : null}
 
-      <View style={styles.gap} />
+      <Gap />
       <GroupedList>
         <GroupedRow
           label={t("routines.webhook.trustedSwitch")}
@@ -228,10 +232,10 @@ export function WebhookCard({ routine: r, runs }: { routine: Routine; runs: Rout
           data.methods,
         )}
         copiedTitle={t("routines.webhook.exampleCopied")}
-        // The example carries the secret itself while it is shown.
-        sensitive={Boolean(data.signed && secret)}
+        // The example carries the address, which starts the agent, and the signing secret while it is shown.
+        sensitive
       />
-      <View style={styles.gap} />
+      <Gap />
       <GroupedList>
         <GroupedRow
           icon="send"
@@ -384,6 +388,5 @@ function CallRow({ call, run, locale }: { call: RoutineHookCall; run: RoutineRun
 }
 
 const styles = StyleSheet.create({
-  gap: { height: 10 },
   input: { minHeight: GROUPED_ROW.minHeight, paddingHorizontal: GROUPED_ROW.padX, paddingVertical: GROUPED_ROW.padY },
 });

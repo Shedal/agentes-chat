@@ -13,11 +13,10 @@ import { computerEdition } from "@agenteschat/client/lib/computer";
 import { can } from "@agenteschat/client/lib/permissions";
 import { settingsSectionNameKey } from "@agenteschat/client/lib/personal-view";
 import type { TFunction } from "i18next";
-import { Fragment, type ReactElement } from "react";
+import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/providers/org";
-import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, haptics } from "@/ui";
-import { ROW_TILE } from "@/ui/IconTile";
+import { confirmAction, GROUPED_ROW, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, haptics } from "@/ui";
 import { router } from "@/ui/navigation";
 import { OrgAvatar } from "../shared/OrgAvatar";
 import { useLitPage, useOpenPage } from "../shared/SplitPanes";
@@ -34,7 +33,7 @@ import {
   type SettingsGroup,
   visibleSections,
 } from "./logic";
-import { confirmAction, Gap, SettingsPage } from "./parts";
+import { Gap, SettingsPage } from "./parts";
 
 /**
  * The workspace's settings, a screen pushed from Você on the grouped gray, as the phone's own settings: the web's
@@ -119,16 +118,13 @@ function PersonalSettingsList({ others }: { others: number | undefined }) {
 
 /**
  * Sections in the phone's groups, each with its header: the workspace itself by its mark and name, the rest by a
- * neutral tile, a short name and one value. `extra`: rows a group ends with (a
- * personal workspace's delegated approvals under People); a group with none of either draws nothing.
+ * neutral tile, a short name and one value. A group with no rows draws nothing.
  */
 export function SectionGroups({
   areas,
-  extra,
   untitled,
 }: {
   areas: readonly SettingsEntry[];
-  extra?: Partial<Record<SettingsGroup, ReactElement>>;
   /** The group the screen's own title already names (Advanced on the Advanced screen): its rows, no header. */
   untitled?: SettingsGroup;
 }) {
@@ -144,11 +140,10 @@ export function SectionGroups({
     <>
       {SETTINGS_GROUPS.map((group) => {
         const rows = areas.filter((s) => s.group === group);
-        const more = extra?.[group];
-        if (rows.length === 0 && !more) return null;
+        if (rows.length === 0) return null;
         const title = group === untitled ? null : groupLabel(group);
         const label = (s: SettingsEntry) => t(SECTION_SHORT[s.id] ?? `settings.section.${s.id}`);
-        const lone = loneGroup(title && t(title), rows.map(label), Boolean(more));
+        const lone = loneGroup(title && t(title), rows.map(label));
         return (
           <Fragment key={group}>
             {title && !lone ? <GroupedHeader>{t(title)}</GroupedHeader> : <Gap />}
@@ -158,7 +153,7 @@ export function SectionGroups({
                   <GroupedRow
                     key={s.id}
                     // The size of the other rows' tiles, so the workspace's mark lines up with them.
-                    leading={<OrgAvatar logo={org?.logo} size={ROW_TILE} />}
+                    leading={<OrgAvatar logo={org?.logo} size={GROUPED_ROW.lead} />}
                     label={name}
                     {...lit(s.href)}
                     chevron
@@ -176,7 +171,6 @@ export function SectionGroups({
                   />
                 ),
               )}
-              {more}
             </GroupedList>
           </Fragment>
         );
@@ -194,7 +188,6 @@ export function confirmDeleteWorkspace(t: TFunction, name: string) {
     title: t("deleteOrg.title", { name }),
     text: t("mobile.settings.deleteAlert"),
     action: t("mobile.settings.deleteAction"),
-    cancel: t("common.cancel"),
     onConfirm: () => {
       // One firm tap as the destructive step is taken, in the same moment the next screen comes.
       haptics.medium();
@@ -209,7 +202,6 @@ export function confirmResetWorkspace(t: TFunction, name: string) {
     title: t("resetOrg.title", { name }),
     text: t("resetOrg.now"),
     action: t("resetOrg.submit"),
-    cancel: t("common.cancel"),
     onConfirm: () => {
       haptics.medium();
       router.push("/settings/reset");

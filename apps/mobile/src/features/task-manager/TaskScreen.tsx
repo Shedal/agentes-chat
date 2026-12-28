@@ -38,8 +38,14 @@ import { os } from "@/ui/Text";
 import { useFontScale } from "@/ui/text-scale";
 import { leadBox } from "@/ui/type-scale";
 import { ApprovalDecision, useApprovalEntries } from "../approvals/ApprovalDecision";
-import { approvalAction, approvalRisk } from "../approvals/logic";
-import { ApprovalMark, approvalHeadline, useApprovalWhere, useApproveNow, useRefuseApproval } from "../approvals/parts";
+import {
+  ApprovalMark,
+  approvalHeadline,
+  decisionLabels,
+  useApprovalWhere,
+  useApproveNow,
+  useRefuseApproval,
+} from "../approvals/parts";
 import { WHERE_MARK, WhereLine } from "../chat/asks";
 import { chatHref } from "../links/logic";
 import { useOpenQueue } from "../queue/QueueSheet";
@@ -49,7 +55,7 @@ import { useColors, useDirectory, useMeId, useNow, useOrgId, usePullRefresh, use
 import { PushedHeader } from "../shared/parts";
 import { useWaitingApprovals } from "../shared/queries";
 import { SheetHostProvider } from "../shared/SheetHost";
-import { askToStop, useStopper, useTasksToday } from "./hooks";
+import { useStopper, useTasksToday } from "./hooks";
 import { heldRow, requestWords, rowState, taskHref, taskNowWords, taskSection, taskStepLines } from "./logic";
 import { StateLine, useAgentColor } from "./parts";
 
@@ -87,7 +93,7 @@ function Task({ runId }: { runId: string }) {
             // Loading: the rows' own shape, never a spinner.
             <SkeletonList rows={3} />
           ) : tasks.isError && !tasks.data ? (
-            <LoadFailed onRetry={() => void tasks.refetch()} />
+            <LoadFailed error={tasks.error} onRetry={() => void tasks.refetch()} />
           ) : (
             // Ended before today, or out of reach: said in the page's middle, as an empty place is.
             <EmptyState
@@ -118,7 +124,7 @@ function Live({ task }: { task: ManagedTask }) {
   const dir = useDirectory();
   const nameOf = (id: string) => dir.anyAgent(id)?.name;
   const name = nameOf(task.agentId) ?? t("channel.unknownAgent");
-  const ask = () => askToStop(t, task, title, name, stop);
+  const ask = () => stop([task.runId], name, task.helpers);
   const working = state === "working";
   // It waits on you: what for, in its line's words, and the request itself when you may decide it.
   const waitsOnYou = state !== "stopping" && taskSection(task) === "you";
@@ -287,7 +293,7 @@ function Page({
                   <AgentFace agentId={asker} size={28} live={false} />
                 </OpensAgent>
               ) : requester ? (
-                <Face who={{ type: "person", id: requester.userId }} size={28} />
+                <Face who={{ type: "person", id: requester.userId }} size={GROUPED_ROW.lead} />
               ) : null
             }
             label={request.who}
@@ -387,7 +393,7 @@ export function WhoRow({ agentId, working, state }: { agentId: string; working: 
  */
 function AskOk({ approval: a, name }: { approval: Approval; name: string }) {
   const { t, i18n } = useTranslation();
-  const { approve, pending } = useApproveNow(a);
+  const { approve, pending, high } = useApproveNow(a);
   const { refuse, pending: refusing } = useRefuseApproval(a);
   const more = useApprovalEntries(a, name, () => approve(true));
   const title = approvalHeadline(t, a, i18n.language);
@@ -411,15 +417,8 @@ function AskOk({ approval: a, name }: { approval: Approval; name: string }) {
           ) : null}
           <View style={styles.decide}>
             <ApprovalDecision
-              high={approvalRisk(a) === "high"}
-              label={
-                approvalRisk(a) === "high"
-                  ? t("mobile.approval.hold")
-                  : approvalAction(a) === "draft"
-                    ? t("approval.approve.draft")
-                    : t("mobile.approval.approve")
-              }
-              refuseLabel={t("mobile.approval.refuse")}
+              high={high}
+              {...decisionLabels(t, a, high)}
               onApprove={() => approve()}
               onRefuse={refuse}
               disabled={pending || refusing}

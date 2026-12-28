@@ -26,13 +26,13 @@ import {
   InfoHint,
   Locked,
   RADIUS,
+  RowBones,
   SearchField,
   Segmented,
   Text,
   useToast,
 } from "@/ui";
 import { FoldedBody } from "../chat/FoldedBody";
-import { RowBones } from "../roles/parts";
 import { useColors, useOrgId } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
 import { errorHaptic, successHaptic } from "../shared/parts";
@@ -466,7 +466,6 @@ function ToolGroups({
               <GroupedRow
                 key={tool.name}
                 label={tool.label}
-                labelLines={2}
                 faint={g.level === "off"}
                 // "Nova" first; a tool found by its technical name shows that name under it.
                 {...(isNew(tool, touched)
@@ -485,7 +484,7 @@ function ToolGroups({
         </View>
       ))}
       {groups.length === 0 && query ? (
-        <GroupedFooter>{t("toolReview.noMatch", { q: query })}</GroupedFooter>
+        <GroupedFooter>{t("common.noMatch", { q: query })}</GroupedFooter>
       ) : anyNew ? (
         <GroupedFooter>{t("mobile.connectors.review.newHelp")}</GroupedFooter>
       ) : null}
@@ -582,7 +581,6 @@ function ToolList({
       <GroupedRow
         key={tool.name}
         label={tool.label}
-        labelLines={2}
         faint={level === "off"}
         {...under}
         value={t(`toolReview.short.${level}`)}
@@ -611,7 +609,7 @@ function ToolList({
       <View>
         {rows.length > 0 ? <GroupedList>{rows.map(row)}</GroupedList> : null}
         {rows.length === 0 && searching ? (
-          <GroupedFooter>{t("toolReview.noMatch", { q: query.trim() })}</GroupedFooter>
+          <GroupedFooter>{t("common.noMatch", { q: query.trim() })}</GroupedFooter>
         ) : anyNew ? (
           <GroupedFooter>{t("mobile.connectors.review.newHelp")}</GroupedFooter>
         ) : null}

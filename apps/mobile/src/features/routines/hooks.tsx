@@ -7,39 +7,32 @@ import {
   useRoutineAction,
 } from "@agenteschat/client";
 import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
+import { addDays, sameDay } from "@agenteschat/client/lib/calendar";
 import { knownErrorText } from "@agenteschat/client/lib/errors";
-import { relativeTime, toYmd, whenAt } from "@agenteschat/client/lib/format";
+import { formatTime, relativeTime, upperFirst, whenAt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import {
   atWorkWords,
   type RoutineFix,
   routineChannelOf,
   runPixels,
+  stopWordsKey,
   WAITING_KEYS,
   type Words,
 } from "@agenteschat/client/lib/routine-view";
 import { browserTimezone, onceParts, routineHookUrl, routineZoneNote } from "@agenteschat/client/lib/routines";
+import type { TFunction } from "i18next";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert } from "react-native";
-import { type HeaderAction, type HeaderMenuItem, useToast } from "@/ui";
+import { confirmAction, type HeaderAction, type HeaderMenuItem, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
+import { shortDate } from "../calendar/logic";
 import { widgetHref } from "../links/logic";
 import { chooseAction } from "../settings/parts";
 import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
 import { copyText, errorHaptic, successHaptic } from "../shared/parts";
-import {
-  everyMinutes,
-  isInbox,
-  isRunning,
-  nextLine,
-  RUN_SLOTS,
-  routineTitle,
-  runCaption,
-  toastParts,
-  zoneOf,
-} from "./logic";
-import { fromApiRule, nextLabel, ruleSentence } from "./rule";
+import { isInbox, isRunning, nextLine, RUN_SLOTS, routineTitle, runCaption, toastParts, zoneOf } from "./logic";
+import { nextLabel, scheduleSentence } from "./rule";
 
 /** Rotinas' words and actions, shared by the list, a routine's screen and the form. */
 
@@ -59,13 +52,16 @@ export function useSay() {
 }
 
 /** My time zone: my profile's in this workspace, else the phone's. */
-export function useMyZone(fallback = "UTC"): string {
+export function useMyZone(): string {
   const dir = useDirectory();
   const meId = useMeId();
-  return (meId ? dir.memberById.get(meId)?.timezone : null) || browserTimezone() || fallback;
+  return (meId ? dir.memberById.get(meId)?.timezone : null) || browserTimezone() || "UTC";
 }
 
-/** "Quando" in words, in the routine's zone (named when it isn't the phone's, the zone next runs are drawn in). */
+/**
+ * "Quando" in words, in the routine's zone (named when it isn't the phone's, the zone next runs are drawn in). A cron no
+ * words fit comes between backticks: drawn with `CodeWords`.
+ */
 export function useWhenText() {
   const { t, i18n } = useTranslation();
   const orgId = useOrgId();
@@ -89,13 +85,7 @@ export function useWhenText() {
       const zoneNote = routineZoneNote(zone, i18n.language);
       if (r.trigger.type === "once")
         return t("routines.once", { ...onceParts(i18n.language, r.trigger.at, zone), zone: zoneNote });
-      const every = everyMinutes(r.trigger.cron);
-      const sentence = r.trigger.rule
-        ? ruleSentence(t, i18n.language, fromApiRule(r.trigger.rule, toYmd(new Date())), new Date(), false)
-        : every
-          ? t("recurrence.s.minutely", { count: every })
-          : r.trigger.description;
-      return `${sentence}${zoneNote}`;
+      return `${scheduleSentence(t, i18n.language, r.trigger, new Date(), false)}${zoneNote}`;
     },
     [t, i18n.language, mailboxes.data],
   );
@@ -137,6 +127,33 @@ export function useNextText() {
       }
     },
     [t, i18n.language, say],
+  );
+}
+
+/**
+ * The next run at a row's end: "In 10 min", "Tomorrow, 8:00 AM", "Fri, Dec 4"; "Now" while it runs, "Paused"; empty for
+ * one that waits on something other than the clock.
+ */
+export function useNextShort() {
+  const { t, i18n } = useTranslation();
+  return useCallback(
+    (r: Routine, now: Date): string => {
+      const n = nextLine(r, now);
+      if (n.kind === "running") return t("calendar.now");
+      if (n.kind === "paused") return t("routines.paused");
+      if (n.kind === "soon" || n.kind === "minutes") {
+        const time = t("format.inMinutes", { count: n.kind === "minutes" ? n.minutes : 1 });
+        return upperFirst(t("followUps.inTime", { time }), i18n.language);
+      }
+      if ((n.kind !== "hours" && n.kind !== "at") || !r.nextRunAt) return "";
+      const at = new Date(r.nextRunAt);
+      const time = formatTime(i18n.language, r.nextRunAt);
+      if (sameDay(at, now)) return time;
+      return sameDay(at, addDays(now, 1))
+        ? t("mobile.calendar.line", { what: t("mobile.calendar.tomorrow"), more: time })
+        : upperFirst(shortDate(i18n.language, at), i18n.language);
+    },
+    [t, i18n.language],
   );
 }
 
@@ -222,6 +239,17 @@ export function useFailed() {
   );
 }
 
+/** Stopping a routine's run asks first: it ends with nothing posted, so there is no reply to press Continue on. */
+export function askToStopRun(t: TFunction, r: Pick<Routine, "name" | "state">, onConfirm: () => void) {
+  confirmAction({
+    ...(r.state === "usage_paused"
+      ? { title: t("mobile.ai.dontRunTitle"), text: t("mobile.ai.dontRunText") }
+      : { title: t("mobile.taskManager.stopTitle", { title: r.name }) }),
+    action: t(stopWordsKey(r)),
+    onConfirm,
+  });
+}
+
 /** Pause, resume, run, stop and the one-tap fixes: one place for the toasts they say (as the web's). */
 export function useRoutineControls(r: Routine) {
   const { t } = useTranslation();
@@ -249,14 +277,31 @@ export function useRoutineControls(r: Routine) {
       ),
     run: () => action.mutate({ type: "run", id: r.id }, { onSuccess: successHaptic, onError: failed }),
     stop: () =>
+      askToStopRun(t, r, () =>
+        action.mutate(
+          { type: "stop", id: r.id },
+          {
+            onSuccess: () =>
+              say(t(r.state === "usage_paused" ? "routines.usagePause.canceledToast" : "routines.stoppedToast")),
+            onError: failed,
+          },
+        ),
+      ),
+    /** "Voltar ao agente", or "Parar o teste" while it is tested (ADR 0317): its agent does every run again. */
+    undoScript: (testing: boolean) =>
       action.mutate(
-        { type: "stop", id: r.id },
+        { type: "undoScript", id: r.id },
         {
-          onSuccess: () =>
-            say(t(r.state === "usage_paused" ? "routines.usagePause.canceledToast" : "routines.stoppedToast")),
+          onSuccess: () => say(t(testing ? "routines.script.testStopped" : "routines.script.undone")),
           onError: failed,
         },
       ),
+    /** "Pode virar hábito" (ADR 0317), off by default: on, its agent may be asked for one; off, its habit stops at once. */
+    allowHabits: (allowed: boolean) =>
+      action.mutate({ type: "update", id: r.id, patch: { scriptsAllowed: allowed } }, { onError: failed }),
+    /** Its own model (ADR 0331); null: its agent's again. */
+    setModel: (model: string | null) =>
+      action.mutate({ type: "update", id: r.id, patch: { model } }, { onError: failed }),
     continueUsage: () =>
       action.mutate(
         { type: "continueUsage", id: r.id },
@@ -309,32 +354,26 @@ export function useRoutineMenu(
   const dir = useDirectory();
   const title = routineTitle(r);
   const remove = () =>
-    Alert.alert(
-      t("routines.deleteTitle", { name: title }),
-      t("common.joinSentences", {
+    confirmAction({
+      title: t("routines.deleteTitle", { name: title }),
+      text: t("common.joinSentences", {
         a: isRunning(r) ? t("routines.deleteBodyRunning") : t("routines.deleteBody"),
         b: t("common.cantUndo"),
       }),
-      [
-        { text: t("mobile.common.cancel"), style: "cancel" },
-        {
-          text: t("routines.deleteConfirm"),
-          style: "destructive",
-          onPress: () =>
-            action.mutate(
-              { type: "delete", id: r.id },
-              {
-                onSuccess: () => {
-                  successHaptic();
-                  toast({ title: t("routines.deleted") });
-                  onDeleted?.();
-                },
-                onError: failed,
-              },
-            ),
-        },
-      ],
-    );
+      action: t("routines.deleteConfirm"),
+      onConfirm: () =>
+        action.mutate(
+          { type: "delete", id: r.id },
+          {
+            onSuccess: () => {
+              successHaptic();
+              toast({ title: t("routines.deleted") });
+              onDeleted?.();
+            },
+            onError: failed,
+          },
+        ),
+    });
   const duplicate = () =>
     action.mutate(
       { type: "duplicate", id: r.id, name: t("routines.copyName", { name: r.name }) },
@@ -349,7 +388,10 @@ export function useRoutineMenu(
   const hookUrl = routineHookUrl(r);
   // The copy's word is copyText's to say (Android 13 and later say it themselves); a refusal is said everywhere.
   const copyWebhook = async () => {
-    const ok = await copyText(hookUrl ?? "", { confirm: () => toast({ title: t("routines.webhookCopied") }) });
+    const ok = await copyText(hookUrl ?? "", {
+      sensitive: true,
+      confirm: () => toast({ title: t("routines.webhookCopied") }),
+    });
     if (!ok) toast({ title: t("mobile.app.failed"), icon: "x" });
   };
   const items: HeaderMenuItem[] = [...first];
@@ -372,7 +414,7 @@ export function useRoutineMenu(
   // A copy is a new routine, its copier's: only for who may make one for its agent (`createsRoutinesFor`, ADR 0085
   // addendum of 2026-11-17), not for its creator alone, who still edits it.
   if (!widget && createsRoutinesFor(dir.agentById.get(r.agentId)))
-    items.push({ icon: "copy", sf: "plus.square.on.square", label: t("routines.duplicate"), onPress: duplicate });
+    items.push({ icon: "duplicate", sf: "plus.square.on.square", label: t("routines.duplicate"), onPress: duplicate });
   if (r.canManage && hookUrl)
     items.push({ icon: "link", sf: "link", label: t("routines.copyWebhook"), onPress: () => void copyWebhook() });
   if (r.canManage)

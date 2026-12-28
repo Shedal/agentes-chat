@@ -1,4 +1,4 @@
-import { useAuthConfig } from "@agenteschat/client";
+import { useAuthConfig, useLinksShown, useTakesBlocks } from "@agenteschat/client";
 import { showsAbout } from "@agenteschat/client/lib/about";
 import { markTerms, searchTerms } from "@agenteschat/client/lib/search-filters";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -10,7 +10,7 @@ import { GroupedHeader, GroupedList, GroupedRow, SearchField, useTheme } from "@
 import { router } from "@/ui/navigation";
 import { useAppIcon } from "../me/app-icon";
 import { useMePickers } from "../me/pickers";
-import { NoResults } from "../shared/FirstUse";
+import { NoMatch } from "../shared/FirstUse";
 import { PushedHeader } from "../shared/parts";
 import { usePersonalView } from "./hooks";
 import { type FoundSetting, findSettings, prepareSettings, type SettingEntry, settingsIndex } from "./settings-search";
@@ -24,12 +24,23 @@ export function useFoundSettings(q: string): FoundSetting[] {
   const { org } = useOrg();
   const { others } = usePersonalView();
   const icon = useAppIcon();
-  const about = showsAbout(useAuthConfig().data);
+  const server = useAuthConfig().data;
+  const about = showsAbout(server);
+  const contact = Boolean(server?.supportChat);
+  const feedback = server?.feedback === true;
   const appIcon = icon.supported && icon.icon !== null;
+  const links = useLinksShown() === true;
+  const takesBlocks = useTakesBlocks();
   const active = Boolean(q.trim());
   const index = useMemo(
-    () => (active ? prepareSettings(settingsIndex({ org, others, appIcon, about }), (key) => t(key)) : []),
-    [active, org, others, appIcon, about, t],
+    () =>
+      active
+        ? prepareSettings(
+            settingsIndex({ org, others, appIcon, about, contact, feedback, links, takesBlocks }),
+            (key) => t(key),
+          )
+        : [],
+    [active, org, others, appIcon, about, contact, feedback, links, takesBlocks, t],
   );
   return useMemo(() => findSettings(q, index), [q, index]);
 }
@@ -113,13 +124,7 @@ export function SettingsSearchScreen() {
             </View>
           ) : null,
         )}
-        {q.trim() && found.length === 0 ? (
-          <NoResults
-            title={t("mobile.find.nothing", { q: q.trim() })}
-            label={t("filters.clearSearch")}
-            onPress={() => setQ("")}
-          />
-        ) : null}
+        {q.trim() && found.length === 0 ? <NoMatch q={q} onClear={() => setQ("")} /> : null}
       </ScrollView>
     </View>
   );
