@@ -8,6 +8,7 @@ import {
   useIssueProjects,
 } from "@agenteschat/client";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
+import { dueLabel, upperFirst } from "@agenteschat/client/lib/format";
 import { pickableProjects } from "@agenteschat/client/lib/issue-projects";
 import { assigneeNames, PRIORITIES } from "@agenteschat/client/lib/issues";
 import { aiStateOf } from "@agenteschat/client/lib/no-ai";
@@ -17,17 +18,18 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { GROUPED_ROW, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, useToast } from "@/ui";
-import { router } from "@/ui/navigation";
 import { chooseAction, NEXT_FIELD, SettingsPage, useUnsavedGuard } from "../settings/parts";
 import { Face } from "../shared/Face";
 import { useDirectory, useErrorToast, useMeId, useOrgId } from "../shared/hooks";
 import { goBack, successHaptic } from "../shared/parts";
+import { SheetHostProvider, useSheet } from "../shared/SheetHost";
 import { overLimit, TextArea } from "../shared/TextArea";
-import { useWhoSeesLabel } from "../shared/WhoSees";
-import { columnOfIssue, DUE_CHOICES, type DueChoice, dueDateOf } from "./logic";
+import { useWhoSeesLabel, WhoWillSeeTray } from "../shared/WhoSees";
+import { columnOfIssue } from "./logic";
 import { ProjectDot, useColumnLabel } from "./parts";
-import { audienceReady, openTaskPick, type TaskPick } from "./pick";
+import { pickDue } from "./pick-due";
 import { useStartAgent } from "./useStartAgent";
+import { useTaskPicks } from "./useTaskPicks";
 
 const DESCRIPTION_LIMIT = { max: FIELD_LIMITS.issueDescription };
 const close = () => goBack("/issues");
@@ -37,13 +39,22 @@ const close = () => goBack("/issues");
  * (`SettingsPage`: a focused field scrolls clear of the keyboard on both systems, the bar over the keyboard walks
  * the fields): the title (the person taps it: the keyboard never comes up on its own), a description, who does it
  * (several at once, ADR 0188; the first agent picked is asked right away, as on the web: it starts and the status moves
- * on its own), its project, the priority, the due date and who sees it. Who does it, the project and who sees it are
- * picked on their own pushed screen (`TaskPickScreen`), the priority and the due date in the app's menu of choices:
- * nothing opens inside the form. From a board column's "+" (`column`), it goes in that column; from a
- * project's tasks (`project`), it starts in that project; from an agent (`agent`), with it on the task.
+ * on its own), its project, the priority, the due date and who sees it, each picked where it is pressed. From a board
+ * column's "+" (`column`), it goes in that column; from a project's tasks (`project`), it starts in that project; from
+ * an agent (`agent`), with them on the task.
  */
 export function NewIssueForm() {
-  const { t } = useTranslation();
+  return (
+    <SheetHostProvider>
+      <TaskForm />
+    </SheetHostProvider>
+  );
+}
+
+function TaskForm() {
+  const { t, i18n } = useTranslation();
+  const sheet = useSheet();
+  const locale = i18n.language;
   const toast = useToast();
   const failed = useErrorToast();
   const dir = useDirectory();
@@ -66,11 +77,11 @@ export function NewIssueForm() {
   const who: Actor[] =
     picked ?? (from.agent && dir.agentById.has(from.agent) ? [{ type: "agent", id: from.agent }] : []);
   const [priority, setPriority] = useState<IssuePriority>("normal");
-  const [due, setDue] = useState<DueChoice>("none");
+  const [due, setDue] = useState<string | null>(null);
   const [audience, setAudience] = useState<AudienceChoice>(EVERYONE);
   const seesLabel = useWhoSeesLabel();
-  const ready =
-    title.trim().length > 0 && !overLimit(text, DESCRIPTION_LIMIT) && !action.isPending && audienceReady(audience);
+  const { pickWho, pickProject } = useTaskPicks();
+  const ready = title.trim().length > 0 && !overLimit(text, DESCRIPTION_LIMIT) && !action.isPending;
   // A back swipe with a task half written asks first, as the web's dialog keeps it from a stray click.
   const leave = useUnsavedGuard(title.trim() !== "" || text.trim() !== "");
   const whoName = (a: Actor | null) =>
@@ -90,7 +101,7 @@ export function NewIssueForm() {
           description: text.trim(),
           assignees: who.filter((a) => a !== starter),
           priority,
-          dueDate: dueDateOf(due),
+          dueDate: due,
           ...(project ? { projectId: project.id } : {}),
           audience,
         },
@@ -116,12 +127,6 @@ export function NewIssueForm() {
     );
   };
 
-  // A field with many choices is picked on its own pushed screen; a short fixed list (priority, due date) in the
-  // app's menu of choices, its row marked as one.
-  const pickOn = (pick: TaskPick) => {
-    openTaskPick(pick);
-    router.push("/issues/pick");
-  };
   const pickPriority = () =>
     chooseAction(
       t("issues.form.priority"),
@@ -132,16 +137,10 @@ export function NewIssueForm() {
       })),
       t("common.cancel"),
     );
-  const pickDue = () =>
-    chooseAction(
-      t("mobile.issues.form.due"),
-      DUE_CHOICES.map((d) => ({
-        label: t(`mobile.issues.form.dueChoice.${d}`),
-        checked: d === due,
-        onPress: () => setDue(d),
-      })),
-      t("common.cancel"),
-    );
+  const askDue = async () => {
+    const day = await pickDue(t, due);
+    if (day !== undefined) setDue(day);
+  };
   return (
     <SettingsPage
       title={t("mobile.issues.form.title")}
@@ -183,8 +182,8 @@ export function NewIssueForm() {
               leading={only ? <Face who={only} size={GROUPED_ROW.lead} live={false} /> : undefined}
               icon={only ? undefined : "agent"}
               value={whoRole || undefined}
-              chevron
-              onPress={() => pickOn({ what: "who", value: who, apply: setPicked })}
+              menu
+              onPress={() => void pickWho(who, setPicked)}
             />
           </GroupedList>
           {starter ? (
@@ -204,11 +203,11 @@ export function NewIssueForm() {
             ) : null}
             {projects.length > 0 ? (
               <GroupedRow
-                leading={<ProjectDot color={project?.color} />}
+                logo={<ProjectDot color={project?.color} />}
                 label={t("issues.projects.label")}
                 value={project?.name ?? t("issues.projects.none")}
-                chevron
-                onPress={() => pickOn({ what: "project", value: project, apply: setProjectId })}
+                menu
+                onPress={() => void pickProject(project, setProjectId)}
               />
             ) : null}
             <GroupedRow
@@ -221,17 +220,19 @@ export function NewIssueForm() {
             <GroupedRow
               icon="clock"
               label={t("mobile.issues.form.due")}
-              value={t(`mobile.issues.form.dueChoice.${due}`)}
+              value={due ? upperFirst(dueLabel(t, locale, due), locale) : t("mobile.issues.form.dueChoice.none")}
               menu
-              onPress={pickDue}
+              onPress={() => void askDue()}
             />
             <GroupedRow
               icon={audience.mode === "everyone" ? "globe" : "lock"}
               label={t("whoSees.label")}
               value={seesLabel(audience)}
               wholeValue
-              chevron
-              onPress={() => pickOn({ what: "sees", value: audience, apply: setAudience })}
+              menu
+              onPress={() =>
+                sheet.open(<WhoWillSeeTray title={t("whoSees.taskTitle")} value={audience} apply={setAudience} />)
+              }
             />
           </GroupedList>
         </View>

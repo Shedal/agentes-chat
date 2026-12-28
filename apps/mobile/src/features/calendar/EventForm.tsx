@@ -20,14 +20,14 @@ import {
 } from "@agenteschat/client/lib/calendar-form";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
-import { formatWallTime, toYmd } from "@agenteschat/client/lib/format";
+import { formatWallTime } from "@agenteschat/client/lib/format";
 import { workDuration } from "@agenteschat/client/lib/long-work";
 import { can } from "@agenteschat/client/lib/permissions";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { browserTimezone, zoneDisplayName } from "@agenteschat/client/lib/routines";
 import { eventMeeting, LOCATION_MAX } from "@agenteschat/ui/meeting-link";
 import { useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
@@ -40,14 +40,13 @@ import {
   GroupedRow,
   type IconName,
   PressScale,
-  Sheet,
   SkeletonList,
   Text,
   useSystemText,
   useTheme,
   useToast,
 } from "@/ui";
-import { goBack, router } from "@/ui/navigation";
+import { goBack } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
 import { useCallsAvailable, useMeetingWays } from "../calls/queries";
 import { ZoneSheet } from "../me/AccountPage";
@@ -56,25 +55,34 @@ import { chooseAction, NEXT_FIELD, SettingsPage, useUnsavedGuard } from "../sett
 import { Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useMeId } from "../shared/hooks";
-import { pickOne } from "../shared/PickerSheet";
+import { pickOne, pickSeveral } from "../shared/PickerSheet";
 import { successHaptic } from "../shared/parts";
+import { actorKey, actorOf, actorOption, inGroup, sameActor } from "../shared/pick-options";
 import { overLimit, TextArea } from "../shared/TextArea";
-import { DayPick } from "./DayPick";
-import { useListedEvent } from "./EventScreen";
-import { useCallPlaces } from "./hooks";
+import { pickDay } from "./DayPick";
+import { useCallPlaces, useListedEvent } from "./hooks";
 import { KindIcon } from "./KindIcon";
-import { dayOfYmd, isSeries, offersLodi, repeatWord, seriesOf, shortDate, whereText } from "./logic";
-import { closePeoplePick, openPeoplePick, sameActor } from "./people-pick";
+import {
+  dayOfYmd,
+  isSeries,
+  minutesOf,
+  newEventFields,
+  offersLodi,
+  repeatWord,
+  seriesOf,
+  shortDate,
+  whereText,
+} from "./logic";
 
 const DESCRIPTION_LIMIT = { max: FIELD_LIMITS.eventDescription };
 const BACK = "/calendar";
 /** The icon of where it is held. */
 const ICON = 22;
 
-/** "Novo evento", pushed from the calendar's "+" (`?day=`: the day chosen under the month). */
+/** "Novo evento", from the calendar's "+" (`?day=`: the day in sight) or an hour of it held (`?at=`: "09:30"). */
 export function NewEventRoute() {
-  const { day } = useLocalSearchParams<{ day?: string }>();
-  return <EventForm event={null} day={dayOfYmd(day) ?? new Date()} />;
+  const { day, at } = useLocalSearchParams<{ day?: string; at?: string }>();
+  return <EventForm event={null} day={dayOfYmd(day) ?? new Date()} at={minutesOf(at)} />;
 }
 
 /** "Editar evento", pushed from an event's page: the event read from the list's range (`key`, `from`, `to`). */
@@ -101,7 +109,16 @@ export function EditEventRoute() {
  * with calls); the rest folded. A Google Meet or Teams link this server can send the coordinator to brings its switch,
  * off at first. Edits and series choices use the same rules as the web.
  */
-export function EventForm({ event, day }: { event: CalendarEvent | null; day: Date }) {
+export function EventForm({
+  event,
+  day,
+  at = null,
+}: {
+  event: CalendarEvent | null;
+  day: Date;
+  /** The minutes of the day a new one starts at, when they were chosen already. */
+  at?: number | null;
+}) {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
   const toast = useToast();
@@ -111,15 +128,9 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
   const meId = useMeId();
   const { orgId, org } = useOrg();
   const action = useCalendarAction(orgId);
-  // A new event starts on the next half hour of today, or at 09:00 on another day; 30 minutes long.
   const [fields, setFields] = useState(() => {
     const zone = browserTimezone() || (meId && dir.memberById.get(meId)?.timezone) || "UTC";
-    if (event) return eventFields(event, zone);
-    const now = new Date();
-    const next = Math.ceil((now.getHours() * 60 + now.getMinutes() + 1) / 30) * 30;
-    const minutes = toYmd(day) === toYmd(now) && next < 24 * 60 ? next : 9 * 60;
-    const start = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, minutes);
-    return eventFields({ start, end: new Date(start.getTime() + 30 * 60_000) }, zone);
+    return event ? eventFields(event, zone) : newEventFields({ day, at, zone });
   });
   const set = (patch: Partial<EventFields>) => setFields((prev) => ({ ...prev, ...patch }));
   const { title, location, description, allDay, startDay, endDay, startTime, endTime, people, callIn } = fields;
@@ -147,7 +158,6 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
     title.trim().length > 0 && duration > 0 && !overLimit(description, DESCRIPTION_LIMIT) && !action.isPending;
   const [opened] = useState(() => JSON.stringify(fields));
   const leave = useUnsavedGuard(JSON.stringify(fields) !== opened);
-  useEffect(() => () => closePeoplePick(), []);
 
   const submit = () => {
     if (!ready) return;
@@ -199,10 +209,15 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
     }).then((key) => {
       if (key !== null) options[Number(key)]?.onPress();
     });
-  // `n`: each opening starts on the month of the day it changes.
-  const [picking, setPicking] = useState({ day: "start" as "start" | "end", open: false, n: 0 });
-  const pickDay = (day: "start" | "end") => setPicking((p) => ({ day, open: true, n: p.n + 1 }));
-  const closeDays = () => setPicking((p) => ({ ...p, open: false }));
+  const pickStartDay = async () => {
+    const picked = await pickDay({ title: t("calendar.form.startDate"), value: dayOfYmd(startDay) ?? day });
+    if (picked) setFields((prev) => moveEventStart(prev, { startDay: picked }));
+  };
+  const pickEndDay = async () => {
+    const min = dayOfYmd(startDay) ?? day;
+    const picked = await pickDay({ title: t("calendar.form.endDate"), value: dayOfYmd(endDay) ?? min, min });
+    if (picked) set({ endDay: picked });
+  };
   const dayWord = (ymd: string) => shortDate(locale, dayOfYmd(ymd) ?? new Date());
   const hourWord = (hhmm: string) => formatWallTime(locale, hhmm);
   const timeList = (current: string) => (HALF_HOURS.includes(current) ? HALF_HOURS : [...HALF_HOURS, current].sort());
@@ -234,10 +249,32 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
         onPress: () => set({ rule: repeatEvent(rule, p) }),
       })),
     );
-  const addPeople = () => {
-    openPeoplePick({ value: people, organizer: event?.createdBy, apply: (people) => set({ people }) });
-    router.push("/calendar/people" as never);
-  };
+  // Whoever made it is always in it, even while someone else edits it: they aren't among the ones to pick.
+  const organizer: Actor | null = event?.createdBy ?? (meId ? { type: "person", id: meId } : null);
+  const others = <T extends { name: string }>(type: Actor["type"], all: T[], idOf: (one: T) => string) =>
+    all
+      .filter((one) => !organizer || !sameActor(organizer, { type, id: idOf(one) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  const addPeople = () =>
+    void pickSeveral({
+      title: t("calendar.form.participants"),
+      options: [
+        ...inGroup(
+          t("calendar.filter.person"),
+          others("person", [...dir.memberById.values()], (m) => m.userId).map((m) =>
+            actorOption({ type: "person", id: m.userId }, m.name, m.handle ? `@${m.handle}` : null),
+          ),
+        ),
+        ...inGroup(
+          t("calendar.filter.agent"),
+          others("agent", [...dir.agents], (a) => a.id).map((a) =>
+            actorOption({ type: "agent", id: a.id }, a.name, a.role),
+          ),
+        ),
+      ],
+      values: people.map(actorKey),
+      apply: (keys) => set({ people: keys.map(actorOf) }),
+    });
   const pickCall = async () => {
     const icon = (ch: Channel): IconName => (ch.voice ? "sound" : ch.visibility === "private" ? "lock" : "hash");
     const picked = await pickOne({
@@ -264,11 +301,11 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
   const override = event?.seriesId && event.seriesId !== event.id;
 
   const startChips: WhenChip[] = [
-    { key: "day", label: dayWord(startDay), onPress: () => pickDay("start") },
+    { key: "day", label: dayWord(startDay), onPress: () => void pickStartDay() },
     ...(allDay ? [] : [{ key: "time", label: hourWord(startTime), onPress: pickStartTime }]),
   ];
   const endChips: WhenChip[] = [
-    { key: "day", label: dayWord(endDay), onPress: () => pickDay("end") },
+    { key: "day", label: dayWord(endDay), onPress: () => void pickEndDay() },
     ...(allDay ? [] : [{ key: "time", label: hourWord(endTime), onPress: pickEndTime }]),
   ];
 
@@ -356,7 +393,7 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
           {calls && !callIn && !meeting ? (
             <GroupedRow
               key="pickCall"
-              accent
+              icon="call"
               label={t("mobile.calendar.callInChannel")}
               onPress={() => void pickCall()}
             />
@@ -378,7 +415,7 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
                   }}
                 />
               ))}
-            <GroupedRow key="add" accent label={t("mobile.calendar.addPeople")} onPress={addPeople} />
+            <GroupedRow key="add" icon="plus" label={t("mobile.calendar.addPeople")} onPress={addPeople} />
             {lodiSwitch ? (
               <GroupedRow
                 key="lodi"
@@ -424,7 +461,7 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
           </GroupedList>
         ) : (
           <GroupedList>
-            <GroupedRow key="more" accent label={t("common.more")} onPress={() => setMore(true)} />
+            <GroupedRow key="more" icon="more" label={t("common.more")} onPress={() => setMore(true)} />
           </GroupedList>
         )}
       </View>
@@ -438,20 +475,6 @@ export function EventForm({ event, day }: { event: CalendarEvent | null; day: Da
           setShowZone(false);
         }}
       />
-      <Sheet open={picking.open} onClose={closeDays}>
-        <DayPick
-          key={picking.n}
-          title={t(picking.day === "start" ? "calendar.form.startDate" : "calendar.form.endDate")}
-          value={dayOfYmd(picking.day === "start" ? startDay : endDay) ?? day}
-          {...(picking.day === "end" ? { min: dayOfYmd(startDay) ?? undefined } : {})}
-          onPick={(picked) => {
-            const ymd = toYmd(picked);
-            if (picking.day === "start") setFields(moveEventStart(fields, { startDay: ymd }));
-            else set({ endDay: ymd });
-            closeDays();
-          }}
-        />
-      </Sheet>
     </SettingsPage>
   );
 }
@@ -497,7 +520,7 @@ function WhenRow({ label, chips }: { label: string; chips: readonly WhenChip[] }
 
 const styles = StyleSheet.create({
   // Under the page's own 4 pt top: the groups 8 under the bar, 12 apart.
-  fields: { paddingTop: SPACE[1], gap: SPACE[3] },
+  fields: { paddingTop: SPACE[4], gap: SPACE[3] },
   // The mark of the service a pasted link opens, before the field: the rows' own side.
   place: { flexDirection: "row", alignItems: "center" },
   placeField: { flex: 1, minWidth: 0 },

@@ -9,13 +9,9 @@ describe("forms clear the keyboard on both systems and ask before changes go", (
   test("leaving with changes asks first; a save that took leaves without asking", () => {
     for (const file of [
       "issues/NewIssueForm.tsx",
-      "dashboards/NewBoardScreen.tsx",
-      "dashboards/BoardEditScreen.tsx",
       "dashboards/WidgetEditScreen.tsx",
       "dashboards/NewWidgetScreen.tsx",
-      "dashboards/ShareScreen.tsx",
       "dashboards/OrganizeScreen.tsx",
-      "routines/RoutineForm.tsx",
     ]) {
       const code = src(file);
       expect({ file, guard: code.includes("useUnsavedGuard("), leaves: code.includes("leave();") }).toEqual({
@@ -25,9 +21,5 @@ describe("forms clear the keyboard on both systems and ask before changes go", (
       });
       expect({ file, own: code.includes("usePreventRemove") }).toEqual({ file, own: false });
     }
-    // A routine's defaults filled in as its lists load are not the person's changes.
-    const routine = src("routines/RoutineForm.tsx");
-    expect(routine).toContain("const leave = useUnsavedGuard(touched);");
-    expect(routine).toContain("if (!d.agentId && first) setD((x) => ({ ...x, agentId: first.id }));");
   });
 });

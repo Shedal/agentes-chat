@@ -2,13 +2,23 @@ import { type ReactNode, useMemo } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import Animated, { type SharedValue, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { progress } from "@/lib/parallax";
-import { type HeaderAction, PAGE_X, PageChips, Text, useReducedMotion, useTheme } from "@/ui";
+import {
+  type HeaderAction,
+  haptics,
+  InlineIcon,
+  PAGE_X,
+  PageChips,
+  PressScale,
+  Text,
+  useReducedMotion,
+  useTheme,
+} from "@/ui";
 import { BarGround } from "@/ui/BarFade";
 import { CoverBarBackdrop, useCoverScroll } from "@/ui/cover";
 import { chatScrollAnchor } from "@/ui/EdgeBlur";
 import { usePane, useReadableSide } from "@/ui/pane";
 import { SPACE } from "@/ui/rhythm";
-import { PushedHeader } from "./parts";
+import { type HeaderWordAction, PushedHeader } from "./parts";
 import { usePageBar } from "./usePageBar";
 
 const IOS = Platform.OS === "ios";
@@ -48,21 +58,35 @@ export function usePaper(moved?: SharedValue<number>) {
   return { paper, onScroll };
 }
 
+/** A title that names one of several (a board among the workspace's): a press on it lists them. */
+export interface TitleSwitch {
+  /** What the press does, said after the title. */
+  label: string;
+  onPress: () => void;
+}
+
 /**
- * The page's title and its facts (`PageChip`), at the top of what scrolls. `wide`: what is under it runs from one side
- * of a large screen to the other (a grid), and so it starts at the page's own edge there too.
+ * The page's title and its facts (`PageChip`), at the top of what scrolls. `line`: whose it is or where it stands, in
+ * one quiet line under the title. `switcher`: the title names one of several, with a chevron at its end. `wide`: what
+ * is under it runs from one side of a large screen to the other (a grid), and so it starts at the page's own edge there
+ * too.
  */
 export function PaperHead({
   paper,
   title,
+  line,
+  switcher,
   chips,
   wide = false,
 }: {
   paper: Paper;
   title: string;
+  line?: string | undefined;
+  switcher?: TitleSwitch | undefined;
   chips?: ReactNode;
   wide?: boolean;
 }) {
+  const { colors } = useTheme();
   const readable = useReadableSide();
   const side = wide ? PAGE_X : PAGE_X + readable;
   const { bar, gone } = paper;
@@ -73,10 +97,34 @@ export function PaperHead({
         style={{ paddingHorizontal: side }}
         onLayout={({ nativeEvent: { layout } }) => gone.set(layout.y + layout.height - bar)}
       >
-        <Text variant="display2" accessibilityRole="header">
-          {title}
-        </Text>
+        {switcher ? (
+          <PressScale
+            haptic={false}
+            fill={false}
+            onPress={() => {
+              haptics.selection();
+              switcher.onPress();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`${title}, ${switcher.label}`}
+            style={styles.switcher}
+          >
+            <Text variant="display2">
+              {title}
+              <InlineIcon name="chev" variant="display2" color={colors.muted} after />
+            </Text>
+          </PressScale>
+        ) : (
+          <Text variant="display2" accessibilityRole="header">
+            {title}
+          </Text>
+        )}
       </View>
+      {line ? (
+        <Text variant="small" tone="muted" style={[styles.line, { paddingHorizontal: side }]}>
+          {line}
+        </Text>
+      ) : null}
       {chips ? (
         <View style={styles.chips}>
           <PageChips wide={wide}>{chips}</PageChips>
@@ -94,6 +142,14 @@ export function PaperAnchor() {
   return usePane() ? null : chatScrollAnchor;
 }
 
+/** What a page's bar holds at its end (`PushedHeader`): its buttons, the word that saves it, a view of its own. */
+export interface PaperBarEnd {
+  actions?: HeaderAction[] | undefined;
+  action?: HeaderWordAction | undefined;
+  /** In place of `actions`: a face, a spinner. */
+  right?: ReactNode;
+}
+
 /**
  * The page's bar: the way back, its buttons, its title once the large one is under it, and the ground it takes when
  * something scrolls there. `always`: a page whose content has no title of its own (a drawing that runs to the screen's
@@ -104,15 +160,16 @@ export function PaperBar({
   paper,
   title,
   actions,
+  action,
+  right,
   always = false,
   joined = false,
 }: {
   paper: Paper;
   title: string;
-  actions?: HeaderAction[] | undefined;
   always?: boolean;
   joined?: boolean;
-}) {
+} & PaperBarEnd) {
   const { colors } = useTheme();
   const { row, end: endRoom } = usePageBar();
   const reduced = useReducedMotion();
@@ -122,7 +179,7 @@ export function PaperBar({
     const k = always ? 1 : end > 0 ? progress(y.get(), end - TAKES, end) : 0;
     return { opacity: k, transform: [{ translateY: reduced ? 0 : (1 - k) * FROM_UNDER }] };
   }, [y, gone, always, reduced]);
-  const end = endRoom(actions?.length ?? 0);
+  const end = endRoom((actions?.length ?? 0) + (right ? 1 : 0), action?.label);
   return (
     <>
       {IOS || joined ? (
@@ -149,7 +206,14 @@ export function PaperBar({
         </Text>
         <View style={[styles.after, { width: end }]} />
       </Animated.View>
-      <PushedHeader title="" plate solid={false} {...(actions ? { actions } : {})} />
+      <PushedHeader
+        name={title}
+        plate
+        solid={false}
+        right={right}
+        {...(actions ? { actions } : {})}
+        {...(action ? { action } : {})}
+      />
     </>
   );
 }
@@ -158,6 +222,9 @@ export function PaperBar({
 const BACK_ROOM = IOS ? 72 : 64;
 
 const styles = StyleSheet.create({
+  // As wide as its words, so what is pressed is what is read.
+  switcher: { alignSelf: "flex-start", maxWidth: "100%" },
+  line: { marginTop: SPACE[1] },
   chips: { marginTop: SPACE[4] },
   small: { position: "absolute", left: 0, right: 0, flexDirection: "row", alignItems: "center" },
   // On the iPhone the title stands in the bar's middle while it fits there, then gives up the room before it first. As

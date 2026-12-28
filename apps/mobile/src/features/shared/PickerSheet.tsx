@@ -1,5 +1,4 @@
 import { markTerms } from "@agenteschat/client/lib/search-filters";
-import { matchesWords } from "@agenteschat/ui/search";
 import { ImageFormat } from "@shopify/react-native-skia";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -27,6 +26,7 @@ import {
   type Tray,
   takeTouch,
   trayInFront,
+  useSheetWay,
   useTheme,
 } from "@/ui";
 import { useRowDirectory } from "../chat/row-data";
@@ -36,7 +36,7 @@ import { useColors } from "./hooks";
 import { agentLook } from "./logic";
 import { ActionList, useLatest } from "./parts";
 import { menuOf } from "./picker-menu";
-import { sectionsOf } from "./picker-sections";
+import { groupsMatching, pickedFirst, sectionsOf, startOf } from "./picker-sections";
 import { setSheetUp } from "./sheet-up";
 import { useSteadyHeight } from "./steady";
 
@@ -84,6 +84,8 @@ export interface PickAsk {
   value?: string | null | undefined;
   /** A search field over the list; on its own from `SEARCH_FROM` options. */
   search?: boolean | undefined;
+  /** What is said in the list's place while there is nothing to pick. */
+  none?: string | undefined;
   /** A switch under the options that changes what a pick does ("Para todos os agentes do workspace"), off at first. */
   toggle?: { label: string; onChange: (on: boolean) => void } | undefined;
   /** The one in use lit and in semibold instead of a check (the AI choice's selects: no column of checks). */
@@ -92,6 +94,18 @@ export interface PickAsk {
   question?: boolean | undefined;
   /** The options are things to do, which may open something of their own: a sheet's pick is told once that is gone. */
   acts?: boolean | undefined;
+  /** What one picks from isn't a list (a month's days): drawn by the caller, its head too, with no `options`. */
+  draw?: ((pick: (key: string) => void) => ReactNode) | undefined;
+}
+
+export interface SeveralAsk extends Pick<PickAsk, "title" | "note" | "options" | "search" | "none"> {
+  /** The ones picked as it opens. */
+  values: readonly string[];
+  /**
+   * A touch, which counts at once: the ones picked from now on, and the ones before it. Refused (it answers a promise
+   * that fails), the touch is taken back.
+   */
+  apply: (keys: string[], was: string[]) => unknown;
 }
 
 const ANDROID = Platform.OS === "android";
@@ -123,7 +137,12 @@ const MENU_FACE = 28;
 const MENU_FACE_PX = 84;
 const facesDrawn = new Map<string, string | undefined>();
 
-type Pending = PickAsk & { mode: "pick" | "actions"; done: (key: string | null) => void };
+type Pending = PickAsk & {
+  mode: "pick" | "actions" | "several";
+  done: (key: string | null) => void;
+  /** Several at once: the ones picked as it opens, and what each touch does. */
+  several?: Pick<SeveralAsk, "values" | "apply"> | undefined;
+};
 
 /**
  * A pick in a sheet changes its row now. What one does waits for the sheet to be gone: it may present something, and
@@ -148,6 +167,21 @@ export function pickOne(ask: PickAsk): Promise<string | null> {
       return;
     }
     present({ ...ask, mode: "pick", done: resolve });
+  });
+}
+
+/**
+ * Several at once, on the same sheet as one choice: each touch checks an option or takes it off, and counts at once, so
+ * there is nothing to confirm. A long list has its search, and opens with the ones already picked first. Resolves once
+ * the person closes it.
+ */
+export function pickSeveral({ values, apply, ...ask }: SeveralAsk): Promise<void> {
+  return new Promise((resolve) => {
+    if (!present) {
+      resolve();
+      return;
+    }
+    present({ ...ask, several: { values, apply }, mode: "several", done: () => resolve() });
   });
 }
 
@@ -203,7 +237,7 @@ export function showActionSheet(
 }
 
 /** Whether a list is long enough to be searched, or said to be. */
-const searchedOf = (ask: Pending) => ask.mode === "pick" && (ask.search ?? ask.options.length >= SEARCH_FROM);
+const searchedOf = (ask: Pending) => ask.mode !== "actions" && (ask.search ?? ask.options.length >= SEARCH_FROM);
 
 /** Asked from inside a tray: its next page, gone back from as it is answered. A page left with no answer is a no. */
 function askIn(tray: Tray, ask: Pending) {
@@ -283,7 +317,8 @@ export function PickerHost() {
     };
     present = (next) => {
       const touch = takeTouch();
-      const rows = touch && menuOf(next, leadOf);
+      // A menu goes with its first pick: several are picked on the sheet.
+      const rows = touch && next.mode !== "several" ? menuOf(next, leadOf) : null;
       // A second ask while one shows: the first one is cancelled; an action still waiting for the last sheet to leave
       // runs now rather than under the new one.
       const last = current.current;
@@ -352,17 +387,56 @@ function PickList({
   const c = useColors();
   const [query, setQuery] = useState("");
   const [toggled, setToggled] = useState(false);
-  const { options } = ask;
+  const { options, several } = ask;
+  // The ones picked now, where several are: a touch shows at once.
+  const [many, setMany] = useState(several?.values ?? []);
+  // The last ones taken: what a touch refused goes back to.
+  const taken = useRef(many);
   const searchable = searchedOf(ask);
   const { style: tall, onLayout } = useSteadyHeight(steady && searchable);
   const typed = query.trim();
-  // Every typed word, accents and case aside, in the option's name or its line (as the app's other pickers search).
-  const shown = useMemo(
-    () =>
-      typed ? options.filter((o) => matchesWords(`${o.label} ${o.sub ?? ""} ${o.keywords ?? ""}`, typed)) : options,
-    [options, typed],
-  );
+  // A long list opens where the chosen one stands (an hour of the day), and at its top as soon as one searches.
+  const { startAt } = useSheetWay();
+  const begun = useRef(false);
+  const begin = (height: number) => {
+    if (begun.current) return;
+    begun.current = true;
+    const y = startOf(
+      options.findIndex((o) => o.key === ask.value),
+      options.length,
+      height,
+    );
+    if (y > 0) startAt?.(y);
+  };
+  const search = (words: string) => {
+    setQuery(words);
+    if (words.trim() !== typed) startAt?.(0);
+  };
+  // The ones it opened with lead a long list of several: who is in is seen without going through it.
+  const groups = useMemo(() => {
+    const all = sectionsOf(options);
+    return several && searchable ? pickedFirst(all, several.values) : all;
+  }, [options, several, searchable]);
+  const shown = useMemo(() => (typed ? groupsMatching(groups, typed) : groups), [groups, typed]);
   const live = options.length <= LIVE_UP_TO;
+  const picks = (key: string) => {
+    pickMade();
+    onPick(key);
+  };
+  const touch = (key: string) => {
+    if (!several) return picks(key);
+    if (!ANDROID) haptics.selection();
+    const next = many.includes(key) ? many.filter((k) => k !== key) : [...many, key];
+    setMany(next);
+    // The last touch says who is in: one refused with another after it is that one's to answer.
+    Promise.resolve(several.apply(next, [...many])).then(
+      () => {
+        taken.current = next;
+      },
+      () => setMany((now) => (now === next ? taken.current : now)),
+    );
+  };
+  if (ask.draw) return ask.draw(picks);
   const head = ask.title ? (
     <SheetTitle
       title={ask.title}
@@ -371,7 +445,7 @@ function PickList({
         searchable ? (
           <SearchField
             value={query}
-            onChangeText={setQuery}
+            onChangeText={search}
             onFocus={() => onTyping?.(true)}
             onBlur={() => onTyping?.(false)}
             placeholder={t("mobile.search.placeholder")}
@@ -399,10 +473,7 @@ function PickList({
             ...(ask.value != null && o.key === ask.value
               ? { trailing: <Icon name="check" size={CHECK} color={c.ink} /> }
               : {}),
-            onPress: () => {
-              pickMade();
-              onPick(o.key);
-            },
+            onPress: () => picks(o.key),
           }))}
         />
       </>
@@ -410,13 +481,19 @@ function PickList({
   return (
     <>
       {head}
-      <View style={[styles.list, tall]} {...(onLayout ? { onLayout } : {})}>
-        {sectionsOf(shown).map((group) => (
+      <View
+        style={[styles.list, tall]}
+        onLayout={(e) => {
+          onLayout?.(e);
+          begin(e.nativeEvent.layout.height);
+        }}
+      >
+        {shown.map((group) => (
           <Fragment key={group.key}>
             {group.title ? <GroupedHeader>{group.title}</GroupedHeader> : null}
             <GroupedList>
               {group.options.map((o) => {
-                const picked = ask.value != null && o.key === ask.value;
+                const picked = several ? many.includes(o.key) : ask.value != null && o.key === ask.value;
                 const lead = o.leading;
                 return (
                   <GroupedRow
@@ -442,13 +519,10 @@ function PickList({
                           ? { leading: lead.node }
                           : {})}
                     danger={Boolean(o.destructive)}
-                    {...(ask.lit ? { selected: picked } : { checked: picked })}
+                    {...(ask.lit ? { selected: picked } : { checked: picked, many: Boolean(several) })}
                     faint={Boolean(o.disabled)}
                     disabled={Boolean(o.disabled)}
-                    onPress={() => {
-                      pickMade();
-                      onPick(o.key);
-                    }}
+                    onPress={() => touch(o.key)}
                   />
                 );
               })}
@@ -457,7 +531,7 @@ function PickList({
         ))}
         {shown.length === 0 ? (
           <Text variant="subhead" tone="muted" style={styles.empty}>
-            {t("common.noMatch", { q: typed })}
+            {typed ? t("common.noMatch", { q: typed }) : ask.none}
           </Text>
         ) : null}
       </View>
