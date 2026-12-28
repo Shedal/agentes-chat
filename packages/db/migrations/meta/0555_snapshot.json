@@ -1,5 +1,5 @@
 {
-  "id": "df83271d-fd11-4b6d-bc82-3f50e9b51611",
+  "id": "f28cdb92-6657-4514-8f82-5a3e4051e65e",
   "prevId": "36d0ffd7-0b99-4e66-bff7-c98b9fd25e86",
   "version": "7",
   "dialect": "postgresql",
@@ -1778,12 +1778,6 @@
         "context_tokens": {
           "name": "context_tokens",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "native_delegation": {
-          "name": "native_delegation",
-          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },
@@ -22755,6 +22749,12 @@
         },
         "snoozed_until": {
           "name": "snoozed_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "alerted_at": {
+          "name": "alerted_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

@@ -84,6 +84,20 @@ export const goneReply = ({ media: _, ...ref }: ReplyRef): ReplyRef => ({
   deleted: true,
 });
 
+/**
+ * What the words of a message going again (`retryAnswer`) take with them into `threadId` (null = the main timeline): the
+ * message it answers, unless the server would refuse it there (deleted, or outside that thread), and where its quoted
+ * passages are from.
+ */
+export function sentWith(meta: Record<string, unknown> | undefined, threadId: string | null): Record<string, unknown> {
+  const answers = replyOf(meta);
+  const inPlace = !threadId || answers?.messageId === threadId || answers?.threadId === threadId;
+  return {
+    ...(answers && !answers.deleted && inPlace ? { replyTo: answers } : {}),
+    ...(Array.isArray(meta?.quotes) ? { quotes: meta.quotes } : {}),
+  };
+}
+
 /** The optimistic `meta` of a message being sent (the server writes the real one). */
 export function localMeta(quote: Message | null, authorName: string, files: ArtifactRef[]): Record<string, unknown> {
   const meta: Record<string, unknown> = {};
