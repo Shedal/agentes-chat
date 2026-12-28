@@ -25,6 +25,7 @@ import {
 import { isIdHandle } from "@agenteschat/ui/names";
 import type { ArchiveChoices, ArchiveHandover } from "./agent-handover";
 import { addressForNewAgent, renameInboxes } from "./agent-mail/addresses";
+import { unansweredGroup } from "./agent-mail/limits";
 import { type AgentAppearance, type AppearanceInput, setAgentAppearance } from "./appearance";
 import { dropAgentRules } from "./approval-rules";
 import { cancelAgentApprovals, publishApproval, releaseUnasked } from "./approvals";
@@ -58,6 +59,7 @@ import { modelInfoFor, usableCredentialRow } from "./credentials";
 import { ConflictError, ForbiddenError, isUniqueViolation, NotFoundError, ValidationError } from "./errors";
 import { publishAgentsChanged, publishListChanged } from "./events";
 import type { CommandApproval } from "./missions";
+import { resolveNotifications } from "./notifications";
 import { recordOperatorEvent } from "./operator-events";
 import { can, getMembership, type Membership, requireActiveMembership, requirePermission } from "./organizations";
 import { productEvent } from "./product-events";
@@ -934,9 +936,9 @@ export async function editAgent(
   // Who talks to an archived agent, who edits it and its look stay as they were (`setAgentAudience`).
   if (theirs && agent.archivedAt) throw new NotFoundError("Agent not found");
   if ((audience || editors) && !ownsOrManagesAgent(agent, actorId, membership))
-    throw new ForbiddenError("Only the agent's owner or an admin can change who talks to it");
+    throw new ForbiddenError("Only the agent's owner or an admin can change who talks to the agent");
   if (appearance !== undefined && !ownsOrManagesAgent(agent, actorId, membership))
-    throw new ForbiddenError("Only the agent's owner or an admin can change its look");
+    throw new ForbiddenError("Only the agent's owner or an admin can change the agent's look");
   const events = holdEvents(deps.pubsub);
   const checked = true;
   let saved: Agent | undefined;
@@ -1046,6 +1048,7 @@ export async function archiveAgent(
   await stopAgentUsageWaits({ db, pubsub }, orgId, agentId).catch(() => null);
   const { announceTasks } = await import("./issues");
   await announceTasks({ db, pubsub }, orgId, done.tasks).catch(() => null);
+  await resolveNotifications({ db, pubsub }, orgId, { groupKey: unansweredGroup(agentId) }).catch(() => null);
   // The routines nobody took can't run: they read as paused now, and a person may still pause, edit or delete them.
   const { pauseRoutinesOf } = await import("./routine-firing");
   const kept = await pauseRoutinesOf({ db, pubsub }, orgId, { agentId }).catch(() => 0);
@@ -1110,7 +1113,7 @@ export async function listAgents(db: Database, actorId: string, orgId: string): 
 }
 
 /** An agent, archived or not; null for a deleted one (its tombstone only names what it left, `listFormerAgents`). */
-export async function getAgent(db: Database, orgId: string, agentId: string): Promise<Agent | null> {
+export async function getAgent(db: Executor, orgId: string, agentId: string): Promise<Agent | null> {
   const [agent] = await db
     .select()
     .from(agents)

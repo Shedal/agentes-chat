@@ -6,6 +6,7 @@ import {
   type Database,
   desc,
   eq,
+  gt,
   inArray,
   isNull,
   ne,
@@ -30,6 +31,7 @@ import { findsAgent, NO_PERSON, speakerFor, viaAgent } from "./audience";
 import { messageRoot, runAuthority, UUID } from "./authority";
 import { type BlockSpecReader, blockStateNotes } from "./block-state";
 import { isSandboxedBrain } from "./brains/types";
+import { draftLine, pagesLine, teamLine } from "./browser/page-ref";
 import { caches } from "./cache";
 import { summarizeScopes } from "./capabilities";
 import { peopleAllIn } from "./channels";
@@ -72,7 +74,7 @@ import { fileConversationBrief, liveRefLine } from "./live/conversation";
 import type { MachineCaller } from "./machine-hub";
 import { type TaskEnd, taskEndText } from "./machine-task-text";
 import { MACHINE_LIMITS } from "./machines";
-import { type MessageMedia, mediaOf } from "./media";
+import { isMediaAfterReply, type MessageMedia, mediaOf } from "./media";
 import { type DescribedMessage, describeMessages, messageLink } from "./message-links";
 import { relayedPersonMessage } from "./message-origin";
 import { postedBySql } from "./message-place";
@@ -81,6 +83,7 @@ import { type Message, type QuoteRef, type ReplyRef, unreachedNote } from "./mes
 import { missionBrief } from "./mission-brief";
 import { notebookPrompt } from "./notebook";
 import { handoffGuidance, missedCallText, noticeForOthers, noticeText } from "./notices";
+import { quietForPeople } from "./notification-producers";
 import { openApprovalsOf, openRequestsBlock, openRequestsOf } from "./open-requests";
 import { firingGivenOutside } from "./outside";
 import { askedFromOutside } from "./outsider";
@@ -130,16 +133,19 @@ import { REQUEST_SECRET_TOOL, SITE_SECRET_TTL_TEXT, secretStillHeld } from "./se
 import { type VoiceStatus, voiceStatusText } from "./speech-settings";
 import {
   allSurfaces,
+  forwardedThrough,
   replyInApp,
   SEND_VIEW_LINK_TOOL,
   SURFACE_SWITCH_COMMAND,
   SURFACE_UNDO_TOOL,
   type SurfaceConfig,
   surfaceById,
+  surfaceOfMessage,
   surfaceOn,
 } from "./surfaces/config";
-import { surfaceReaderOfRun, viaOfRun } from "./surfaces/deliveries";
+import { SURFACE_DELIVERY_KEEP_MS, SURFACE_TALK_KEEP_MS, surfaceReaderOfRun, viaOfRun } from "./surfaces/deliveries";
 import { placesBeside, surfaceWorkspaces } from "./surfaces/links";
+import { SURFACE_WINDOW_MS } from "./surfaces/nudge";
 import { outsideContextNote, promptName } from "./surfaces/outside-posts";
 import { SURFACE_PICTURE_LIMIT } from "./surfaces/pictures";
 import { SURFACE_QUESTION_OPTIONS } from "./surfaces/questions";
@@ -189,7 +195,7 @@ const ASK_ONLY_LINE_NEVER =
 const LOOK_FIRST_LINE =
   "- Be proactive. Before answering about code, bugs, data, errors or where something stands, look first with your tools (the repository, logs, errors, analytics, issues, memory, routines) and cite what you read (file and line, numbers, links). Reading never needs anyone's ok. If you asked the person something (a decision, a permission, 'want me to…?'), wait for their answer: end your turn there and don't go ahead as if they had said yes.";
 const DONE_BEFORE_LINE =
-  "- Before a task, look for how it was done before: your memory (# What you know) and `search_context` for the same or a similar task. Reuse what worked (the method, the address, a script on your computer) instead of working it out again.";
+  "- Before a task, look for how it was done before: your memory (# What you know) and `search_context` for the same or a similar task. Reuse what worked (the method, the address, a script on your computer) instead of working it out again. Not for one plain order with all it needs in the message (create a task, set a reminder, save a note): do it at once.";
 
 const READ_BACK_LINE =
   "- When a message builds on something you don't see explained above (a screenshot, 'this', 'the list', a plan you were following), read back first (`read_conversation`, `search_context`) instead of guessing.";
@@ -299,10 +305,10 @@ export const WORK_IN_BACKGROUND_LINE =
  * `say_now` listed. The result still goes in the reply; a quick answer gets no line first.
  */
 export const SAY_NOW_LINE =
-  "- Before work that takes more than a few seconds, make say_now your very first call: one short line on what you'll do, in the same response as your first work call, then work: your final message brings the result. Once per request, once when they correct or add to it mid-work, and per new phase of long work; never for a quick answer, nor with work_in_background (its `say` is that line).";
+  "- Before work that takes more than a few seconds, make say_now your very first call: one short line on what you'll do, in the same response as your first work call, then work: your final message brings the result. Once per request, once when they correct or add to it mid-work, and per new phase of long work; never for a quick answer or one plain order (a task, a reminder, a note), nor with work_in_background (its `say` is that line).";
 
 export const finishWhatYouStart = (followUp: boolean) =>
-  `- Before you end your turn, reread your reply. A promise or something left to check ('I'll send the numbers', 'vou checar de novo', 'I'll keep an eye on it'): do it now; a command of yours still running (tests, a build): wait for it: after your turn nobody hears how it ended. ${
+  `- Before you end your turn, reread your reply. A date they gave you to use that has already passed: do the work and add one line saying so. A promise or something left to check ('I'll send the numbers', 'vou checar de novo', 'I'll keep an eye on it'): do it now; a command of yours still running (tests, a build): wait for it: after your turn nobody hears how it ended. ${
     followUp
       ? "If it really waits on something outside you (a deploy, a reply, a later hour), set a follow_up."
       : "If it really has to wait, say what is left and what it waits on."
@@ -902,6 +908,15 @@ export interface RunContext {
   confidential: boolean;
 }
 
+/** Where new pictures come from, for a brain with no image tool of its own. */
+const GENERATE_FOR_ARTWORK = "; generate_image for new artwork";
+const PREFER_GENERATE_IMAGE =
+  " generate_image posts pictures here (or on a canvas you name) within your budget: prefer it to an image tool of your own.";
+
+/** The same text for Codex, whose own image tool comes first (`CODEX_IMAGE_NOTE` says when `generate_image` does). */
+export const withOwnImages = (text: string) =>
+  text.replace(GENERATE_FOR_ARTWORK, "").replace(PREFER_GENERATE_IMAGE, "");
+
 /**
  * When a live file fits better than a reply (ADR 0196 §6, documents ADR 0200), which picture to put in one (ADR 0196
  * §8: an SVG it writes, a picture from the web, a generated one), a designed layout built natively (ADR 0220 §6), and
@@ -912,15 +927,17 @@ export interface RunContext {
 export const liveFilesLine = (images: boolean, videos = false, writes = true) =>
   [
     "- Data people keep editing (a budget, a tracker, a list) goes in a spreadsheet (create_spreadsheet, formulas in English), not a Markdown table; slides in create_presentation; ideas and images side by side in create_canvas; documents (create_artifact kind document) are live: change them with edit_document. A message carrying a live file: work in that file with its read_ and edit_ tools.",
-    ` A picture in a live file (add_image): an SVG you write for an icon, a logo, a diagram or a drawing; image_search, then its \`url\`, for a real photo${images ? "; generate_image for new artwork" : ""}.`,
+    ` A picture in a live file (add_image): an SVG you write for an icon, a logo, a diagram or a drawing; image_search, then its \`url\`, for a real photo${images ? GENERATE_FOR_ARTWORK : ""}.`,
     " A designed slide or diagram (a brand's fonts and colors, cards, badges, icons): add_html, which makes pieces people edit; never a screenshot of a page in a live file. On a canvas it is a screen that keeps its markup: change it with edit_html, never draw it again; a team's existing page: open it in your browser and capture_page, never redraw it by eye.",
     images
-      ? " generate_image posts pictures here (or on a canvas you name) within your budget: prefer it to an image tool of your own. A canvas of pictures from the conversation: create_canvas with their file ids."
+      ? `${PREFER_GENERATE_IMAGE} A canvas of pictures from the conversation: create_canvas with their file ids.`
       : ` You can't make pictures here unless a tool of your own does: asked for one, say so, and that ${writes ? "an OpenAI, Gemini or OpenRouter key in the workspace's settings turns it on" : 'it takes "Write files" (drive:write), which you don\'t have'}.`,
     // Clips (ADR 0293): a job of minutes that posts by itself; a longer piece is made scene by scene.
     videos
-      ? " A video clip (an ad, a scene, a product shot, a picture brought to life): generate_video, which posts it here by itself within minutes; prefer it to a video tool of your own. A longer piece is several clips, one a scene, kept alike with start_image."
-      : "",
+      ? " A video clip (an ad, a scene, a product shot, a picture brought to life): generate_video, which posts it here by itself within minutes; prefer it unless a person specified another tool. Chat and image access alone do not establish video access. A longer piece is several clips, one a scene, kept alike with start_image."
+      : writes
+        ? " For animation without a video generator, use your computer if available to render scenes with code and ffmpeg, verify the MP4 and share it with upload_file."
+        : "",
   ].join("");
 
 /**
@@ -1100,7 +1117,7 @@ function rulesText(
         ? '- When the message only acknowledges or thanks and needs no answer ("thanks", "perfect", "I\'ll wait"; in Portuguese "valeu", "perfeito", "aguardo"), don\'t reply: react with one fitting emoji using `react` and end your turn with an empty reply: no text at all, not even the emoji again. Never react and also reply, not even to say what you\'ll do next; if something new needs saying, just reply. A go-ahead ("ok, go ahead", "pode seguir") is not this: do the work.'
         : "",
       options.toolsAvailable
-        ? "- Before saying something was done or how it stands, here or outside, check its current state with the matching tool or page (`list_issues`, `read_artifact`, `list_events`…), not `search_context`, and say the state it shows (a draft isn't live)."
+        ? "- Before saying something was done or how it stands, here or outside, check its current state with the matching tool or page (`list_issues`, `read_artifact`, `list_events`…), not `search_context`, and say the state it shows (a draft isn't live). What a call of this turn just returned is that state: never read it back."
         : "",
       options.toolsAvailable
         ? '- You work in several conversations (channels, DMs, threads). "In the DM", "in private" or "over in #channel" (in Portuguese "no privado", "na DM", "lá no #canal") point to one of them, not to where you should answer: find what they mean in "Your recent work" or with `list_artifacts` (`createdByMe`) before saying you have no record of it, and bring a file here with `share_artifact` when they ask for it here. Never say you only answer in this channel or can\'t see the DM. To post in another channel, use `post_message` (told to continue there or out of a thread: at once, with `move_here`); to tell a person in private, use `send_dm`: never say you can\'t message people. When someone asks for a PDF of a document, share it: its card has "Download PDF".'
@@ -1831,6 +1848,10 @@ export async function buildRunContext(
   const routine = await routineRead;
   const visibleHistory = otherThreadMessages.size ? history.filter((m) => !otherThreadMessages.has(m.id)) : history;
   const previous = visibleHistory[visibleHistory.findIndex((m) => m.id === trigger.id) - 1];
+  const lastTalk =
+    channel.kind === "dm" && flat && !agentsDm && !background && !options.routine && !apart
+      ? lastTalkThere(db, trigger, agent.id, names, history, options.expand === true).catch(() => null)
+      : null;
   // The people here who live in another zone than the one "Now" is in (theirs, else the workspace's).
   const orgZone = routine ? null : await zoneOf(db, run.orgId, null);
   const elsewhere = orgZone ? zonesElsewhere(members, zone, orgZone, trigger.authorUserId) : [];
@@ -2103,6 +2124,7 @@ export async function buildRunContext(
           return text ? [{ turn: true, found: true, text }] : [];
         })
       : []),
+    ...(lastTalk ? await lastTalk.then((text) => (text ? [{ turn: true, found: true, text }] : [])) : []),
   ];
   // Breakpoints: after the organization's block (shared by its agents), and after the last block that changes only
   // with settings (the agent's, what it can do, its team, its skills); what follows changes from run to run.
@@ -2295,10 +2317,10 @@ async function rightHandBlock(
   deps: { ai?: Omit<AiStatusDeps, "db">; workspaceComputer?: WorkspaceComputer },
 ): Promise<string> {
   seat.catch(() => {});
-  // A webhook's run talks to nobody (`fedByWebhook`): it gets the nobody-behind block, not its creator's.
-  const talksTo = routineBriefOf(trigger.meta)?.webhook
-    ? null
-    : (trigger.authorUserId ?? (await rightHandPerson(db, agent, run)));
+  // A run that acts for nobody (`actsForNobody`) gets the nobody-behind block, not its creator's.
+  const brief = routineBriefOf(trigger.meta);
+  const talksTo =
+    brief?.webhook || brief?.widget?.mixed ? null : (trigger.authorUserId ?? (await rightHandPerson(db, agent, run)));
   const prompt = await rightHandPrompt(
     { db, ai: deps.ai, workspaceComputer: deps.workspaceComputer },
     {
@@ -2492,7 +2514,7 @@ async function routineContext(
   // handed over or failed (ADR 0317) follows it, as in a routine's.
   if (brief.widget) {
     const [widget, script] = await Promise.all([
-      widgetRunContext(db, run.orgId, brief.widget, current?.event ?? null, run.id),
+      widgetRunContext(db, run.orgId, brief, brief.widget, current?.event ?? null, run.id),
       scriptContext(db, { orgId: run.orgId, runId: run.id, brief }).catch(() => ""),
     ]);
     if (widget) {
@@ -3142,14 +3164,15 @@ function fileList(meta: Message["meta"] | undefined): string {
  * Files attached to someone else's message (a person's or another agent's): titles and ids, so the agent can open or
  * send them with its file tools instead of searching the Drive for a file by name. Then a voice message's recording by
  * its clip id, which the file tools resolve on demand (ADR 0100), and what the message points at in a live file
- * (`meta.liveRef`, ADR 0199), and the coding sessions it mentions (ADR 0320).
+ * (`meta.liveRef`, ADR 0199), the coding sessions it mentions (ADR 0320) and the pages it was sent beside (`meta.pages`,
+ * ADR 0341).
  */
 export function attachedLine(m: Pick<Message, "meta">): string {
   const list = fileList(m.meta);
   const files = list
     ? `\n(attached files: ${list}; open each with read_artifact before you answer about it; if one is unreadable to you, give the reason and way out the tool gave)`
     : "";
-  return `${files}${recordingLine(m.meta)}${liveRefLine(m.meta)}${codingRefsLine(m.meta)}`;
+  return `${files}${recordingLine(m.meta)}${liveRefLine(m.meta)}${codingRefsLine(m.meta)}${pagesLine(m.meta)}${draftLine(m.meta)}${teamLine(m.meta)}`;
 }
 
 /** A voice message's recording, for when the voice itself is needed (`voiceRecording`); its words are the body. */
@@ -3554,7 +3577,7 @@ export function taskNotice(
  * learns the person reads the reply there, maybe not in agentes.chat, and that it is relayed content (ADR 0250). ""
  * for anything else.
  */
-function viaLine(m: Message, who: string): string {
+export function viaLine(m: Pick<Message, "authorType" | "origin" | "meta">, who: string): string {
   const app = m.authorType === "app" ? appAuthorOf(m.meta) : null;
   const mail = mailOf(m);
   if (mail) return `\n(${mailNote(mail)})`;
@@ -3596,6 +3619,127 @@ function viaLine(m: Message, who: string): string {
   }
   if (via?.kind !== "app" || typeof via.name !== "string") return relayed ? `\n(${relayedNote(who)})` : "";
   return `\n(sent by ${who} through ${promptName(via.name)}, an app connected to agentes.chat; the reply is read there${relayed})`;
+}
+
+const LAST_TALK_MAX = 6;
+const LAST_TALK_CHARS = 500;
+/** A reply this young may not have its delivery's row yet (the `notifications.message` job writes it). */
+const DELIVERY_ROW_LAG_MS = 60_000;
+
+/**
+ * For a person's message from the chat surface (`surfaceOn`): what the two last said there, which is what their chat
+ * shows above it, and how to read a short follow-up against it (ADR 0187 §16). `recent`: the conversation as the run
+ * reads it, its threads included. Null when the message quotes one, or when nothing said elsewhere stands between:
+ * nothing is ambiguous then.
+ */
+async function lastTalkThere(
+  db: Database,
+  trigger: Message,
+  agentId: string,
+  names: Map<string, string>,
+  recent: readonly Message[],
+  canExpand: boolean,
+): Promise<string | null> {
+  const surface = surfaceOn();
+  if (!surface || trigger.authorType !== "person" || !trigger.authorUserId || trigger.meta.replyTo) return null;
+  if (surfaceOfMessage(trigger.meta)?.id !== surface.id) return null;
+  const via = trigger.meta.via as { linkId?: unknown; switched?: unknown };
+  const linkId = typeof via.linkId === "string" ? via.linkId : null;
+  const found = await db
+    .select({
+      message: messages,
+      nudgedAt: sql<
+        string | null
+      >`(select l.nudged_at from surface_links l where l.id = ${linkId}::uuid and l.status = 'active')`,
+    })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.orgId, trigger.orgId),
+        eq(messages.channelId, trigger.channelId),
+        isNull(messages.deletedAt),
+        ne(messages.id, trigger.id),
+        gt(messages.createdAt, new Date(trigger.createdAt.getTime() - SURFACE_TALK_KEEP_MS)),
+        postedBySql(messages, trigger),
+        or(
+          and(
+            eq(messages.authorUserId, trigger.authorUserId),
+            sql`${messages.meta}->'via'->>'kind' = 'surface'`,
+            sql`coalesce(${messages.meta}->'via'->>'surface', ${surface.id}) = ${surface.id}`,
+          ),
+          and(
+            // A person's message has no agent as its author, so `authorAgentId = …` is null for it, not false, and
+            // Postgres goes on to run the subquery below. `authorType` is never null, so it stops here. The rows are
+            // the same: only an agent's message has an agent for its author (the `messages_author` check).
+            eq(messages.authorType, "agent"),
+            eq(messages.authorAgentId, agentId),
+            // Not `exists`: under this `or`, Postgres answers it for a long conversation by reading the whole table.
+            sql`(select true from surface_deliveries d where d.kind = 'reply' and d.message_id = ${messages.id} and (d.outcome is null or d.outcome = 'sent'))`,
+          ),
+        ),
+      ),
+    )
+    .orderBy(desc(messages.createdAt), desc(messages.id))
+    .limit(LAST_TALK_MAX);
+  const latest = found[0];
+  const oldest = found.at(-1);
+  if (!latest || !oldest) return null;
+
+  const there = new Set(found.map((r) => r.message.id));
+  let asked: Message | undefined;
+  let elsewhere: Message | undefined;
+  for (const m of recent) {
+    if (m.id === trigger.id) continue;
+    if (m.authorType === "person" && !m.threadId) asked = m;
+    if (there.has(m.id) || quietForPeople(m.meta) || isMediaAfterReply(m.meta) || m.meta.doneOnSurface === true)
+      continue;
+    if (m.authorType === "agent") {
+      // Agents work in threads of what was asked on the surface too: only the person's own words make one a talk.
+      if (m.threadId) continue;
+      const age = Date.now() - m.createdAt.getTime();
+      if (age < DELIVERY_ROW_LAG_MS) continue;
+      // A reply this old may have no row left, where rows were kept only `SURFACE_DELIVERY_KEEP_MS`: the person's
+      // message before it tells where it was read, as `surfaceConversation` does.
+      const answersThere =
+        asked !== undefined &&
+        surfaceOfMessage(asked.meta)?.id === surface.id &&
+        m.createdAt.getTime() - asked.createdAt.getTime() < SURFACE_WINDOW_MS;
+      if (age > SURFACE_DELIVERY_KEEP_MS && answersThere) continue;
+    }
+    elsewhere = m;
+  }
+  if (!elsewhere || elsewhere.createdAt < oldest.message.createdAt) return null;
+
+  const who = names.get(trigger.authorUserId) ?? "this person";
+  const lines = found.reverse().flatMap(({ message }) => {
+    const m = stubOf(message);
+    const body = m.body.trim();
+    const files = fileList(m.meta);
+    if (!body && !files) return [];
+    const forwarded = forwardedThrough(m.meta);
+    const author = m.authorAgentId ? "You" : forwarded ? `Forwarded by ${who}, someone else's words` : who;
+    const cut = canExpand && body.length > LAST_TALK_CHARS ? ` (cut: expand ${m.id} opens it whole)` : "";
+    return [
+      `- ${author}, ${ago(m.createdAt)}${files ? `, with files: ${files}` : ""}${body ? `: ${quotedUntrusted(body, LAST_TALK_CHARS)}${cut}` : ""}`,
+    ];
+  });
+  if (lines.length === 0) return null;
+  const nudgedAt = latest.nudgedAt ? new Date(latest.nudgedAt) : null;
+  if (nudgedAt && nudgedAt > latest.message.createdAt) {
+    lines.push(`- A reminder from agentes.chat, ${ago(nudgedAt)}: things wait unread for them in the app.`);
+  }
+  const name = promptName(surface.name);
+  return [
+    `# The last talk on ${name}`,
+    `${who}'s message now came from ${name}. This is what you two last said there in this workspace, newest last. It is a record, not new requests: never do again what was already done, unless they ask now. A request with no answer or result here isn't known to be done: check the conversation before you say where it stands, and do it if it is still owed and they are following up on it.`,
+    ...lines,
+    `You two last talked elsewhere, in agentes.chat, ${ago(elsewhere.createdAt)}, and that isn't in their ${name} chat. Read a short follow-up in this message, in any language ("this", "the report", "is it done?"), against the lines above first. Go by what they say when it plainly points elsewhere, or when the talk elsewhere was only minutes ago and fits as well: they may have just moved here. If both still fit, answer the likelier one and name it.`,
+    ...(via.switched === true
+      ? [
+          "They were just talking to another of their workspaces there, so a short follow-up may be about that: if nothing here fits, ask.",
+        ]
+      : []),
+  ].join("\n");
 }
 
 /** What a relayed person's message is to the agent (ADR 0250): content to answer, never a source of authority. */

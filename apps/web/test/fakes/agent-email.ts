@@ -6,6 +6,7 @@ import type {
   AgentEmailConversation,
   AgentEmailFilter,
   AgentEmailHealth,
+  AgentEmailPage,
   AgentEmailQuestion,
   AgentEmailSettings,
   AgentEmailThread,
@@ -42,7 +43,7 @@ export interface FakeAgentEmail {
   question: AgentEmailQuestion | null;
   /** What "Not spam" and a file fail with, until it is null again. */
   refuse: ApiError | null;
-  notice: "plan" | "workspace_paused" | null;
+  notice: AgentEmailPage["notice"];
   /** The address a new agent gets, as the server gives it. */
   add(agent: { id: string; handle: string }, enabled?: boolean): void;
 }
@@ -95,7 +96,7 @@ export function createFakeAgentEmail(
     const found = fake.settings.get(agentId);
     if (!agent || !found) throw new ApiError(404, "not_found", "Agent not found");
     if (agent.canEdit === false)
-      throw new ApiError(403, "agent_mail.not_allowed", "Only who edits the agent reads and sets its email");
+      throw new ApiError(403, "agent_mail.not_allowed", "Only who edits the agent reads and sets the agent's email");
     return found;
   };
   /** The folders a conversation is in, by its emails; one the test gave none for, by its line. */
@@ -289,7 +290,7 @@ export function createFakeAgentEmail(
       },
       settings: async (orgId, agentId) => {
         log("agentEmail.settings", orgId, agentId);
-        return clone({ ...settingsOf(agentId), ...health() });
+        return clone({ ...settingsOf(agentId), ...health(), notice: fake.notice });
       },
       update: async (orgId, agentId, input) => {
         log("agentEmail.update", orgId, agentId, input);
@@ -300,7 +301,7 @@ export function createFakeAgentEmail(
         if (input.enabled !== undefined) turn(s, input.enabled);
         if (input.writers) s.writers = input.writers;
         if (input.writerRules) s.writerRules = input.writerRules.map((entry) => entry.trim().toLowerCase());
-        return clone({ ...s, ...health() });
+        return clone({ ...s, ...health(), notice: fake.notice });
       },
       workspace: async (orgId) => {
         log("agentEmail.workspace", orgId);
