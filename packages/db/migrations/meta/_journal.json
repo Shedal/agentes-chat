@@ -3603,8 +3603,15 @@
     {
       "idx": 560,
       "version": "7",
-      "when": 1798485613397,
-      "tag": "0560_native_delegation",
+      "when": 1798482215905,
+      "tag": "0560_version_sender_sha256",
+      "breakpoints": true
+    },
+    {
+      "idx": 561,
+      "version": "7",
+      "when": 1798500063271,
+      "tag": "0561_native_delegation",
       "breakpoints": true
     }
   ]
