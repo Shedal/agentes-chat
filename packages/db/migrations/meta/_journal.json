@@ -3587,10 +3587,17 @@
       "breakpoints": true
     },
     {
-      "idx": 557,
+      "idx": 558,
       "version": "7",
-      "when": 1798442030076,
-      "tag": "0557_native_delegation",
+      "when": 1798472124988,
+      "tag": "0558_telegram_update_files",
+      "breakpoints": true
+    },
+    {
+      "idx": 559,
+      "version": "7",
+      "when": 1798478382509,
+      "tag": "0559_native_delegation",
       "breakpoints": true
     }
   ]

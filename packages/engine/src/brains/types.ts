@@ -224,6 +224,8 @@ export interface BrainTurn {
    * A turn left running there for the next worker, this one stopping, ends in `turn_left`.
    */
   reattach?: true;
+  /** Computer brains: this turn (`Transcript.turnId`), whose answer may be kept where nobody heard it (`savedTurn`). */
+  turnId?: string;
 }
 
 export interface ToolResult {
