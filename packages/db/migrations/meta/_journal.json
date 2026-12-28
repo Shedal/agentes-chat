@@ -3582,8 +3582,15 @@
     {
       "idx": 556,
       "version": "7",
-      "when": 1798420045150,
-      "tag": "0556_native_delegation",
+      "when": 1798415815584,
+      "tag": "0556_browser_plans",
+      "breakpoints": true
+    },
+    {
+      "idx": 557,
+      "version": "7",
+      "when": 1798442030076,
+      "tag": "0557_native_delegation",
       "breakpoints": true
     }
   ]
