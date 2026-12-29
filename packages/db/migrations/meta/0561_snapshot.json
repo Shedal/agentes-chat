@@ -1,5 +1,5 @@
 {
-  "id": "cee204d3-8e3e-42f0-98b4-6ebcec15aa4e",
+  "id": "851604b5-893a-4951-9fce-143114aeadd5",
   "prevId": "5074b93b-a01e-4b63-8dd1-10b28f8032b0",
   "version": "7",
   "dialect": "postgresql",
@@ -1778,12 +1778,6 @@
         "context_tokens": {
           "name": "context_tokens",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "native_delegation": {
-          "name": "native_delegation",
-          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },
@@ -25129,6 +25123,18 @@
         },
         "heartbeat_at": {
           "name": "heartbeat_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bridge": {
+          "name": "bridge",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bridge_beat": {
+          "name": "bridge_beat",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
