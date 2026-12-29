@@ -3638,8 +3638,15 @@
     {
       "idx": 565,
       "version": "7",
-      "when": 1798573210978,
-      "tag": "0565_native_delegation",
+      "when": 1798572791229,
+      "tag": "0565_agent_mail_signature",
+      "breakpoints": true
+    },
+    {
+      "idx": 566,
+      "version": "7",
+      "when": 1798580896072,
+      "tag": "0566_native_delegation",
       "breakpoints": true
     }
   ]
