@@ -437,6 +437,8 @@ const KNOWN = {
   "connector.headers_too_many": "errors.connector.headersTooMany",
   "connector.headers_with_sign_in": "errors.connector.headersWithSignIn",
   "connector.headers_unreadable": "errors.connector.headersUnreadable",
+  "connector.key_refused": "errors.connector.keyRefused",
+  "connector.busy": "errors.connector.keyUnchecked",
   "connector.no_oauth": "errors.connector.noOAuth",
   "connector.oauth_discovery": "errors.connector.oauthDiscovery",
   "connector.oauth_client_in_use": "errors.connector.ownClientInUse",
@@ -737,6 +739,8 @@ const KNOWN = {
   // A card for several items, sent as one by an app that predates them.
   "secret.several": "errors.said.changed",
   "mission.plan_conflict": "errors.said.changed",
+  // An Undo of this client's own: the list was changed since by someone else.
+  "repositories.changed": "errors.said.changed",
   "run.state_changed": "errors.said.changed",
   "action.changed_since": "errors.said.tooLateUndo",
   "action.expired": "errors.said.tooLateUndo",
@@ -778,6 +782,9 @@ const KNOWN = {
   "agent_mail.file_virus": "errors.agentEmail.fileVirus",
   "agent_mail.file_too_large": "errors.agentEmail.fileTooLarge",
   "agent_mail.service_down": "errors.agentEmail.serviceDown",
+  "agent_mail.signature_unchecked": "errors.agentEmail.signatureUnchecked",
+  "agent_mail.signature_locked": "errors.agentEmail.signatureLocked",
+  "agent_mail.signature_picture_gone": "errors.said.gone",
   // The workspace's own domain for its agents' email (ADR 0333).
   "agent_mail.no_domain": "errors.said.gone",
   "agent_mail.domain_invalid": "errors.emailDomain.invalid",
@@ -898,6 +905,7 @@ const KNOWN = {
   "channel.roles_max": "errors.said.rolesMax",
   "channel.roles_private": "errors.said.rolesPrivate",
   "channel.roles_unknown": "errors.said.rolesUnknown",
+  "connector.address_unreachable": "errors.said.checkAddress",
   "connector.mcp_status": "errors.said.mcpUnreachable",
   "connector.mcp_unreachable": "errors.said.mcpUnreachable",
   "connector.not_approved": "errors.said.notApproved",
@@ -1254,6 +1262,9 @@ export const deviceFailure = (error: unknown) =>
   !networkThrow(error) &&
   !(error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError"));
 
+const isSignatureRefusal = (reason: string): reason is "money" | "poses" | "link" | "unsafe" =>
+  ["money", "poses", "link", "unsafe"].includes(reason);
+
 /**
  * A known server code in the person's language, and any other limit (a 429, or `rate_limited`) as "too many tries",
  * since the server says those in English. Null for anything else (the caller keeps its own words). `locale`
@@ -1299,6 +1310,11 @@ export function knownErrorText(t: TFunction, error: unknown, locale = "en"): str
     const wait = widgetWaitOf(error.params);
     const name = typeof error.params?.agentName === "string" ? error.params.agentName : "";
     return wait ? widgetWaitText(t, locale, wait, name) : t("widgets.wait.planUnknown", { name });
+  }
+  // What a signature under an agent's emails was refused for; a reason this build doesn't know: it isn't safe.
+  if (error.code === "agent_mail.signature_refused") {
+    const reason = String(error.params?.reason);
+    return t(`errors.agentEmail.signature.${isSignatureRefusal(reason) ? reason : "unsafe"}`);
   }
   // The server's limit, in the unit it reads best in ("10 GB").
   if (error.code === "artifact.file_too_large") {
@@ -1644,6 +1660,9 @@ const KEY_FAILURES = new Set([
   "run.provider_invalid_key",
   "run.provider_no_access",
 ]);
+
+/** The key the agent thinks with is missing, refused or out of credit. */
+export const isKeyFailure = (code: string) => KEY_FAILURES.has(code);
 
 /**
  * A reply whose agent opened a picture or PDF its AI reads as text only through its connection (`meta.filesTextOnly`):

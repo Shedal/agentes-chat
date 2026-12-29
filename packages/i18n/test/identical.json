@@ -1328,7 +1328,8 @@
       "agentPage.voice.paces.normal",
       "agentEmail.folder.spam",
       "agentEmail.date",
-      "agentEmail.domain.records.type"
+      "agentEmail.domain.records.type",
+      "agentEmail.signature.title"
     ],
     "de": [
       "connectors.store.apps",
@@ -3695,6 +3696,7 @@
       "format.tokensBillions"
     ],
     "id": [
+      "connectAi.chatgptCode.where",
       "call.page.chat",
       "artifacts.versionShort",
       "coding.branch",
@@ -4308,6 +4310,7 @@
       "agentEmail.folder.spam"
     ],
     "pl": [
+      "connectAi.chatgptCode.where",
       "call.page.agent",
       "artifacts.versionShort",
       "surface.approval.pullRequest",

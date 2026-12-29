@@ -55,6 +55,8 @@ export interface EnvVarDefinition {
   example?: string;
   /** Secret values are never logged and are masked in diagnostics. */
   secret?: boolean;
+  /** `NAME=` turns it off instead of giving it its default: the schema takes an empty string. */
+  offWhenEmpty?: boolean;
 }
 
 /** A Sentry DSN: `https://<public key>@<host>/<project id>`. */
@@ -96,6 +98,13 @@ const commaList = (ok: (entry: string) => boolean, message: string, normalize = 
         .filter(Boolean),
     )
     .refine((entries) => entries.every(ok), message);
+
+/** The ids of some workspaces, or `*` for every one. */
+const workspacesOrAll = commaList(
+  (entry) => entry === "*" || z.uuid().safeParse(entry).success,
+  "must be workspace ids separated by commas, or *",
+  (entry) => entry.toLowerCase(),
+);
 
 /** What a model costs: `input,output` or `input,output,cache read,cache write`, in US dollars per million tokens. */
 const tokenPrices = z
@@ -1349,13 +1358,16 @@ export const envVars = {
     section: "Email for agents",
   },
   AGENT_MAIL_OWN_DOMAIN_ORGS: {
-    schema: commaList(
-      (entry) => entry === "*" || z.uuid().safeParse(entry).success,
-      "must be workspace ids separated by commas, or *",
-      (entry) => entry.toLowerCase(),
-    ),
+    schema: workspacesOrAll,
     description:
       "Which workspaces may put their agents' addresses on a domain of their own (`ada@example.com`): their ids, separated by commas, or `*` for every one. Unset (default): none. Each such domain is added to the MillionSend team of `AGENT_MAIL_API_KEY`, and counts toward what that team may have.",
+    section: "Email for agents",
+    example: "*",
+  },
+  AGENT_MAIL_SIGNATURE_ORGS: {
+    schema: workspacesOrAll,
+    description:
+      "Which workspaces' agents sign their emails with a picture drawn of them, or with one or a text of the workspace's own: their ids, separated by commas, or `*` for every one. Unset (default): none, and an email ends with the agent's name and the workspace's. What a person writes or uploads is checked before it is saved, by Jev where this server has it.",
     section: "Email for agents",
     example: "*",
   },
@@ -1648,6 +1660,15 @@ export const envVars = {
     section: "Chat",
     example: "<output of openssl rand -base64 48>",
     secret: true,
+  },
+  CALLS_SERVICE_URL: {
+    schema: z
+      .union([z.literal(""), z.url().refine((u) => u.startsWith("https://"), "must be an https URL")])
+      .default("https://calls.agentes.chat"),
+    description:
+      "agentes.chat's voice service (ADR 0298), where a server it has turned calls on for makes them with no voice service of its own. Nothing is sent there until the server's owner copies the Server ID in Settings › About: the server then asks for up to 7 days whether it has calls, with that ID, the secret that proves it, its version and the number of the protocol it speaks, nothing else. Set it empty (`CALLS_SERVICE_URL=`) to turn this off: no Server ID, and nothing asked. Unused with `VOICE_SERVICE_URL`.",
+    section: "Chat",
+    offWhenEmpty: true,
   },
   VOICE_REPLY_URL: {
     schema: z.url().optional(),
