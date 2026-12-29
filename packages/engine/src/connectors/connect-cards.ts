@@ -10,7 +10,7 @@ import { resolveNotifications } from "../notifications";
 import { deliverNoticeToRun } from "../run-resume";
 import { serverKey } from "./oauth-mcp";
 import { isOwnGitAccount } from "./own-github";
-import { presetForServer } from "./presets";
+import { presetOf } from "./presets";
 
 const { agentRuns, agentScopes, channels, customTools, messages, users } = schema;
 
@@ -50,9 +50,16 @@ export async function settleConnectCards(
     }
     const key = serverKey(connection.serverUrl);
     // A one-click server's card names its preset, not its address.
-    const ids = custom
-      ? [presetForServer(connection.serverUrl)?.id].filter((x): x is string => !!x)
-      : [connection.connector];
+    const ids = custom ? [presetOf(connection)?.id].filter((x): x is string => !!x) : [connection.connector];
+    // The team's connection answers whoever asked an admin for it by its name or its address.
+    if (!connection.ownerUserId) {
+      for (const connector of custom ? [...ids, connection.serverUrl] : ids) {
+        await resolveNotifications(deps, connection.orgId, {
+          groupKey: adminAskKey(connection.orgId, { what: "connector", connector }, ""),
+          kind: "admin_ask",
+        }).catch(() => 0);
+      }
+    }
     const card = sql`${messages.meta}->'actionCard'`;
     const matches = sql`(${card}->'params'->>'connector' in (${sql.join(
       (ids.length ? ids : [""]).map((id) => sql`${id}`),

@@ -7,6 +7,7 @@ import { audienceError, canTalkTo, type Speaker, speakerFor } from "./audience";
 import { recordAudit } from "./audit";
 import { routineBriefOfRun } from "./background";
 import { BRAIN_NAMES } from "./brains/types";
+import { caches } from "./cache";
 import { mayStopRun, runRequester } from "./cancel";
 import { requireChannelAccess } from "./channels";
 import { requesterOf, startOrJoinRun } from "./dispatch";
@@ -21,7 +22,7 @@ import { type RouterDeps, routeMessage } from "./router";
 import { inChannelRun } from "./run-scope";
 import { bodyCode } from "./run-tools";
 import { type AgentRun, NO_AI, replyThreadOf, runErrorDetail, workStep } from "./runs";
-import { assertCanWork, billingHold } from "./standing";
+import { assertAgentsOn, assertCanWork, billingHold } from "./standing";
 import { redactCredentials } from "./tool-detail";
 import { continueUsagePause, usagePauseCardOf } from "./usage-pause";
 import { withWikiLinks } from "./wiki-links";
@@ -469,7 +470,18 @@ async function restartFailedRun(
     });
     return { runId, created: "created" in next ? next.created : null };
   });
+  caches.runTriggers.delete(`${failed.orgId}:${failed.id}`);
   if (!started) return current(deps.db, failed);
+  await tellRestarted(deps, failed, started);
+  return { agentId: failed.agentId, runId: started.runId };
+}
+
+/** `announceRestart`, or that the message went into the agent's task already at work: said as one sent into it is. */
+export async function tellRestarted(
+  deps: { db: Database; pubsub?: PubSub },
+  old: Pick<AgentRun, "orgId" | "agentId" | "triggerMessageId">,
+  started: { runId: string; created: AgentRun | null },
+) {
   if (started.created) await announceRestart(deps.pubsub, started.created);
   else {
     // Into the agent's task already at work: said as a message sent into it is.
@@ -481,18 +493,17 @@ async function restartFailedRun(
         replyInThread: agentRuns.replyInThread,
       })
       .from(agentRuns)
-      .where(and(eq(agentRuns.orgId, failed.orgId), eq(agentRuns.id, started.runId)));
+      .where(and(eq(agentRuns.orgId, old.orgId), eq(agentRuns.id, started.runId)));
     if (task)
       await publishChannelEvent(deps.pubsub, {
         type: "agent.run.steered",
         channelId: task.channelId,
         threadId: replyThreadOf(task),
-        messageId: trigger.id,
-        agentId: failed.agentId,
+        messageId: old.triggerMessageId,
+        agentId: old.agentId,
         runId: started.runId,
       });
   }
-  return { agentId: failed.agentId, runId: started.runId };
 }
 
 /** What answers `(trigger, agent)` now that another call restarted the failed run: a second click returns it. */
@@ -629,6 +640,7 @@ export async function answerNow(
     : (await requireChannelAccess(deps.db, userId, orgId, message.channelId)).membership;
   // Refused here, first: a key saved earlier reads as ready, and the restarted run would only be refused again.
   await assertCanWork(deps.db, orgId);
+  await assertAgentsOn(deps.db, orgId);
   if (usage) return continueUsagePause(deps, userId, membership, message, usage);
   const card = noAiCardOf(message);
   if (card?.routineId) return runRoutineAgain(deps, userId, orgId, card);

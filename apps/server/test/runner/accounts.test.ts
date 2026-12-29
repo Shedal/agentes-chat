@@ -53,7 +53,7 @@ import {
   withoutContainers,
 } from "../../runner/accounts";
 import { RunnerError } from "../../runner/errors";
-import { claudePlan } from "../../runner/executors";
+import { claudePlan, setCliPick } from "../../runner/executors";
 import { describeRequest, type HandlerContext, handleRequest } from "../../runner/handlers";
 import { probeClaudeUsage } from "../../runner/plan-usage";
 import { errorCode, removeDirs, tempDir, waitFor } from "./helpers";
@@ -409,6 +409,56 @@ test.if(posix)(
     expect(await m.list()).toEqual([]);
   },
   15_000,
+);
+
+test.if(posix)(
+  "a code Claude Code won't take fails the sign-in at once, though its CLI goes on waiting for another",
+  async () => {
+    const { m, root } = setup({ lending: { chown: async () => {} } });
+    let n = 0;
+    // One agent's sign-in (`auth login`, pipes) and the one for all agents (`setup-token`, a terminal).
+    for (const forAll of [false, true]) {
+      for (const code of ["half-code", "old-code"]) {
+        const id = LOGIN(300 + n++);
+        const begun = await m.begin("claude_code", id, false, undefined, undefined, forAll);
+        const { aad, box } = await sealed(begun.publicKey as string, id, code);
+        await m.code(id, aad, box);
+        // Well inside the time a silent CLI gets: the refusal ends it.
+        await waitFor(() => m.status(id).state !== "waiting", 8000);
+        expect(m.status(id)).toMatchObject({ state: "failed", code: "bad_code" });
+        await waitFor(() => !existsSync(path.join(root, "claude_code", id)));
+      }
+    }
+    // Signing in again, the account's folder stays.
+    const kept = LOGIN(310);
+    await m.begin("claude_code", kept);
+    await m.localCode(kept, "good-code");
+    await waitFor(() => m.status(kept).state !== "waiting", 5000);
+    await m.begin("claude_code", kept, true);
+    await m.localCode(kept, "half-code");
+    await waitFor(() => m.status(kept).state !== "waiting", 5000);
+    expect(m.status(kept).state).toBe("failed");
+    expect(existsSync(path.join(root, "claude_code", kept))).toBe(true);
+  },
+  30_000,
+);
+
+test.if(posix)(
+  "a code the CLI never answers fails the sign-in after a while, for the person to start over",
+  async () => {
+    const { m, root } = setup({ lending: { chown: async () => {} }, codeAnswerMs: 500 });
+    for (const [n, forAll] of [false, true].entries()) {
+      const id = LOGIN(320 + n);
+      const begun = await m.begin("claude_code", id, false, undefined, undefined, forAll);
+      const { aad, box } = await sealed(begun.publicKey as string, id, "mute-code");
+      await m.code(id, aad, box);
+      await waitFor(() => m.status(id).state !== "waiting", 8000);
+      // No code: nothing says the provider refused it, so the apps show their plain line.
+      expect(m.status(id)).toEqual({ state: "failed", error: "Claude Code didn't answer the code. Start again." });
+      await waitFor(() => !existsSync(path.join(root, "claude_code", id)));
+    }
+  },
+  20_000,
 );
 
 test.if(posix)(
@@ -2011,6 +2061,19 @@ test.if(posix)("whether a turn may run on a shared CLI login, from root's marker
   state.ready = false;
   expect(m.cliSharedState(ACCOUNT_ID)).toBe("off");
   expect(m.sharedCommand(["/usr/bin/env"]).length).toBeGreaterThan(0);
+});
+
+test.if(posix)("a shared login's turns start the runner's own copy where the agents have no link to another", () => {
+  const { m, root } = sharedLoginSetup(true, { commands: {} });
+  const copy = path.join(root, "claude-copy");
+  mkdirSync(root, { recursive: true });
+  writeFileSync(copy, "#!/bin/sh\n", { mode: 0o755 });
+  setCliPick("claude", copy);
+  try {
+    expect(m.sharedCommand(["/usr/bin/env"])).toEqual(["/usr/bin/env", copy]);
+  } finally {
+    setCliPick("claude", undefined);
+  }
 });
 
 test.if(posix)(

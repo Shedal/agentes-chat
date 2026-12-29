@@ -1,6 +1,7 @@
 {
   "app": {
     "pt-BR": [
+      "channel.original",
       "connectors.store.apps",
       "call.page.chat",
       "agentPage.voice.looks.natural",
@@ -397,6 +398,7 @@
       "publicLink.reportLink"
     ],
     "es": [
+      "channel.original",
       "meetingInvite.answer.no",
       "approval.planAsk.no",
       "call.page.chat",
@@ -727,10 +729,10 @@
       "usagePoster.receipt.tokens",
       "usagePoster.receipt.total",
       "agentPage.voice.paces.normal",
-      "dashboards.edit.manyRoles",
       "agentEmail.folder.spam"
     ],
     "fr": [
+      "channel.original",
       "call.voice.noise.standard",
       "connectors.store.suggestions",
       "call.page.chat",
@@ -1324,7 +1326,6 @@
       "usagePoster.receipt.total",
       "calendar.agents",
       "agentPage.voice.paces.normal",
-      "routines.form.agent",
       "agentEmail.folder.spam",
       "agentEmail.date",
       "agentEmail.domain.records.type"
@@ -1902,7 +1903,6 @@
       "usagePoster.receipt.agent",
       "usagePoster.receipt.tokens",
       "agentPage.voice.paces.normal",
-      "routines.form.agent",
       "agentEmail.folder.spam",
       "agentEmail.domain.field",
       "agentEmail.domain.records.name",
@@ -2168,7 +2168,6 @@
       "reach.inChannel",
       "reach.routine",
       "recurrence.wd.SA.short",
-      "repos.count",
       "roles.admin",
       "roles.adminLower",
       "rolesPage.base",
@@ -2738,7 +2737,6 @@
       "recurrence.interval",
       "recurrence.wd.MO.short",
       "recurrence.wd.WE.short",
-      "repos.count",
       "routines.form.kind.webhook",
       "routines.inChannel",
       "routines.inThread",
@@ -3131,7 +3129,6 @@
       "usagePoster.receipt.tokens",
       "routines.panel.model",
       "calendar.agents",
-      "routines.form.agent",
       "agentEmail.folder.spam",
       "agentEmail.folder.inbox",
       "agentEmail.domain.records.type",
@@ -4673,7 +4670,6 @@
       "usagePoster.agent",
       "usagePoster.receipt.agent",
       "routines.panel.model",
-      "routines.form.agent",
       "agentEmail.folder.spam",
       "publicLink.reportLink"
     ],
@@ -4900,6 +4896,7 @@
       "coding.commit",
       "drive.kind.diff",
       "drive.type.diffs",
+      "drive.type.documents",
       "files.type.pdf",
       "invitePeople.ok",
       "me.account.save",
@@ -5076,9 +5073,11 @@
       "calendar.line"
     ],
     "de": [
+      "agent.computerLive",
       "arrival.tour.live",
       "dashboards.example.status1",
       "dashboards.example.share1",
+      "issues.show.team",
       "live.doc.styles.code",
       "devices.status.offline",
       "devices.os.android",
@@ -5226,6 +5225,8 @@
       "calendar.line"
     ],
     "nl": [
+      "agent.computerLive",
+      "issues.show.team",
       "me.help",
       "arrival.tour.live",
       "dashboards.example.rank1",
@@ -5323,6 +5324,7 @@
       "aiHub.choice.api",
       "aiHub.missionAi",
       "taskManager.sections.later",
+      "routines.later",
       "taskManager.routine",
       "voice.nowPlayingFile",
       "settings.machine.agents",

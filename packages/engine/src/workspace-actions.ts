@@ -48,7 +48,7 @@ import { updateComputerDevice } from "./devices";
 import { personAgentDmKey } from "./dms";
 import { queueInvitationEmail } from "./email";
 import { ConflictError, cardRefusal, ForbiddenError, NotFoundError, ValidationError } from "./errors";
-import { publishChannelEvent, publishMessageCreated } from "./events";
+import { publishChannelEvent } from "./events";
 import { approveJoinRequest, denyJoinRequest } from "./invite-requests";
 import { stopKpiAction, trackKpiAction } from "./kpis";
 import { CHANNEL_ACTIONS } from "./lodi-actions/channels";
@@ -78,10 +78,10 @@ import type { MailDeps } from "./mail/accounts";
 import { isEmailAddress } from "./mail/text";
 import { getOrgSettings, updateChannel, updateOrgSettings } from "./management";
 import { AVAILABILITIES, type Availability, setMyStatus } from "./member-status";
-import { getMessage, insertMessage, messageView } from "./messages";
+import { getMessage } from "./messages";
 import { NOTICE_CATEGORIES, type NoticeCategory, noticePrefsView, setNoticePref } from "./notice-prefs";
-import { notifyCardWaits } from "./notification-producers";
 import { notify, resolveNotifications } from "./notifications";
+import { postOffer } from "./offer-cards";
 import {
   announceMembers,
   can,
@@ -124,7 +124,7 @@ import type { RoutineHookDeps } from "./routine-hooks";
 import type { RoutineDeps } from "./routines";
 import { deliverNoticeToRun } from "./run-resume";
 import { bodyCode } from "./run-tools";
-import { AgentHeldError, OrgDeletingError, OrgPausedError } from "./standing";
+import { AgentHeldError, AgentsPausedError, OrgDeletingError, OrgPausedError } from "./standing";
 import { CREATED_AGENT_ACTION, CREATED_TEAM_ACTION } from "./surfaces/config";
 import { undoTeam } from "./team-proposals";
 import { rankTools } from "./tools/directory";
@@ -2886,27 +2886,18 @@ export async function offerWorkspaceAction(
     decidedByUserId: null,
     decidedAt: null,
   };
-  const message = await postActionCard(deps, ctx, at, card, extra);
-  await notifyCardWaits(
-    { db: ctx.db, pubsub: deps.pubsub },
-    {
-      orgId: ctx.orgId,
-      messageId: message,
-      ...at,
-      agentId: ctx.agentId,
-      forUserId: person,
-      groupKey: `${ASK_GROUP}${message}`,
-      why,
-      of: { action: a.id },
-    },
-  ).catch(() => {});
+  const { messageId, where } = await postOffer(deps, ctx, at, {
+    body: `Proposed ${a.id} (${describe(resolved.words)})${why ? `: ${why}` : ""}`,
+    meta: { ...bodyCode(WORKSPACE_ACTION_CARD), actionCard: card, ...extra },
+    waits: { what: "action", forUserId: person, why, of: { action: a.id } },
+  });
   return {
     content: `Posted a card to ${a.id} (${describe(resolved.words)}). ${
       may
         ? "They apply it there."
         : `They can't make this change${refused ? ` (the app says: ${refused})` : ""}: the card lets them send it to whoever may. Say so.`
-    } Nothing has changed yet.${a.makes?.(resolved.input) ? WOKEN_ONCE_MADE : ""}`,
-    data: { actionCard: { messageId: message } },
+    } Nothing has changed yet.${a.makes?.(resolved.input) ? WOKEN_ONCE_MADE : ""} ${where}`.trim(),
+    data: { actionCard: { messageId } },
   };
 }
 
@@ -2915,24 +2906,6 @@ const describe = (words: Record<string, string>) =>
     .filter(([, v]) => v)
     .map(([k, v]) => `${k}: ${v}`)
     .join(", ");
-
-async function postActionCard(
-  deps: { pubsub?: PubSub } & CardTools,
-  ctx: ToolContext,
-  at: { channelId: string; threadId: string | null },
-  card: WorkspaceActionCard,
-  extra: Record<string, unknown> = {},
-) {
-  const message = await insertMessage(ctx.db, {
-    orgId: ctx.orgId,
-    ...at,
-    author: { type: "agent", agentId: ctx.agentId, runId: ctx.runId, hop: await deps.hopOf(ctx) },
-    body: `Proposed ${card.params.action} (${describe(card.params.words)})${card.params.why ? `: ${card.params.why}` : ""}`,
-    meta: { ...bodyCode(WORKSPACE_ACTION_CARD), actionCard: card, ...extra },
-  });
-  if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
-  return message.id;
-}
 
 // ── The card ─────────────────────────────────────────────────────────────────
 
@@ -3091,7 +3064,10 @@ export async function decideWorkspaceAction(
     }
     // A hold on the workspace or the agent refuses everyone alike and lifts: no reason to send the card on.
     const held =
-      error instanceof OrgPausedError || error instanceof OrgDeletingError || error instanceof AgentHeldError;
+      error instanceof OrgPausedError ||
+      error instanceof OrgDeletingError ||
+      error instanceof AgentHeldError ||
+      error instanceof AgentsPausedError;
     // What the refusal leaves on the card, still pending. What it names moved: the card as it is now. The screen's
     // own rule refused the person it was for (a role above theirs): from now on the card sends it on.
     const patch =

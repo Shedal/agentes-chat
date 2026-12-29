@@ -62,8 +62,8 @@ export const GIF_SEARCH_DELAY_MS = 300;
 export type MediaTab = "gifs" | "stickers";
 
 /**
- * `meta.mediaAfter` on the sticker or GIF an agent added after its own reply (the reply's id): a silent message of
- * its own, never a reply.
+ * `meta.mediaAfter` on the sticker or GIF an agent added after its own reply, and on a card that reply offers (the
+ * reply's id): a silent message of its own, never a reply.
  */
 export const MEDIA_AFTER_KEY = "mediaAfter";
 /** A sticker or GIF the agent sent with its tools while it works (ADR 0091). */
@@ -101,7 +101,7 @@ export function messageMediaOf(meta: Meta): MessageMedia | null {
 }
 
 /**
- * True for a sticker or GIF beside an agent's reply, never the reply itself: the one added after it
+ * True for a sticker, a GIF or a card beside an agent's reply, never the reply itself: the one added after it
  * (`meta.mediaAfter`) or sent with its tools while it works (`meta.mediaInRun`). It doesn't end the run on screen.
  */
 export const isMediaAfterReply = (meta: Meta) =>
@@ -207,7 +207,10 @@ export function textOrMedia(t: TFunction, body: string, meta: Meta): string {
   const words = listedText(body, meta);
   if (words.trim()) return words;
   // Only a voice message passed on (ADR 0337): its name, as its own row says.
-  if ((meta?.forwarded as { voice?: unknown } | undefined)?.voice === true) return voiceWord(t);
+  const passed = meta?.forwarded as { voice?: unknown; deleted?: unknown } | undefined;
+  if (passed?.voice === true) return voiceWord(t);
+  // Deleted since where it was written (ADR 0336), and nothing else here.
+  if (passed?.deleted === true) return t("channel.quoteGone");
   const kind = messageMediaOf(meta)?.kind ?? mediaKindOf(meta?.media);
   return kind ? mediaWord(t, kind) : body;
 }

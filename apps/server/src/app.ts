@@ -1,6 +1,7 @@
 import { StorageError } from "@agenteschat/adapters";
 import { BROWSER_EXTENSION_FILE, BROWSER_EXTENSION_PATH } from "@agenteschat/client/lib/browser-extension";
 import { supportChatOf } from "@agenteschat/config";
+import { queryTrace } from "@agenteschat/db";
 import {
   hostLook,
   isAgentesCloud,
@@ -24,7 +25,8 @@ import { compressJson } from "./http/compress";
 import { errorPages, isPageRequest } from "./http/error-page";
 import { apiError, domainErrorResponse, routeOf, validationHook } from "./http/errors";
 import { isLoopbackHost } from "./http/native-hosts";
-import { busyResponse } from "./load-shed";
+import { pathOf } from "./http/path-ids";
+import { busyResponse, readsInLine } from "./load-shed";
 import { createLogger, type Logger, loggedPath } from "./logger";
 import { ownHosts } from "./operator/hosts";
 import { directPushSenders, relayServeSender } from "./push-senders";
@@ -37,6 +39,7 @@ import { agentMailRoutes } from "./routes/app/agent-mail";
 import { agentMailDomainRoutes } from "./routes/app/agent-mail-domain";
 import { agentProxyRoutes } from "./routes/app/agent-proxies";
 import { agentRoutes } from "./routes/app/agents";
+import { aiSharingGate } from "./routes/app/ai-sharing-gate";
 import { approvalRoutes } from "./routes/app/approvals";
 import { appRoutes } from "./routes/app/apps";
 import { artifactRoutes } from "./routes/app/artifacts";
@@ -80,6 +83,7 @@ import { meetingGoogleRoutes } from "./routes/app/meeting-google";
 import { meetingRoutes } from "./routes/app/meetings";
 import { memoryRoutes } from "./routes/app/memory";
 import { missionRoutes } from "./routes/app/missions";
+import { moderationRoutes } from "./routes/app/moderation";
 import { notificationRoutes } from "./routes/app/notifications";
 import { personUsageRoutes } from "./routes/app/person-usage";
 import { planUsageRoutes } from "./routes/app/plan-usage";
@@ -144,6 +148,8 @@ export interface AppOptions {
   draining?: () => boolean;
   /** Why this process is overloaded now (`watchLoad`), or null: the apps' reads (and `/api/health?load=1`) answer 503. */
   overloaded?: () => string | null;
+  /** The apps' reads worked on at once (`readsInLine`), about the database pool's size; absent: no line. */
+  readsAtOnce?: number;
   /** Needed when modules register routes. */
   moduleContext?: ModuleContext;
   /** Database, auth and adapters. Without them only system routes are mounted (some tests). */
@@ -198,6 +204,9 @@ export interface AppOptions {
 const APP_CSP =
   "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; frame-src 'self' blob: data: https://challenges.cloudflare.com";
 
+/** A conversation's page, or a thread's. */
+const CONVERSATION_READ = /^\/api\/app\/organizations\/[^/]+\/channels\/[^/]+\/messages$/;
+
 export function createApp(options: AppOptions) {
   const log = options.log ?? createLogger("warn");
   const version = options.services?.config.APP_VERSION ?? options.version;
@@ -246,6 +255,8 @@ export function createApp(options: AppOptions) {
     registerFeedbackInbox(api, deps);
     api.use("/app/organizations/:orgId/agents/:agentId/:part", agentDetailsGate(deps));
     api.use("/app/organizations/:orgId/*", readOnlyWhileDeleting(deps));
+    // What a phone sends to agents waits for the person's yes (ADR 0346).
+    api.use("/app/*", aiSharingGate(deps));
     api.route("/app", accountRoutes(deps));
     // A workspace's first screen in one read, each part through its own route on this app (ADR 0268).
     api.route(
@@ -255,6 +266,8 @@ export function createApp(options: AppOptions) {
     api.route("/app", accessRoutes(deps));
     api.route("/app", agentRoutes(deps));
     api.route("/app", chatRoutes(deps));
+    // Reporting a message, blocking a person (ADR 0347).
+    api.route("/app", moderationRoutes(deps));
     api.route("/app", gifRoutes(deps));
     // Link previews (ADR 0278): the card under an address in a message, read by this server.
     api.route("/app", linkPreviewRoutes(deps));
@@ -413,7 +426,7 @@ export function createApp(options: AppOptions) {
     },
   });
 
-  const app = new OpenAPIHono();
+  const app = new OpenAPIHono({ getPath: pathOf });
   app.onError((error, c) => {
     // A typed-in address refused for being on a private network says so in the log too: a self-hoster who meant
     // to reach it sees which host and which settings allow it (ADR 0210).
@@ -483,7 +496,12 @@ export function createApp(options: AppOptions) {
     await next();
     const h = c.res.headers;
     if (!h.has("x-frame-options")) h.set("x-frame-options", "DENY");
-    if (!h.has("content-security-policy")) h.set("content-security-policy", csp);
+    // What the API answers with is data: opened in a browser, nothing in it runs. Its few pages bring a policy.
+    if (!h.has("content-security-policy"))
+      h.set(
+        "content-security-policy",
+        c.req.path.startsWith("/api/") ? `script-src 'none'; form-action 'none'; ${csp}` : csp,
+      );
     if (!h.has("x-content-type-options")) h.set("x-content-type-options", "nosniff");
     // Never on a loopback address: a native server's own window opens it over http there (ADR 0265 §5).
     if (httpsPublicUrl && !h.has("strict-transport-security") && !isLoopbackHost(c.req.header("host"))) {
@@ -502,11 +520,34 @@ export function createApp(options: AppOptions) {
   // process); writes carry on. A full socket count turns new sockets away only.
   const overloaded = options.overloaded;
   if (overloaded) {
+    const busy = () => ![null, "sockets"].includes(overloaded());
     app.use("/api/app/*", async (c, next) => {
       // A link a person opened (a provider's OAuth return with its one-time code, a download, an invite) is no read.
       const read = c.req.method === "GET" && !isPageRequest(c.req.raw.headers, "GET");
-      const why = read ? overloaded() : null;
-      return why && why !== "sockets" ? busyResponse() : next();
+      return read && busy() ? busyResponse() : next();
+    });
+    // Asked at each page people open with the browser extension's panel beside it: nobody waits for it.
+    app.use("/api/browser-devices/page", async (_c, next) => (busy() ? busyResponse() : next()));
+  }
+  if (options.readsAtOnce) {
+    const inLine = readsInLine(options.readsAtOnce);
+    app.use("/api/app/*", async (c, next) => {
+      if (c.req.method !== "GET" || isPageRequest(c.req.raw.headers, "GET")) return next();
+      let late = true;
+      const trace = queryTrace.getStore();
+      // Whose read it is, before the session is looked up: a browser's cookies, an app's key.
+      const who = c.req.header("cookie") ?? c.req.header("authorization") ?? "";
+      const answer = await inLine(
+        who,
+        async () => {
+          late = false;
+          // Whoever hung up while in line gets no answer worked out.
+          return c.req.raw.signal.aborted ? new Response(null, { status: 499 }) : next();
+        },
+        () => trace?.count ?? 0,
+        CONVERSATION_READ.test(c.req.path),
+      );
+      return late ? busyResponse() : (answer ?? undefined);
     });
   }
   app.route("/api", api);

@@ -6,18 +6,19 @@ import {
   useAgentEmailActions,
   useAgentEmailSettings,
   useAgentEmailThread,
-  useArtifact,
 } from "@agenteschat/client";
 import {
   type EmailFolder,
   type EmailNames,
   type EmailOwner,
+  emailAsk,
   emailFolderOf,
   emailLine,
   emailWho,
   firstShown,
   heldLine,
   unansweredLine,
+  waitsLine,
 } from "@agenteschat/client/lib/agent-email";
 import { editsAgent, mayAsk, writesDm } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -51,7 +52,7 @@ import {
 } from "@/ui";
 import { goBack, router, useListUnder } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
-import { useOpenFile } from "../files/open";
+import { useOpenEmailFile } from "../files/open";
 import { shareMade } from "../files/source";
 import { useOpenDm } from "../new/useOpenDm";
 import { useFailed } from "../routines/hooks";
@@ -103,6 +104,7 @@ export function AgentEmailThreadScreen({
   const gone = thread.error instanceof ApiError && thread.error.status === 404;
   const conversation = gone ? undefined : thread.data;
   const items = conversation?.items ?? [];
+  const ask = conversation?.mine ? emailAsk(conversation) : null;
   const from = folder ?? emailFolderOf(items);
   useListUnder("agent-email/[id]", conversation || gone ? { id, folder: from } : null);
   // Also what arrives while it is open. On its way out it has just been marked as unread.
@@ -170,7 +172,14 @@ export function AgentEmailThreadScreen({
   const more = moreAction(title, menu, { label: t("common.more"), cancel: t("common.cancel") });
   return (
     <SettingsPage
-      title={title}
+      // Its subject. Nothing while it is read: the page's name and its words come at once.
+      title={
+        conversation
+          ? isolate(sentLine(conversation.subject) || t("approval.email.noSubject"))
+          : thread.isPending
+            ? ""
+            : title
+      }
       onRefresh={refresh}
       {...(more ? { actions: [more] } : {})}
       {...(asks
@@ -205,18 +214,17 @@ export function AgentEmailThreadScreen({
     >
       {conversation ? (
         <>
-          <Text variant="title2" accessibilityRole="header" selectable style={styles.subject}>
-            {isolate(sentLine(conversation.subject) || t("approval.email.noSubject"))}
-          </Text>
-          {conversation.state !== "waiting" ? null : conversation.mine && conversation.approvalId ? (
+          {conversation.state !== "waiting" ? null : ask ? (
             <View style={styles.asks}>
               <EmailNotes>
-                <AsksLine approvalId={conversation.approvalId}>{t("agentEmail.waits", g)}</AsksLine>
+                <AsksLine ask={ask}>{waitsLine(t, ask, agent.name)}</AsksLine>
               </EmailNotes>
             </View>
           ) : (
             <View style={styles.outside}>
-              <FactLine icon="clock">{t(conversation.mine ? "agentEmail.waits" : "agentEmail.waitsOther", g)}</FactLine>
+              <FactLine icon="clock">
+                {conversation.mine ? t("agentEmail.waitingYou") : t("agentEmail.waitsOther", g)}
+              </FactLine>
             </View>
           )}
           {older > 0 ? (
@@ -264,7 +272,7 @@ export function AgentEmailThreadScreen({
       ) : thread.isPending && thread.fetchStatus === "paused" ? (
         <LoadFailed title={t("common.offline")} onRetry={() => void thread.refetch()} />
       ) : thread.isError ? (
-        <LoadFailed onRetry={() => void thread.refetch()} />
+        <LoadFailed error={thread.error} onRetry={() => void thread.refetch()} />
       ) : (
         <SkeletonList rows={3} />
       )}
@@ -468,18 +476,9 @@ function EmailFiles({
 
 /** A file the agent attached, which opens for whoever sees it in the Drive. */
 function SentFile({ file, label }: { file: { id: string; name: string; version: number | null }; label: string }) {
-  const seen = useArtifact(useOrg().orgId, file.id).data;
-  const open = useOpenFile();
-  if (!seen) return <FactLine icon="file">{label}</FactLine>;
-  return (
-    <Button
-      variant="secondary"
-      size="sm"
-      wrap
-      label={label}
-      onPress={() => void open({ id: file.id, title: file.name, ...(file.version ? { version: file.version } : {}) })}
-    />
-  );
+  const open = useOpenEmailFile(file);
+  if (!open) return <FactLine icon="file">{label}</FactLine>;
+  return <Button variant="secondary" size="sm" wrap label={label} onPress={open} />;
 }
 
 /** An email in Spam: why, its text only when the person asks, then the way out, which lets the agent at it. */
@@ -540,9 +539,8 @@ function HeldEmail({ threadId, item, agent }: { threadId: string; item: AgentEma
 }
 
 const styles = StyleSheet.create({
-  subject: { paddingHorizontal: SPACE[4], paddingTop: SPACE[4] },
   asks: { paddingTop: SPACE[3] },
-  outside: { paddingHorizontal: SPACE[4], paddingTop: SPACE[3] },
+  outside: { paddingHorizontal: SPACE[1], paddingTop: SPACE[3] },
   email: { padding: SPACE[4], gap: SPACE[3] },
   pressed: { opacity: 0.6 },
   when: { flexDirection: "row", alignItems: "center", gap: SPACE[1] },
