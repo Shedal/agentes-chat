@@ -1,5 +1,5 @@
 {
-  "id": "a63461cb-34a5-464a-b66b-dbdde4f6de4c",
+  "id": "ea21aca0-5d98-436c-a909-f69e21973d32",
   "prevId": "de008e3a-97b2-4065-85b2-3f375ec418f0",
   "version": "7",
   "dialect": "postgresql",
@@ -1778,12 +1778,6 @@
         "context_tokens": {
           "name": "context_tokens",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "native_delegation": {
-          "name": "native_delegation",
-          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },
@@ -34220,6 +34214,25 @@
         "client_vitals": {
           "name": "client_vitals",
           "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "server_secret": {
+          "name": "server_secret",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "calls_granted": {
+          "name": "calls_granted",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "calls_asked_at": {
+          "name": "calls_asked_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }

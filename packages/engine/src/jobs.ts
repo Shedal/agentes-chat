@@ -120,6 +120,7 @@ import { cutText } from "./format";
 import type { GitHubAppAccess } from "./git/github-call";
 import { GITHUB_EVENT_JOB, type GitHubAppEvent, handleGitHubAppEvent } from "./git/github-events";
 import { GITHUB_ROUTINE_JOB, type GitHubPrEvent, handleGitHubRoutineEvent } from "./git/github-routines";
+import { OFFER_CARD_JOB } from "./held-offers";
 import { wakeForRestartedHolds } from "./holds-restarted";
 import { FILE_JOIN_REQUEST_JOB, fileJoinRequest } from "./invite-requests";
 import { TASK_WORK_ENDED_JOB } from "./issue-work";
@@ -155,6 +156,7 @@ import { type MissionDeps, missionOfThread, missionRole, reactivateMission } fro
 import { KEEP_GOING_JOB, keepMissionGoing, type MissionEngine } from "./missions-engine";
 import { NO_INTERNET_NOTICE_JOB, noticeAgentsNoInternet } from "./no-internet-notice";
 import { notifyAudienceNarrowed, notifyMessage } from "./notification-producers";
+import { followPostedOffer, OFFER_CARD_FOLLOW_JOB, postDueOffers } from "./offer-cards";
 import { ORG_FILES_PURGE_ATTEMPTS, ORG_FILES_PURGE_JOB, USER_FILES_PURGE_JOB } from "./organizations";
 import { outOfOfficeIds } from "./out-of-office";
 import { completeJob, enqueue, isHandback, type JobHandlers, type OutboxJob, PermanentJobError } from "./outbox";
@@ -185,10 +187,12 @@ import {
 import { createJevRouterStrategy, routeChain } from "./router-jev";
 import { createPlanRouterStrategy } from "./router-plan";
 import { executeRoutineRun } from "./routines";
+import { HELD_CARDS_JOB, postLateCards } from "./run-tools";
 import { type AgentRun, NO_AI } from "./runs";
 import type { SandboxDeps } from "./sandbox";
 import { indexSource, reindexOrg } from "./search";
 import { activateDeliveredSecret, discardClosedSecret } from "./secrets";
+import type { ServerCalls } from "./server-id";
 import { describeSkill, SKILL_DESCRIBE_JOB } from "./skill-library";
 import { runSkillUpdates, SKILL_UPDATES_JOB } from "./skill-updates";
 import type { SkillDeps } from "./skills";
@@ -281,6 +285,8 @@ export interface JobDeps extends RunExecutorDeps {
   storage?: StorageDeps;
   /** Skills that update by themselves from their links (job `skills.update`). */
   skills?: SkillDeps;
+  /** Calls through agentes.chat's voice service: job `call.sweep` asks whether this server has them, when that is due. */
+  serverCalls?: Pick<ServerCalls, "askWhenDue">;
   /** Voice messages (job `voice.transcribe`, ADR 0100). */
   voice?: VoiceDeps;
   /** The Vault's sources (job `vault.sync`, ADR 0144); absent: connections aren't read again. */
@@ -999,6 +1005,10 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
         job.id,
       );
     },
+    // A computer brain's cards waited long enough for the words of the turn that asked (ADR 0032 §3).
+    [HELD_CARDS_JOB]: async (job) => {
+      await postLateCards({ db: deps.db, pubsub: deps.pubsub }, String(job.payload.runId), String(job.payload.callId));
+    },
     // A follow-up's time came: the agent is woken in its conversation (follow-through.ts).
     [FOLLOW_UP_JOB]: async (job) => {
       await wakeFollowUp(deps, orgOf(job), String(job.payload.messageId));
@@ -1099,6 +1109,8 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
       );
       if (res.applied.length > 0) await publishListChanged(deps.pubsub, orgOf(job), "memory");
     },
+    [OFFER_CARD_JOB]: (job) => postDueOffers({ db: deps.db, pubsub: deps.pubsub }, job),
+    [OFFER_CARD_FOLLOW_JOB]: (job) => followPostedOffer({ db: deps.db, pubsub: deps.pubsub }, job),
     // A change a person asked for, checked once the turn that held the only plan that can check it ended.
     [ASKED_JOB]: (job) =>
       settleAskedLater(
@@ -1162,7 +1174,11 @@ export function createJobHandlers(deps: JobDeps): JobHandlers {
       try {
         await sweepMeetings(deps.calls);
       } finally {
-        await sweepCalls(deps.calls);
+        try {
+          await sweepCalls(deps.calls);
+        } finally {
+          await deps.serverCalls?.askWhenDue();
+        }
       }
     },
     [MEETING_INVITES_JOB]: async (job) => {
