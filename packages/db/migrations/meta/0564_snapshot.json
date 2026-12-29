@@ -1,5 +1,5 @@
 {
-  "id": "6f1afc59-5871-4a5e-a40d-22c2257bea26",
+  "id": "f8691ea2-1617-4faf-ac97-ad23a80be086",
   "prevId": "ea21aca0-5d98-436c-a909-f69e21973d32",
   "version": "7",
   "dialect": "postgresql",
@@ -1446,6 +1446,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "monthly_budget_nano_usd": {
+          "name": "monthly_budget_nano_usd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1778,12 +1784,6 @@
         "context_tokens": {
           "name": "context_tokens",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "native_delegation": {
-          "name": "native_delegation",
-          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },
