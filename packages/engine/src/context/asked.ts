@@ -8,11 +8,11 @@ import { isConfidentialRun } from "../confidential";
 import { cardPlace, NO_PERSON_READS } from "../consultations";
 import { publishDelivery } from "../delivery";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
-import { publishMessageCreated } from "../events";
 import { cutText } from "../format";
 import type { Judge } from "../judge";
 import { cardReplyOf, consultationGuidanceSql, ownBodySql, ownTypedSql } from "../message-origin";
-import { insertMessage, messageView, type ReplyRef } from "../messages";
+import type { ReplyRef } from "../messages";
+import { postOffer } from "../offer-cards";
 import { BusyJobError, enqueue, type OutboxJob } from "../outbox";
 import { unaskedDestination } from "../outside";
 import { answerOnPlan } from "../router-plan";
@@ -190,6 +190,8 @@ export async function typedFor(ctx: Ctx, person: string): Promise<Said | null> {
         inArray(agentQuestions.runId, runIds),
         eq(agentQuestions.status, "answered"),
         eq(agentQuestions.answeredByUserId, person),
+        // Where they are, shared from its card, is for the agent alone (ADR 0277).
+        eq(agentQuestions.kind, "question"),
       ),
     );
   // The agent wrote the questions: they only tell what an answer refers to, so an address in one is not the person's.
@@ -646,21 +648,13 @@ async function postRows(
     .from(schema.contextProposals)
     .innerJoin(agents, eq(agents.id, schema.contextProposals.agentId))
     .where(and(eq(schema.contextProposals.orgId, ctx.orgId), inArray(schema.contextProposals.id, ids)));
-  const [run] = await ctx.db
-    .select({ hop: agentRuns.hop })
-    .from(agentRuns)
-    .where(and(eq(agentRuns.orgId, ctx.orgId), eq(agentRuns.id, ctx.runId)));
   const who = named.map((a) => a.name).join(", ");
   const card: SettingsProposalCard = { kind: "settings_proposal", forUserId: person, proposalIds: ids };
-  const message = await insertMessage(ctx.db, {
-    orgId: ctx.orgId,
-    ...at,
-    author: { type: "agent", agentId: ctx.agentId, runId: ctx.runId, hop: run?.hop ?? 1 },
+  const { messageId } = await postOffer(deps, ctx, at, {
     body: `Proposed a change to ${who || "the workspace"}`,
     meta: { ...bodyCode("settings_proposal", { names: who }), actionCard: card },
   });
-  if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
-  return message.id;
+  return messageId;
 }
 
 // ── After the turn ───────────────────────────────────────────────────────────

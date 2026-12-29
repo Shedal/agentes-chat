@@ -553,13 +553,13 @@ test("an answer that hasn't arrived says it is on its way after five minutes, un
     );
     await settle(6);
   };
-  expect(answered()).toContain("Answered by itself");
+  expect(answered()).toContain("Answered without asking");
   expect(answered()).not.toContain("Still on its way.");
   setSystemTime(start + 2 * 60_000);
   try {
     // The same answer as before from the server, only later.
     await readAgain();
-    expect(answered()).toContain("Answered by itself");
+    expect(answered()).toContain("Answered without asking");
     expect(answered()).toContain("Still on its way.");
     const answer = fake.conversations.get("quote")?.items.at(-1);
     Object.assign(answer ?? {}, { state: "delivered" });
@@ -585,7 +585,7 @@ test("a file of an email is saved under the name shown, and one that doesn't ope
     expect(saved.mock.calls).toEqual([[expect.any(String), "quote-1042.pdf"]]);
     expect(state.calls.findLast((c) => c.method === "agentEmail.file")?.args.slice(2)).toEqual(["quote", "q2", 0]);
     for (const [code, words] of [
-      ["agent_mail.file_gone", "Ask who sent it to send it again."],
+      ["agent_mail.file_gone", "Ask the sender to send it again."],
       ["agent_mail.file_too_large", "This file is over 10 MB, too large to open here."],
       ["agent_mail.service_down", "The mail service isn't answering right now."],
     ] as const) {
@@ -652,7 +652,7 @@ test("what a stranger wrote is text: no markup, no picture and no link of theirs
   expect(thread?.textContent).toContain("Approved by someone who left");
   // Not sent yet: nobody says it was.
   const last = [...(thread?.querySelectorAll("li") ?? [])].find((e) => e.textContent?.includes("Sending now"));
-  expect(last?.textContent).not.toContain("by itself");
+  expect(last?.textContent).not.toContain("without asking");
 });
 
 test("a stranger's characters that turn the words around are written out, in every place they reach", async () => {
@@ -723,7 +723,7 @@ test("a conversation longer than what is read says so, and its first answer is s
     },
   });
   expect(shown()).toContain("Earlier emails aren't shown.");
-  expect(shown()).toContain("Answered by itself");
+  expect(shown()).toContain("Answered without asking");
   cleanup();
   await open(`${TAB}&mail=quote`);
   expect(shown()).not.toContain("Earlier emails");
@@ -765,7 +765,121 @@ test("an agent whose list is empty says nobody can write to it, and a paused one
       Object.assign(mail.settings.get(ADA_ID) ?? {}, { state: "creating" });
     },
   });
-  expect(shown()).toContain("Ada's work is paused, so it can't answer email.");
+  expect(shown()).toContain("Ada's work is paused, so they can't answer email.");
+});
+
+/** Ada answers only her owner. */
+const onlyOwner = (mail: FakeAgentEmail, state: FakeState) => {
+  mail.notice = "audience";
+  const ada = state.agents.find((a) => a.id === ADA_ID);
+  Object.assign(ada ?? {}, { audienceMode: "owner", audience: { mode: "owner", userIds: [], roleIds: [] } });
+};
+const ONLY = "Ada only replies to João. People outside get an answer only when Ada wrote to them first.";
+
+test("an agent that answers only some people says whom, with the way to where that is set", async () => {
+  await open(TAB, { change: onlyOwner });
+  expect(shown()).toContain(ONLY);
+  await click(button("Change"));
+  const dialog = within(screen().getByRole("dialog", { name: "Who can talk to Ada" }));
+  // Only a look at it: nothing changes before it is chosen and saved there.
+  expect(shown()).toContain(ONLY);
+  await click(dialog.getByRole("radio", { name: /^Everyone in the workspace/ }));
+  await click(dialog.getByRole("button", { name: "Save" }));
+  // The inbox was read before that, and says nothing of it any more.
+  expect(shown()).not.toContain("only replies to");
+});
+
+test("who may not change whom it answers reads it, with no way there", async () => {
+  await open(TAB, {
+    change: (mail, state) => {
+      onlyOwner(mail, state);
+      for (const agent of state.agents) Object.assign(agent, { canManage: false, canEdit: true });
+      const ada = state.agents.find((a) => a.id === ADA_ID);
+      Object.assign(ada ?? {}, { ownerUserId: "u-joao" });
+    },
+  });
+  expect(shown()).toContain("People outside get an answer only when Ada wrote to them first.");
+  expect(screen().queryByRole("button", { name: "Change" })).toBeNull();
+});
+
+test("what stops more is said in its place, and a notice from a newer server not at all", async () => {
+  const said = async (change: (mail: FakeAgentEmail) => void) => {
+    await open(TAB, {
+      change: (mail, state) => {
+        onlyOwner(mail, state);
+        change(mail);
+      },
+    });
+    const text = shown();
+    cleanup();
+    return text;
+  };
+  for (const notice of ["plan", "workspace_paused", "something_new" as "plan"] as const)
+    expect(await said((mail) => void Object.assign(mail, { notice }))).not.toContain("only replies to");
+  // How it is set waits for what asks somebody to act, a warning too.
+  for (const health of [EMAIL_HEALTH.bouncePaused, EMAIL_HEALTH.bounceWarning]) {
+    const warned = await said((mail) => void Object.assign(mail, { health }));
+    expect(warned).toContain("Why?");
+    expect(warned).not.toContain("only replies to");
+  }
+  const off = await said(
+    (mail) => void Object.assign(mail.settings.get(ADA_ID) ?? {}, { enabled: false, state: "off" }),
+  );
+  expect(off).toContain("Ada's email is off");
+  expect(off).not.toContain("only replies to");
+});
+
+test("the email settings promise no more than whom it answers", async () => {
+  await open(TAB, { change: onlyOwner });
+  await click(button("Email settings"));
+  const dialog = () => screen().getByRole("dialog", { name: "Ada's email" }).textContent;
+  expect(dialog()).toContain(ONLY);
+  cleanup();
+  await open(TAB, {
+    change: (mail, state) => {
+      onlyOwner(mail, state);
+      mail.notice = null;
+      Object.assign(mail.settings.get(ADA_ID) ?? {}, { writers: "team" });
+    },
+  });
+  await click(button("Email settings"));
+  expect(dialog()).toContain("Ada only replies to João.");
+  expect(dialog()).not.toContain("People outside get an answer");
+  cleanup();
+  // Its plan answers nobody outside, or the server is one that doesn't say.
+  for (const notice of ["plan", undefined]) {
+    await open(TAB, {
+      change: (mail, state) => {
+        onlyOwner(mail, state);
+        Object.assign(mail, { notice });
+      },
+    });
+    await click(button("Email settings"));
+    expect(dialog()).toContain("Ada only replies to João.");
+    expect(dialog()).not.toContain("People outside get an answer");
+    cleanup();
+  }
+  await open(TAB);
+  await click(button("Email settings"));
+  expect(dialog()).not.toContain("only replies to");
+});
+
+test("the right hand's line leads to its own settings", async () => {
+  const lodi = withRightHand(seedState())?.agents.find((a) => a.builtin === "right_hand");
+  if (!lodi) throw new Error("no right hand");
+  const { router } = await open(`/agents/${lodi.id}?tab=email`, {
+    change: (mail, state) => {
+      mail.notice = "audience";
+      const its = state.agents.find((a) => a.id === lodi.id);
+      Object.assign(its ?? {}, {
+        audienceMode: "people",
+        audience: { mode: "people", userIds: ["u-joao"], roleIds: [] },
+      });
+    },
+  });
+  expect(shown()).toContain("only replies to");
+  await click(button("Change"));
+  expect(router.state.location.search).toMatchObject({ tab: "settings" });
 });
 
 test("switched off, one button turns it on", async () => {
@@ -848,7 +962,7 @@ test("a domain says what really happened to it: broken, lost, never finished or 
     broken: "new email to this domain doesn't arrive",
     lost: "No record brings it back",
     expired: "weren't all found in 3 days",
-    letGo: "were gone for 30 days",
+    letGo: "were missing for 30 days",
   } as const;
   for (const [state, words] of Object.entries(said)) {
     await open("/settings/email", {
@@ -1031,6 +1145,37 @@ test("sending on hold and a domain that broke are in the inbox by name, and open
   await click(button(/^agents\.example\.org stopped working/));
   await click(button("Open"));
   expect(router.state.location.pathname).toContain("/settings/email");
+});
+
+test("email an agent left without an answer is one line in the inbox, and opens where it waits", async () => {
+  const left = (count: number, source: object = {}) =>
+    notification({
+      id: "n1",
+      kind: "mail_unanswered",
+      count,
+      actors: [{ type: "agent", id: ADA_ID }],
+      source: { agentId: ADA_ID, ...source },
+      latest: { text: "What the server says of it to an older app" },
+    });
+  const { router } = await open("/notifications", {
+    change: (_, state) => {
+      state.notifications = [left(3)];
+    },
+  });
+  await click(button(/^Ada has 3 unanswered email conversations from outside/));
+  expect(shown()).not.toContain("to an older app");
+  await click(button("Open"));
+  expect(router.state.location.search).toEqual({ tab: "email" });
+  cleanup();
+  const one = await open("/notifications", {
+    change: (_, state) => {
+      state.notifications = [left(1, { mailThreadId: "quote" })];
+    },
+  });
+  await click(button(/^Ada has 1 unanswered email conversation from outside/));
+  await click(button("Open"));
+  expect(one.router.state.location.search).toEqual({ tab: "email", mail: "quote" });
+  expect(shown()).toContain("Quote for 40 desk chairs");
 });
 
 test("a file the agent attached opens from its name for who sees it in the Drive", async () => {

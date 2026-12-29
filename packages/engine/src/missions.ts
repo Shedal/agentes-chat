@@ -15,13 +15,14 @@ import {
   inArray,
   isNull,
   or,
+  planOnce,
   rowsOf,
   schema,
   sql,
 } from "@agenteschat/db";
 import { getAgent, getAgentCached } from "./agents";
 import type { ArtifactDeps } from "./artifacts";
-import { audienceSql, managesAgent, managesAgentSql, ownsAgentSql } from "./audience";
+import { audienceSql, listsAgentSql, managesAgent, managesAgentSql, ownsAgentSql } from "./audience";
 import { recordAudit } from "./audit";
 import { requireChannelAccess } from "./channels";
 import { eligibleChannelAgents } from "./dispatch";
@@ -197,7 +198,7 @@ export function missionExecutors(
 /** Codex asked for a mission's items on a Windows computer (`missionExecutors`): no update makes it run there. */
 const codexWindowsRefusal = (computer: string) =>
   new ConflictError(
-    `Codex can't run a mission's items on ${computer} yet (Windows): choose Claude Code, the agent itself or another computer`,
+    `Codex can't run a mission's items on ${computer} yet (Windows): choose Claude Code, the agent or another computer`,
     "mission.codex_windows",
     { computer },
   );
@@ -971,11 +972,13 @@ export async function listMissions(deps: MissionDeps, userId: string, orgId: str
 /** `{ active, waitingYou, closed }` over the missions the person sees (one query; the sidebar's count). */
 export async function missionCounts(db: Executor, userId: string, orgId: string, input: ListMissionsInput = {}) {
   const rows = rowsOf<{ active: number | string; waiting_you: number | string; closed: number | string }>(
-    await db.execute(sql`select
+    await db.execute(
+      planOnce(sql`select
         count(*) filter (where ${OPEN_SQL})::int as active,
         count(*) filter (where ${OPEN_SQL} and ${waitingYouSql(userId)})::int as waiting_you,
         count(*) filter (where m.status in ('done', 'canceled'))::int as closed
       from ${missions} m where ${missionScope(userId, orgId, input)}`),
+    ),
   );
   const r = rows[0];
   return { active: Number(r?.active ?? 0), waitingYou: Number(r?.waiting_you ?? 0), closed: Number(r?.closed ?? 0) };
@@ -3340,13 +3343,13 @@ export interface EligibleAgent {
 }
 
 /**
- * "Nova missão": every agent of the organization, each saying whether it can
+ * "Nova missão": every agent the caller's lists name (`listsAgentTo`), each saying whether it can
  * run a mission for the caller: a connected computer that allows commands
  * with a runner on protocol 14 or later (ADR 0044), and the caller in its audience.
  * The others carry the reason. Eligible first. One query.
  */
 export async function eligibleMissionAgents(deps: Pick<MissionDeps, "db">, userId: string, orgId: string) {
-  await requirePermission(deps.db, userId, orgId, "read");
+  const membership = await requirePermission(deps.db, userId, orgId, "read");
   const rows = rowsOf<{
     id: string;
     handle: string;
@@ -3377,6 +3380,7 @@ export async function eligibleMissionAgents(deps: Pick<MissionDeps, "db">, userI
       from ${schema.agents} agents
       left join ${machines} mc on mc.id = agents.machine_id and mc.org_id = agents.org_id and mc.deleted_at is null
       where agents.org_id = ${orgId}::uuid and agents.archived_at is null
+        and ${listsAgentSql("agents", sql`${userId}::text`, membership)}
       order by agents.name`),
   );
   const list = rows.map((r): EligibleAgent => {

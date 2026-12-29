@@ -64,6 +64,7 @@ import {
   planModel,
   planOf,
 } from "@agenteschat/providers/plans";
+import { agentsFile } from "./agent-reach";
 import { type Launcher, PROBE_AGENT_UID } from "./agent-users";
 import {
   AGY_SIGN_IN_FILE,
@@ -77,6 +78,7 @@ import {
   placeAgySignIn,
   writeAgySettings,
 } from "./agy-home";
+import type { AgySandboxState } from "./agy-sandbox";
 import { withGitBash } from "./cli-install";
 import { codexLoginStatusOf } from "./codex-sign-in";
 import { ConsoleDecoder } from "./console-text";
@@ -114,7 +116,7 @@ import {
   usageCrossed,
   withRateLimit,
 } from "./plan-usage";
-import { type RunCommand, runSync } from "./service";
+import { AGENT_CLIS, type RunCommand, runSync } from "./service";
 import type { TaskSecrets } from "./tasks";
 
 /**
@@ -197,6 +199,13 @@ export const SHARED_LOGIN_WAIT_MS = 45_000;
 const SHARED_LOGIN_POLL_MS = 500;
 /** The longest Claude code accepted (they are a few dozen characters). */
 const MAX_CODE_CHARS = 2000;
+/** How long after a pasted code a sign-in's CLI has to end (or show its token) before the sign-in is given up. */
+const CODE_ANSWER_MS = 30_000;
+/**
+ * What Claude Code prints when it won't take a pasted code and goes on waiting: `auth login` asks for the rest of an
+ * incomplete one, and `setup-token` stays on "Press Enter to retry" after a failed exchange.
+ */
+const CODE_REFUSED = /doesn't look like the full code|press enter to retry/i;
 const OUTPUT_KEEP = 16_000;
 const EMAIL = /^[^\s@]+@[^\s@]+$/;
 
@@ -893,6 +902,8 @@ export interface AccountFolders {
   codexAuth?(id: string, auth: string): void;
   /** System mode, in a worker: a refreshed Grok Build sign-in root keeps goes back to root (`watchGrokAuth`). */
   grokAuth?(id: string, auth: string): void;
+  /** Linux: whether the Antigravity CLI's terminal sandbox starts here, as a turn's own CLI said (`AgySandbox`). */
+  agySandbox?(state: AgySandboxState): void;
 }
 
 /** What a CLI signs in with on an account: the folder that is its home, and what root handed over for it. */
@@ -985,7 +996,7 @@ export function withSignIn(secrets: TaskSecrets | null | undefined, signIn: Acco
   };
 }
 
-const API_ANTHROPIC = "https://api.anthropic.com";
+export const API_ANTHROPIC = "https://api.anthropic.com";
 
 /** What sends requests elsewhere besides the base URL: proxies and the certificates trusted on the way. */
 export const NETWORK_ENV = [
@@ -1004,7 +1015,7 @@ export const NETWORK_ENV = [
 ] as const;
 
 /** Claude Code's switches to another company's cloud. */
-const CLOUD_ENV = ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"] as const;
+export const CLOUD_ENV = ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"] as const;
 
 /**
  * Claude Code's `cleanupPeriodDays` in the `--settings` of a sign-in the runner keeps (an account folder, or the one
@@ -1517,7 +1528,11 @@ export function loginFailureOf(output: string): AccountLoginFailure {
   ) {
     return "network";
   }
-  if (/invalid_grant|invalid (?:authorization )?code|code (?:is |has )?(?:invalid|expired)/i.test(output)) {
+  if (
+    /invalid_grant|invalid (?:authorization )?code|code (?:is |has )?(?:invalid|expired)|code wasn't accepted|doesn't look like the full code/i.test(
+      output,
+    )
+  ) {
     return "bad_code";
   }
   return "cli_exit";
@@ -1605,6 +1620,7 @@ export interface AccountManagerOptions {
   /** How to start each CLI (tests: a fake script). Default `["claude"]` / `["codex"]`. */
   commands?: Partial<Record<AccountKind, string[]>>;
   beginWaitMs?: number;
+  codeAnswerMs?: number;
   ttlMs?: number;
   finishedKeepMs?: number;
   listTtlMs?: number;
@@ -1633,6 +1649,8 @@ export interface AccountManagerOptions {
   grokRoot?: string;
   /** System mode: whether Grok Build's sandbox starts for an agent's user above a folder (`grokSandboxFails`). */
   grokSandbox?: (dir: string) => string | null;
+  /** Whether the Antigravity CLI's terminal sandbox starts here, as a turn's CLI said. */
+  agySandbox?: (state: AgySandboxState) => void;
   /** Tests: the platform (the Antigravity CLI signs in on Linux and macOS here). */
   platform?: NodeJS.Platform;
   /**
@@ -1709,8 +1727,10 @@ interface Login {
   again: boolean;
   /** `begin` returned its link: from then on its end removes the folder (before, `begin` itself does). */
   started?: boolean;
-  /** `begin` waits on this for the printed URL. */
+  /** `begin` waits on this for the printed URL; after a pasted code, for the CLI's refusal of it. */
   watch?: () => void;
+  /** The time the CLI has to answer a pasted code (`CODE_ANSWER_MS`). */
+  answer?: ReturnType<typeof setTimeout>;
 }
 
 export class AccountManager {
@@ -1742,6 +1762,10 @@ export class AccountManager {
   constructor(private readonly opts: AccountManagerOptions) {
     this.log = opts.log ?? (() => {});
     if (opts.lending && opts.grokRoot) this.moveGrokFolders(opts.grokRoot);
+  }
+
+  agySandbox(state: AgySandboxState) {
+    this.opts.agySandbox?.(state);
   }
 
   /**
@@ -1920,7 +1944,10 @@ export class AccountManager {
   /** The argv of the Claude CLI behind `prefix`. A missing CLI must fail to start, not exit 127 behind the launcher. */
   sharedCommand(prefix: readonly string[]): string[] {
     const [file, ...pre] = this.opts.commands?.claude_code ?? [COMMAND.claude_code];
-    const cli = resolveCommand(file ?? "", process.env.PATH);
+    // The agents' own link where there is one (`CliCopies.linkForAgents`), so a hold brings these turns back too.
+    const theirs =
+      this.opts.lending && !this.opts.commands?.claude_code ? agentsFile(COMMAND.claude_code, [AGENT_CLIS]) : null;
+    const cli = theirs ?? resolveCommand(file ?? "", process.env.PATH);
     return isExecutable(cli) ? [...prefix, cli, ...pre] : [cli, ...pre];
   }
 
@@ -2507,13 +2534,43 @@ export class AccountManager {
         if (login.state === "waiting") login.term?.write("\r");
       }, PASTE_ENTER_MS);
       enter.unref?.();
-      return;
+    } else {
+      try {
+        login.child?.stdin?.write(`${code}\n`);
+      } catch {
+        throw new RunnerError("internal", `${LABEL[login.kind]} stopped waiting for the code`);
+      }
     }
-    try {
-      login.child?.stdin?.write(`${code}\n`);
-    } catch {
-      throw new RunnerError("internal", `${LABEL[login.kind]} stopped waiting for the code`);
+    this.awaitAnswer(login);
+  }
+
+  /**
+   * After a pasted code the CLI ends, unless it refused it and waits for another, or says nothing at all. Either way
+   * the sign-in fails then, for the person to start one with a new link, not at `ACCOUNT_LOGIN_TTL_MS`.
+   */
+  private awaitAnswer(login: Login) {
+    clearTimeout(login.answer);
+    login.watch = () => {
+      const shown = stripAnsi(this.shown(login));
+      if (CODE_REFUSED.test(shown)) this.codeFailed(login, loginFailureOf(shown));
+    };
+    login.answer = setTimeout(() => this.codeFailed(login), this.opts.codeAnswerMs ?? CODE_ANSWER_MS);
+    login.answer.unref?.();
+  }
+
+  /** `failure`: why the CLI refused the code; none when it didn't answer. */
+  private codeFailed(login: Login, failure?: AccountLoginFailure) {
+    // Once the CLI ended, its exit decides. A token on the screen is a sign-in that worked.
+    if (login.state !== "waiting" || login.exited || login.token) return;
+    if (failure) {
+      const said = saidIn(this.printed(login));
+      const error = `${LABEL[login.kind]} couldn't sign in with that code${said ? `: ${said}` : ""}`;
+      this.failWith(login, "failed", failure, error, said);
+    } else {
+      this.settle(login, "failed", `${LABEL[login.kind]} didn't answer the code. Start again.`);
+      this.log(`account sign-in ${login.id.slice(0, 8)} (${login.kind}) failed: no answer to the code`);
     }
+    void this.drop(login);
   }
 
   /** Whether an account thinks for all of its owner's agents: every one where they are the runner's own user. */
@@ -2856,6 +2913,7 @@ export class AccountManager {
     login.code = undefined;
     login.token = undefined;
     login.screen = undefined;
+    clearTimeout(login.answer);
     if (login.timer) clearTimeout(login.timer);
     login.timer = setTimeout(() => {
       if (this.logins.get(login.id) === login) this.logins.delete(login.id);

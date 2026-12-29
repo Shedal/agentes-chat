@@ -858,7 +858,10 @@ async function requireOrigin(db: Database, userId: string, orgId: string, from: 
  * request waits for it (`codeAgentSql` reads only a ready session) and goes to the agent once it is ready.
  */
 export async function createCodeSession(
-  deps: CodeSessionDeps & { postRequest: (channelId: string, rootId: string, text: string) => Promise<unknown> },
+  deps: CodeSessionDeps & {
+    /** `meta`: as `postPersonMessage`'s. */
+    postRequest: (channelId: string, rootId: string, text: string, meta?: Record<string, unknown>) => Promise<unknown>;
+  },
   userId: string,
   orgId: string,
   input: CreateCodeSessionInput,
@@ -885,7 +888,7 @@ export async function createCodeSession(
   if (!agent.machineId)
     throw new ValidationError("This agent has no computer", "code_session.no_computer", { agent: agent.name });
   if (!(await worksInSessions(deps.db, agent)))
-    throw new ValidationError("This agent can't code on its computer", "code_session.cannot_code", {
+    throw new ValidationError("This agent can't code on their computer", "code_session.cannot_code", {
       agent: agent.name,
     });
   if (parsed && !refInList(await agentRepositoryList(deps.db, orgId, agent.id), repo))

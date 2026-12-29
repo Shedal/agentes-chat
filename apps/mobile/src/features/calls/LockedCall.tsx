@@ -5,13 +5,13 @@ import { I18nextProvider, useTranslation } from "react-i18next";
 import { BackHandler, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { setupI18n } from "@/providers/i18n";
-import { ACT_LINE, Button, Notice, SheetSurface, Text, useTheme } from "@/ui";
+import { ACT_LINE, Button, Notice, SheetContent, Text, useTheme } from "@/ui";
 import { SPACE } from "@/ui/rhythm";
 import { ThemeProvider } from "@/ui/theme";
 import { CHROME_MAX_SCALE } from "@/ui/type-scale";
 import { readRing } from "./decline";
 import { answerLocked, watchRecording } from "./locked";
-import { agentIdentity, type CallEnd, callClock, onTheFloor, personIdentity } from "./logic";
+import { agentIdentity, CALL_END_WORDS, callClock, callDropWords, onTheFloor, personIdentity } from "./logic";
 import { RoundControl } from "./parts";
 import { RecordingMark } from "./RecordingMark";
 import { BUTTONS_WIDE } from "./RingPage";
@@ -47,16 +47,6 @@ const ASKING_ROOM = 300;
 /** And the least they take, whatever the size of the text: with less, one line stays under the name. */
 const ASKING_ROOM_MIN = 250;
 
-const ENDED = {
-  left: "mobile.phoneCall.endedTitle",
-  ended: "mobile.phoneCall.endedTitle",
-  idle: "mobile.phoneCall.endedIdle",
-  moved: "mobile.phoneCall.movedText",
-  removed: "mobile.phoneCall.endedRemoved",
-  failed: "mobile.phoneCall.failedTitle",
-  lost: "call.drop.lost",
-} as const satisfies Record<CallEnd, string>;
-
 const i18n = setupI18n();
 
 /**
@@ -71,7 +61,7 @@ export function LockedCall(props: LockedCallProps) {
     <SafeAreaProvider>
       <ThemeProvider>
         <I18nextProvider i18n={i18n}>
-          <SheetSurface>{props.push ? <Call {...props} /> : null}</SheetSurface>
+          <SheetContent fill>{props.push ? <Call {...props} /> : null}</SheetContent>
         </I18nextProvider>
       </ThemeProvider>
     </SafeAreaProvider>
@@ -150,19 +140,10 @@ function Call({ push, name = "", caller = "", agent = false, workspace }: Locked
   const room = tall.page > 0 ? tall.page - tall.words : Number.POSITIVE_INFINITY;
   const short = room < ASKING_ROOM * Math.min(fontScale, CHROME_MAX_SCALE);
   const oneLine = asks && room < ASKING_ROOM_MIN;
-  const state =
-    failed ??
-    (over
-      ? t(ENDED[mine?.end ?? "ended"])
-      : !joined
-        ? t("mobile.phoneCall.connecting")
-        : mine.status === "reconnecting"
-          ? t("mobile.phoneCall.reconnecting")
-          : mine.status === "lost"
-            ? t("call.drop.lost")
-            : mine.onHold
-              ? t("mobile.phoneCall.otherCall")
-              : null);
+  const dropWords = over
+    ? CALL_END_WORDS[mine?.end ?? "ended"]
+    : callDropWords(mine?.status ?? "connecting", mine?.onHold);
+  const state = failed ?? (dropWords && t(dropWords));
   return (
     <View
       style={[styles.page, { paddingBottom: insets.bottom }]}

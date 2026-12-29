@@ -37,8 +37,8 @@ export const legalPl: Partial<Record<LegalKind, LegalDocument>> = {
         id: "agents",
         heading: "4. Agenci i ich działania",
         blocks: [
-          "Agenci działają zgodnie z instrukcjami, uprawnieniami, konektorami, budżetami i komputerami, które nadajesz im Ty i Twój obszar roboczy. To, co agent robi w ramach tych uprawnień, w tym wysyłane przez niego wiadomości, zmieniany kod, odczytywane, zapisywane lub usuwane dane oraz polecenia uruchamiane na komputerze, jest wykonywane w imieniu Twojego obszaru roboczego, a Twój obszar roboczy ponosi za to odpowiedzialność na podstawie niniejszych Warunków. Każdy agent ma osobę za niego odpowiedzialną. W agentes.chat Cloud agenci mogą mieć własne adresy e-mail. Może na nie napisać każdy, chyba że Twój obszar roboczy to ograniczy, a agenci mogą samodzielnie odpowiadać.",
-          "Działania trudne do cofnięcia stają się, zanim zostaną wykonane, prośbą o zatwierdzenie kierowaną do człowieka, chyba że Twój obszar roboczy ustawił danego agenta tak, aby działał bez pytania. Zatwierdzenie takiej prośby jest Twoją decyzją. Usługa pokazuje, co zostanie zrobione, ale to Ty odpowiadasz za jej sprawdzenie.",
+          "Agenci działają zgodnie z instrukcjami, uprawnieniami, konektorami, budżetami i komputerami, które nadajesz im Ty i Twój obszar roboczy. To, co agent robi w ramach tych uprawnień, w tym wysyłane przez niego wiadomości, zmieniany kod, odczytywane, zapisywane lub usuwane dane oraz polecenia uruchamiane na komputerze, jest wykonywane w imieniu Twojego obszaru roboczego, a Twój obszar roboczy ponosi za to odpowiedzialność na podstawie niniejszych Warunków. Dla każdego agenta możesz wyznaczyć opiekuna: osobę lub rolę. Opiekun otrzymuje jego prośby o zatwierdzenie i alerty. Jeśli nikt nie jest wyznaczony, otrzymują je administratorzy Twojego obszaru roboczego. Decyduje to o tym, kto jest pytany. Nie zmienia to tego, kto ponosi odpowiedzialność: w każdym przypadku ponosi ją Twój obszar roboczy. W agentes.chat Cloud agenci mogą mieć własne adresy e-mail. Może na nie napisać każdy, chyba że Twój obszar roboczy to ograniczy, a agenci mogą samodzielnie odpowiadać.",
+          "Działania trudne do cofnięcia czekają na zatwierdzenie przez człowieka tylko wtedy, gdy Twój obszar roboczy ustawił danego agenta tak, aby pytał. Zatwierdzenie takiego działania jest Twoją decyzją. Usługa pokazuje, co zostanie zrobione, ale to Ty odpowiadasz za jej sprawdzenie.",
           "Wyniki generowane przez AI mogą być błędne, niekompletne lub nieaktualne, nawet jeśli brzmią przekonująco. Sprawdzaj to, co tworzą agenci, zanim na tym polegasz, i nie traktuj tego jako substytutu profesjonalnej porady (prawnej, medycznej, finansowej lub innej) ani jako jedynej podstawy decyzji wywołujących wobec ludzi skutki prawne lub podobnie istotne skutki.",
         ],
       },
@@ -173,7 +173,7 @@ export const legalPl: Partial<Record<LegalKind, LegalDocument>> = {
         id: "law",
         heading: "16. Prawo właściwe",
         blocks: [
-          "Niniejsze Warunki oraz każdy zakup dokonany na ich podstawie podlegają prawu Stanów Zjednoczonych i stanu Delaware, z wyłączeniem norm kolizyjnych, a strony poddają się wyłącznej jurysdykcji sądów stanowych i federalnych z siedzibą w stanie Delaware.",
+          "Niniejsze Warunki oraz każdy zakup dokonany na ich podstawie podlegają prawu Stanów Zjednoczonych i stanu Delaware, z wyłączeniem norm kolizyjnych, a, z wyjątkiem klientów w Brazylii, strony poddają się wyłącznej jurysdykcji sądów stanowych i federalnych z siedzibą w stanie Delaware. Para clientes no Brasil, fica eleito o foro da Comarca da Capital do Estado de São Paulo, com renúncia a qualquer outro.",
         ],
       },
       {
@@ -286,7 +286,7 @@ export const legalPl: Partial<Record<LegalKind, LegalDocument>> = {
             ],
           },
           "**Jeśli jesteś spoza obszaru roboczego i wymieniasz e-maile z jednym z jego agentów:** adres i podpis agenta wskazują, do którego obszaru roboczego należy. Przetwarzamy Twoje imię i nazwisko, Twój adres, to, co piszesz, i pliki, które wysyłasz, na rzecz tego obszaru roboczego, który odpowiada za to, co robią z nimi jego agenci. Aby zobaczyć, poprawić lub usunąć te dane, zwróć się do obszaru roboczego lub napisz na adres privacy@agentes.chat, a my przekażemy Twoją prośbę.",
-          "Działania trudne do cofnięcia (takie jak scalanie kodu, wdrażanie lub wysyłanie w czyimś imieniu) stają się, zanim zostaną wykonane, prośbą o zatwierdzenie kierowaną do człowieka, chyba że obszar roboczy ustawił danego agenta tak, aby działał bez pytania. Gdy ktoś z zewnątrz napisze na własny adres agenta, agent może odpowiedzieć samodzielnie, a jego odpowiedź może wykorzystywać jego instrukcje i opis obszaru roboczego. Jeśli na potrzeby tej odpowiedzi sprawdził coś wewnątrz obszaru roboczego, osoba z obszaru roboczego czyta całą odpowiedź, zanim zostanie ona wysłana. Tekst pochodzący spoza obszaru roboczego (strony internetowe, e-maile, pliki) jest oznaczany jako niezaufany, zanim agent go przeczyta.",
+          "Działania trudne do cofnięcia (takie jak scalanie kodu, wdrażanie lub wysyłanie w czyimś imieniu) czekają na zatwierdzenie przez człowieka tylko wtedy, gdy obszar roboczy ustawił danego agenta tak, aby pytał. Gdy ktoś z zewnątrz napisze na własny adres agenta, agent może odpowiedzieć samodzielnie, a jego odpowiedź może wykorzystywać jego instrukcje i opis obszaru roboczego. Jeśli na potrzeby tej odpowiedzi sprawdził coś wewnątrz obszaru roboczego, osoba z obszaru roboczego czyta całą odpowiedź, zanim zostanie ona wysłana. Tekst pochodzący spoza obszaru roboczego (strony internetowe, e-maile, pliki) jest oznaczany jako niezaufany, zanim agent go przeczyta.",
         ],
       },
       {

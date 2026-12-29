@@ -4,6 +4,7 @@ import { PDF_MEDIA_TYPE, type ToolImage } from "@agenteschat/providers";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { FetchLike, Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { jsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/types.js";
 import {
   ARTIFACT_LIMITS,
@@ -15,6 +16,7 @@ import {
   fileReach,
   hearForModel,
   readableTitles,
+  storedFileOfArtifact,
 } from "../artifacts";
 import { recordAudit } from "../audit";
 import {
@@ -30,6 +32,7 @@ import { MODEL_IMAGE_BYTES, sniffModelImage } from "../avatars";
 import { caches } from "../cache";
 import { CONFIDENTIAL_META_KEY } from "../confidential";
 import { connectorKeyOf } from "../connector-usage";
+import { askedToPost, ownPostFiles, stillAsked } from "../context/asked-to-do";
 import { signJwtHs256 } from "../crypto";
 import { failureWords } from "../errors";
 import { isPdf, looksLikeFile, MODEL_FILE_READ_BYTES, openForModel, tooBigToReadNote } from "../file-reader";
@@ -48,8 +51,8 @@ import { MAX_RESULT_CHARS } from "../tools/gateway";
 import type { ToolContext, ToolDefinition, ToolSource, UnlistedWhy } from "../tools/types";
 import { cleanOutside, untrustedBlock } from "../untrusted";
 import { CONNECTOR_CATALOG, type ConnectorTool, connectorScope, exposedToolName, fillTitle } from "./catalog";
-import { sqlArgOf } from "./classify";
-import { composioFailure, composioFileArgs, composioServiceOf } from "./composio";
+import { SCHEDULED_POSTS, sqlArgOf } from "./classify";
+import { composioFailure, composioFileArgs, composioServiceOf, postMediaArgs, withPostMediaArgs } from "./composio";
 import {
   activeConnections,
   type ConnectorConnection,
@@ -64,17 +67,23 @@ import {
   classifiedTools,
   composioActions,
   customScope,
+  forgetToolRows,
   instructionsOf,
   isCustom,
   keepInstructions,
+  keptToolRows,
+  levelsBehind,
   SERVER_INSTRUCTIONS_MAX_CHARS,
   syncCustomTools,
   type ToolAccess,
 } from "./custom";
 import { auditLabel, personalTool, usableConnections } from "./personal";
 import { applyToolPins } from "./pins";
-import { type ComposioWay, composioAction, presetForServer } from "./presets";
+import { type ComposioWay, composioAction, presetOf } from "./presets";
 import type { McpServerInfo } from "./server-icon";
+
+/** `connectorMediaLinks`: a link to one version of a Drive file, or null when the internet can't reach this server. */
+type ConnectorMedia = (orgId: string, artifactId: string, version?: number) => Promise<string | null>;
 
 /** A tool as an MCP server lists it. */
 export interface McpTool {
@@ -120,6 +129,8 @@ export interface McpSession {
   instructions?(): string | null;
   /** What the server declared in `initialize` beside the protocol (`capabilities.experimental`); null when nothing. */
   experimental?(): Record<string, unknown> | null;
+  /** Whether the server said its tools changed (`notifications/tools/list_changed`) since they were last asked for here. */
+  toolsChanged?(): boolean;
   close(): Promise<void>;
 }
 
@@ -129,6 +140,24 @@ interface ServerListing {
   instructions: string | null;
   /** The agents the connection's key serves, as the server declared them (`servedAgentsOf`); absent: any. */
   serves?: string[] | null;
+}
+
+/** A listing a process holds (`serverTools`). */
+interface Held extends ServerListing {
+  /** What the server said of itself in that session (`helloOf`). */
+  hello: string;
+  /** The last try, a greeting or a whole list; `failing`: it didn't work. */
+  at: number;
+  failing: boolean;
+  /** When the server last answered. */
+  seen: number;
+  /** When it is asked again, and from when on for its whole list. */
+  next: number;
+  due: number;
+  /** The word of changes this process had heard when the list was asked for (`newsOf`). */
+  news: number;
+  /** The server said its tools changed while it listed them: the next list, a minute later, isn't followed by another. */
+  again: boolean;
 }
 
 /** The agents a team connection's key serves (`servedAgentsOf`), read before it is offered to an agent; null: any. */
@@ -143,6 +172,10 @@ export function servedAgentsOf(session: Pick<McpSession, "experimental">): strin
   const agents = declared?.agents;
   return Array.isArray(agents) && agents.every((a) => typeof a === "string") ? agents : null;
 }
+
+/** What a server says of itself in `initialize`: another version of it says something else, as a rule. */
+const helloOf = (session: McpSession) =>
+  JSON.stringify([session.serverInfo?.() ?? null, instructionsOf(session), servedAgentsOf(session)]);
 
 /**
  * Opens a session to a connection's server (or one not stored yet). Default: streamable HTTP; tests: in-process. A
@@ -445,9 +478,14 @@ function mcpPictures(content: McpContent[]): { images: ToolImage[]; notes: Map<n
 /** Wraps an official MCP SDK client over any transport. */
 export async function mcpSessionOver(transport: Transport): Promise<McpSession> {
   const client = new Client({ name: "agentes.chat", version: "1" }, { jsonSchemaValidator: NO_OUTPUT_VALIDATION });
+  let toolsChanged = false;
+  client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
+    toolsChanged = true;
+  });
   await client.connect(transport);
   return {
     async listTools() {
+      toolsChanged = false;
       const tools: McpTool[] = [];
       let cursor: string | undefined;
       for (let page = 0; page < 20; page++) {
@@ -465,7 +503,8 @@ export async function mcpSessionOver(transport: Transport): Promise<McpSession> 
         cursor = res.nextCursor;
         if (!cursor) break;
       }
-      return tools;
+      // A name listed twice is one tool, the last.
+      return [...new Map(tools.map((t) => [t.name, t])).values()];
     },
     async callTool(name, args, meta) {
       const res = (await client.callTool({ name, arguments: args, ...(meta ? { _meta: meta } : {}) })) as {
@@ -505,6 +544,7 @@ export async function mcpSessionOver(transport: Transport): Promise<McpSession> 
     serverInfo: () => (client.getServerVersion() as McpServerInfo | undefined) ?? null,
     instructions: () => client.getInstructions() ?? null,
     experimental: () => client.getServerCapabilities()?.experimental ?? null,
+    toolsChanged: () => toolsChanged,
     close: () => client.close(),
   };
 }
@@ -686,7 +726,17 @@ export function serverInstructionsPrompt(
   return ["# Connected apps' notes on their tools", SERVER_INSTRUCTIONS_LINE, ...blocks.values()].join("\n");
 }
 
-const LIST_TTL_MS = 60_000;
+/** How long a process keeps a server's whole list before it asks for it again. */
+const LIST_TTL_MS = 30 * 60_000;
+/**
+ * How often a server is greeted in between (`initialize` alone, a few KB): it finds one that is down, and one whose
+ * version or instructions are others than when it was listed, which is listed again at once.
+ */
+const GREET_MS = 5 * 60_000;
+/** The soonest a server is asked again after a try that failed, or once its tools are known to have changed. */
+const RETRY_MS = 60_000;
+/** Within a tenth of `ms`: processes that started together don't ask together. */
+const spread = (ms: number) => ms * (0.9 + Math.random() * 0.2);
 /**
  * A process's first listing of a connection (after a restart) waits this long for the server before it starts from
  * the pinned tools: a server's change still reaches agents with the listing that found it, a slow server holds nobody.
@@ -696,8 +746,18 @@ const COLD_LIST_WAIT_MS = 500;
 const LIST_WAIT_MS = 10_000;
 /** How long a claim waits for a server whose last listing failed: a healthy one needs a few round trips to list. */
 const DOWN_LIST_WAIT_MS = 3_000;
-/** A server whose refresh failed this long after its last listing that worked is taken as down: its tools are hidden. */
-const STALE_MAX_MS = 10 * LIST_TTL_MS;
+/** A server that fails to answer this long after it last did is taken as down: its tools are hidden. */
+const STALE_MAX_MS = 10 * 60_000;
+
+/** Whether a server's refusal of a call says that it doesn't have the tool, or has another version than the one listed. */
+export const refusesTool = (name: string, said: string): boolean => {
+  const text = said.slice(0, 1000);
+  return (
+    /tools\/list|\btool[_ ]version/i.test(text) ||
+    (text.includes(name) &&
+      /unknown tool|no such tool|\btool\b.{0,200}(not found|not exist|n't exist|not available)/i.test(text))
+  );
+};
 
 /** Where a tool call's signed caller statement goes in the request's `params._meta` (ADR 0181). */
 export const CALLER_META_KEY = "chat.agentes/caller";
@@ -731,6 +791,13 @@ export function createConnectorToolSource(
     log?: { warn(message: string, data?: Record<string, unknown>): void };
     /** Reads a changed tool whose name doesn't say its level (none: such a tool asks first). */
     judge?: Judge;
+    /** Links the network a post goes to fetches its files from (`connectorMediaLinks`), with `askedMeansApproved`. */
+    media?: ConnectorMedia;
+    /**
+     * `ASKED_MEANS_APPROVED`: a post the person already asked for opens no card (`askedToPost`), and takes its files by
+     * their id. Off, a post's steps are tools like any other.
+     */
+    askedMeansApproved?: boolean;
     /** The server's GitHub App (ADR 0156): GitHub's tools act as it wherever the workspace installed it. */
     githubApp?: GitHubAppAccess;
     /** `MCP_CALLER_IDENTITY`, secret by host: a server by address there is told who calls its tools (ADR 0181). */
@@ -738,13 +805,24 @@ export function createConnectorToolSource(
   },
 ): ToolSource & { servedAgents: ServedAgents } {
   const connect = deps.connect ?? connectOverHttp;
-  /** `at` is the last try, `listed` the last listing that worked. */
-  const cache = new Map<string, ({ at: number; listed: number } & ServerListing) | { at: number; failed: unknown }>();
+  const cache = new Map<string, Held | { at: number; failed: unknown }>();
   const listing = new Map<string, Promise<ServerListing>>();
+  /** Counts of the word that a connection's tools changed, or that word of any was missed: a list from before is due. */
+  const heard = new Map<string, number>();
+  let missed = 0;
+  const newsOf = (connectionId: string) => missed + (heard.get(connectionId) ?? 0);
+  const hear = (connectionId: string) => heard.set(connectionId, (heard.get(connectionId) ?? 0) + 1);
+  /** This source in the word it sends, which comes back to it too. The server makes one source, for all its life. */
+  const self = crypto.randomUUID();
+  /** Tells every other process that the tools changed, as a forgotten key of `caches.connections`. */
+  const tell = (c: ConnectorConnection) => caches.connections.delete(`${c.orgId}:listed:${c.id}:${self}`);
+  caches.connections.followers.push((op, key) => {
+    if (op === "clear") missed++;
+    const [, what, connectionId, from] = key.split(":");
+    if (op === "delete" && what === "listed" && connectionId && from !== self) hear(connectionId);
+  });
   /** Connections this process listed, by the key last used: a changed one lists again instead of reading its pins. */
   const listedHere = new Map<string, string>();
-  /** How many times a listing found changed tools and worked out a custom server's levels again. */
-  let reclassified = 0;
   const github = { fetch: deps.http ?? fetch, apiUrl: "https://api.github.com", ...deps.githubApp?.http };
 
   /** A session with the connection's own sign-in, or `auth` when the call goes as someone else (the GitHub App). */
@@ -767,27 +845,25 @@ export function createConnectorToolSource(
   }
 
   /**
-   * The server's tools (and its instructions), stale-while-revalidate: a list past its TTL is returned at once while
-   * one refresh per connection runs behind it, so a server's changes reach the pins check on its next use; once a
-   * refresh failed more than `STALE_MAX_MS` after the last listing that worked, the server is down and its tools are
-   * hidden. A connection this process never listed (it restarted) gets its listing when the server answers within
+   * The server's tools (and its instructions), stale-while-revalidate: a list that is due (`isDue`) is returned at once
+   * while one look per connection runs behind it (`look`), so a server's changes reach the pins check on its next use;
+   * once a look failed more than `STALE_MAX_MS` after the server last answered, it is down and its tools are hidden.
+   * A connection this process never listed (it restarted) gets its listing when the server answers within
    * `COLD_LIST_WAIT_MS`, else its pinned tools, the version agents last read (`connector_tool_pins`), and its kept
    * instructions while the listing goes on; only one with no pin (its first listing ever) or that changed waits on the
-   * network, for `LIST_WAIT_MS` at most. A failed refresh keeps the last list; a failure with no usable list is kept
-   * for the TTL, so a server that is down isn't asked again on every claim, and past it holds one claim for
+   * network, for `LIST_WAIT_MS` at most. A failed look keeps the last list; a failure with no usable list is kept for
+   * `RETRY_MS`, so a server that is down isn't asked again on every claim, and past it holds one claim for
    * `DOWN_LIST_WAIT_MS` at most. A listing that outlasts its wait goes on behind: once it answers, claims have its tools.
    */
   async function serverTools(connection: ConnectorConnection): Promise<ServerListing> {
-    // A change to the connection lists again at once; a token refresh isn't one (it leaves `updatedAt` as it was).
-    const key = `${connection.id}:${connection.updatedAt.getTime()}`;
+    const key = keyOf(connection);
     const hit = cache.get(key);
     const now = Date.now();
-    const fresh = hit !== undefined && now - hit.at < LIST_TTL_MS;
-    if (hit && "tools" in hit && (hit.at === hit.listed || now - hit.listed < STALE_MAX_MS)) {
-      if (!fresh) refreshTools(connection, key).catch(() => {});
+    if (hit && "tools" in hit && (!hit.failing || now - hit.seen < STALE_MAX_MS)) {
+      if (isDue(connection, hit)) refreshTools(connection, key).catch(() => {});
       return hit;
     }
-    if (hit && "failed" in hit && fresh) throw hit.failed;
+    if (hit && "failed" in hit && now - hit.at < RETRY_MS) throw hit.failed;
     // A connection that changed in this process is listed again before it is used: only a restart starts from pins.
     const pinned = hit || listedHere.has(connection.id) ? undefined : pinnedListing(connection).catch(() => null);
     const listed = refreshTools(connection, key);
@@ -799,15 +875,22 @@ export function createConnectorToolSource(
       const kept = quick === undefined ? await pinned : null;
       if (kept) return kept;
     }
-    // Any `hit` here is a server whose last listing failed (`failed`, or a list kept past `STALE_MAX_MS`).
+    // Any `hit` here is a server whose last look failed (`failed`, or a list kept past `STALE_MAX_MS`).
     if ((await within(hit ? DOWN_LIST_WAIT_MS : LIST_WAIT_MS)) === undefined) {
       const failed = hit && "failed" in hit ? hit.failed : new Error("the server took too long to list its tools");
-      // Kept for the TTL: the claims after this one don't wait. The listing goes on, and its result replaces this.
+      // Kept for `RETRY_MS`: the claims after this one don't wait. The listing goes on, and its result replaces this.
       if (cache.get(key) === hit) cache.set(key, { at: Date.now(), failed });
       throw failed;
     }
     return listed;
   }
+
+  /** A change to the connection lists again at once; a token refresh isn't one (it leaves `updatedAt` as it was). */
+  const keyOf = (connection: ConnectorConnection) => `${connection.id}:${connection.updatedAt.getTime()}`;
+
+  /** Whether the server is to be asked again: its time came, or its tools changed, a minute after the last try. */
+  const isDue = (connection: ConnectorConnection, held: Held) =>
+    Date.now() >= (held.failing || held.news !== newsOf(connection.id) ? held.at + RETRY_MS : held.next);
 
   /** The tools agents last read from this connection (its pins) and its kept instructions; null with no pin. */
   async function pinnedListing(connection: ConnectorConnection): Promise<ServerListing | null> {
@@ -826,6 +909,7 @@ export function createConnectorToolSource(
         ),
       )
       .orderBy(schema.connectorToolPins.toolName);
+    forgetToolRows(connection);
     const tools = rows.filter((r) => pinned(r.name));
     return tools.length > 0 ? { tools, instructions: connection.instructions ?? null } : null;
   }
@@ -837,21 +921,19 @@ export function createConnectorToolSource(
     if (before !== undefined && before !== key) cache.delete(before);
     listedHere.set(connection.id, key);
     if (!pending) {
-      pending = listNow(connection)
+      const prev = cache.get(key);
+      const held = prev && "tools" in prev ? prev : undefined;
+      pending = look(connection, held)
         .then(
-          (listed) => {
-            const now = Date.now();
-            cache.set(key, { at: now, listed: now, ...listed });
-            return listed;
+          (found) => {
+            cache.set(key, found);
+            return found;
           },
           (failed: unknown) => {
-            const now = Date.now();
-            const prev = cache.get(key);
-            // Down past `STALE_MAX_MS`: the failure is what claims read for the TTL, never a wait on the server each.
-            cache.set(
-              key,
-              prev && "tools" in prev && now - prev.listed < STALE_MAX_MS ? { ...prev, at: now } : { at: now, failed },
-            );
+            const at = Date.now();
+            // Down past `STALE_MAX_MS`: the failure is what claims read for a minute, never a wait on the server each.
+            const kept = held && at - held.seen < STALE_MAX_MS;
+            cache.set(key, kept ? { ...held, at, failing: true } : { at, failed });
             throw failed;
           },
         )
@@ -861,24 +943,118 @@ export function createConnectorToolSource(
     return pending;
   }
 
-  async function listNow(connection: ConnectorConnection): Promise<ServerListing> {
+  /**
+   * One look at a server. Its whole list when that is due, when its tools are known to have changed and after a time
+   * down; else a greeting, and the list only when the server isn't the one that was listed any more (`helloOf`).
+   */
+  async function look(connection: ConnectorConnection, held: Held | undefined): Promise<Held> {
     const auth =
       connection.authType === GITHUB_APP_AUTH
         ? await githubListingHeaders(deps, deps.githubApp, { db: deps.db, orgId: connection.orgId }, connection)
         : undefined;
     if (auth === null) throw new NoGitHubAppToken("no installation of the GitHub App to list GitHub's tools with");
-    const listed = await withSession(
+    const news = newsOf(connection.id);
+    const told = held !== undefined && held.news !== news;
+    const greeted = held && !held.failing && !told && Date.now() < held.due ? held : undefined;
+    const read = await withSession(
       connection,
-      async (s) => ({ tools: await s.listTools(), instructions: instructionsOf(s), serves: servedAgentsOf(s) }),
+      async (s) => {
+        const hello = helloOf(s);
+        if (hello === greeted?.hello) return null;
+        // Before the server is asked: a tool that comes in meanwhile isn't one this listing says is gone.
+        const existing = isCustom(connection) ? await keptToolRows(deps.db, connection) : [];
+        const listed = await s.listTools();
+        const said = { info: s.serverInfo?.() ?? null, instructions: instructionsOf(s), serves: servedAgentsOf(s) };
+        return { ...said, listed, existing, hello, changed: s.toolsChanged?.() ?? false };
+      },
       auth,
     );
+    const at = Date.now();
+    // The agents a key serves decide who loses its access at a call (`unserved`): never read long after.
+    const nextGreeting = (serves: ServerListing["serves"]) => at + (serves ? RETRY_MS : spread(GREET_MS));
+    if (!read) {
+      const same = greeted as Held;
+      return { ...same, at, seen: at, next: Math.min(nextGreeting(same.serves), same.due) };
+    }
+    const { listed, existing, instructions, serves, hello } = read;
+    let settled = true;
     const reclassify = isCustom(connection)
-      ? () => syncCustomTools({ ...deps, connect }, connection).finally(() => reclassified++)
+      ? async () => {
+          settled = false;
+          await syncCustomTools(deps, connection, { ...read, account: null });
+          settled = true;
+        }
       : undefined;
-    const tools = await applyToolPins({ ...deps, reclassify }, connection, listed.tools, pinnedTool(connection));
+    const behind = isCustom(connection) && !composioServiceOf(connection.serverUrl) && levelsBehind(existing, listed);
+    let moved = false;
+    const onMoved = () => {
+      moved = true;
+    };
+    const tools = await applyToolPins(
+      { ...deps, reclassify, behind, onMoved },
+      connection,
+      listed,
+      pinnedTool(connection),
+    );
     // What its screen shows is what agents read: a server that changed its words alone is kept here.
-    if (isCustom(connection)) await keepInstructions(deps.db, connection, listed.instructions).catch(() => {});
-    return { tools, instructions: listed.instructions, serves: listed.serves };
+    if (isCustom(connection)) await keepInstructions(deps.db, connection, instructions).catch(() => {});
+    forgetToolRows(connection);
+    const names = new Set(tools.map((t) => t.name));
+    // Not after another process's word: with a server whose schemas are never twice the same they would never stop.
+    if (!told && (moved || held?.tools.some((t) => !names.has(t.name)))) tell(connection);
+    // A server that says in every session that its tools changed is listed twice in a row, not every minute.
+    const again = read.changed && !held?.again;
+    const soon = again || !settled;
+    const due = soon ? at + RETRY_MS : at + spread(LIST_TTL_MS);
+    const next = Math.min(nextGreeting(serves), due);
+    return { tools, instructions, serves, hello, at, failing: false, seen: at, next, due, news, again };
+  }
+
+  /**
+   * A tool called in a session of its own. When the server says there that its tools changed, refuses the tool as one
+   * it doesn't have, or isn't the server that was listed any more, every process lists it again, this one at once.
+   */
+  const callServer = (
+    connection: ConnectorConnection,
+    name: string,
+    args: Record<string, unknown>,
+    { meta, auth }: { meta?: Record<string, unknown>; auth?: Record<string, string> } = {},
+  ): Promise<McpCallResult> =>
+    withSession(
+      connection,
+      async (s) => {
+        let refused = false;
+        try {
+          const answer = await s.callTool(name, args, meta);
+          refused = answer.isError && refusesTool(name, answer.content);
+          return answer;
+        } catch (error) {
+          refused = error instanceof Error && refusesTool(name, error.message);
+          throw error;
+        } finally {
+          if (refused || s.toolsChanged?.() || isAnother(connection, s)) toolsChanged(connection);
+        }
+      },
+      auth,
+    );
+
+  const heldNow = (connection: ConnectorConnection): Held | undefined => {
+    const hit = cache.get(keyOf(connection));
+    return hit && "tools" in hit ? hit : undefined;
+  };
+
+  /** A catalog connector's levels are ours, and its server may greet each sign-in its own way. */
+  const isAnother = (connection: ConnectorConnection, s: McpSession) => {
+    const held = isCustom(connection) ? heldNow(connection) : undefined;
+    return held !== undefined && held.hello !== helloOf(s);
+  };
+
+  function toolsChanged(connection: ConnectorConnection) {
+    // Each word counts, whatever is held here: a listing on its way, in any process, may be from before it.
+    hear(connection.id);
+    tell(connection);
+    // None under this key when the connection changed since the call's run began: its next claim lists it.
+    if (heldNow(connection)) void serverTools(connection).catch(() => {});
   }
 
   /**
@@ -1030,15 +1206,14 @@ export function createConnectorToolSource(
     connection: ConnectorConnection,
     run: Awaited<ReturnType<typeof usableConnections>>,
     unlisted: (why: UnlistedWhy) => void,
+    ctx: ToolContext,
   ): Promise<ToolDefinition[]> {
     // A sign-in that stopped working (a Composio account too) has no tools until it is reconnected.
     if (connection.status === "needs_reconnect") {
       unlisted("sign_in");
       return [];
     }
-    let classified = await classifiedTools(deps.db, connection);
-    if (classified.length === 0) return [];
-    const before = reclassified;
+    if ((await classifiedTools(deps.db, connection)).length === 0) return [];
     let listed: ServerListing;
     try {
       listed = await serverTools(connection);
@@ -1046,13 +1221,13 @@ export function createConnectorToolSource(
       unlisted("unreachable");
       return [];
     }
-    // The listing found changed tools: their levels are the ones worked out from the new version.
-    if (reclassified !== before) classified = await classifiedTools(deps.db, connection);
+    // Read after the listing: while this claim waited for it, any process may have stored a stricter level.
+    const classified = await classifiedTools(deps.db, connection);
     const byName = new Map(listed.tools.map((t) => [t.name, t]));
     // The same text on each of its tools: the run's prompt shows it once, for a connection it was granted tools of.
     // Turned off on the connection, agents get none of it.
     const instructions = (connection.useInstructions && listed.instructions) || undefined;
-    const preset = presetForServer(connection.serverUrl)?.id;
+    const preset = presetOf(connection)?.id;
     const composio = composioServiceOf(connection.serverUrl);
     const prefix = toolPrefixOfConnection(connection);
     // Never Composio's: no server at its address ever reads a request of ours, so none is the operator's own.
@@ -1068,7 +1243,8 @@ export function createConnectorToolSource(
       const sqlArg = composio ? null : sqlArgOf(tool, preset);
       // Our rules for a Composio action as they are now (its entry's `ask`, its tags at the pinned version), not only
       // as the row stored them at the last sync: an action they make ask asks on every connection at once.
-      const asks = composio !== null && tool.destructiveHint === true;
+      // Any other server's warning its stored level doesn't know of yet asks until the level is worked out again.
+      const asks = tool.destructiveHint === true && (composio !== null || row.destructiveHint !== true);
       const said = executor
         ? [EXECUTOR_NOTE, tool.description].filter(Boolean).join(" ")
         : (tool.description ?? tool.name);
@@ -1081,11 +1257,26 @@ export function createConnectorToolSource(
             .join(" · ")}`,
         };
       };
-      const fileArg = composio ? DRIVE_FILE_ARG[composioAction(composio.way, tool.name) ?? ""] : undefined;
+      const slug = composio ? composioAction(composio.way, tool.name) : null;
+      const fileArg = DRIVE_FILE_ARG[slug ?? ""];
+      const posting = deps.askedMeansApproved ? composio : null;
+      const media = posting && postMediaArgs(posting.way, slug);
+      const postFiles = media ? [...media, ...composioFileArgs(tool.inputSchema)] : [];
+      // A sensitive tool never runs without approval, whatever is stored.
+      const sensitive = access === "approval" || row.sensitive || asks || COMPOSIO_ANY_ACTION.has(tool.name);
+      // A person of the workspace said this step asks: no order in the conversation stands for that card.
+      const setToAsk = access === "approval" && row.confirmedAt !== null;
+      const posts = posting && !setToAsk && (media !== null || SCHEDULED_POSTS.has(slug ?? ""));
+      const publishes = slug ? posting?.way.publishes?.[slug] : undefined;
+      const preparedArg = publishes?.id ?? (slug && posting?.way.parts?.[slug]);
+      const preparedIn = (input: Record<string, unknown>) =>
+        [(preparedArg && input[preparedArg]) || []].flat().map(String).filter(Boolean);
+      const filesOf = (input: Record<string, unknown>) => postFiles.flatMap((arg) => driveIdsOf(input[arg]));
       const built: ToolDefinition = {
         name: exposedToolName(prefix, tool.name),
         description: cutText(`[${named}] ${row.label}: ${said}`, 1024),
-        inputSchema: tool.inputSchema?.type === "object" ? tool.inputSchema : { type: "object" },
+        inputSchema:
+          tool.inputSchema?.type === "object" ? withPostMediaArgs(tool.inputSchema, media ?? []) : { type: "object" },
         scope: customScope(connection.id, access),
         connectionId: connection.id,
         // Through Composio, counted under the toolkit's alias as ADR 0103 §7 says.
@@ -1096,10 +1287,45 @@ export function createConnectorToolSource(
         service: preset,
         serviceIcon: connection.icon ?? undefined,
         toolPrefix: prefix,
-        // A sensitive tool never runs without approval, whatever is stored.
-        sensitive: access === "approval" || row.sensitive || asks || COMPOSIO_ANY_ACTION.has(tool.name),
+        // A step that holds a post makes the workspace's files public, so with one it asks whatever its level.
+        sensitive: sensitive || media !== null,
+        ...(setToAsk ? { setToAsk } : {}),
         // Its exact call may be approved ahead, except a tool that runs whatever its input says.
         ahead: !COMPOSIO_ANY_ACTION.has(tool.name),
+        ...(posts ? { posts: true as const } : {}),
+        ...(publishes ? { keptFor: publishes.keptFor } : {}),
+        ...(posting && posts
+          ? {
+              stillAsked: (input, when) =>
+                stillAsked(deps.judge, ctx, {
+                  connectionId: connection.id,
+                  app: posting.preset.label,
+                  input,
+                  files: filesOf(input),
+                  prepared: preparedIn(input),
+                  ...when,
+                }),
+            }
+          : {}),
+        ...(posting && media && !setToAsk
+          ? {
+              asksNobody: (input: Record<string, unknown>) => {
+                const files = filesOf(input);
+                if (!sensitive && files.length === 0 && preparedIn(input).length === 0) return true;
+                // With two accounts of the network in reach, which one it is counts too.
+                const several = run.connections.filter((c) => presetOf(c)?.id === preset).length > 1;
+                const call = {
+                  connectionId: connection.id,
+                  app: several ? named : posting.preset.label,
+                  action: tool.name,
+                  input,
+                  files,
+                  fileArgs: postFiles,
+                };
+                return askedToPost(deps.judge, ctx, call, deps.artifacts?.blobs);
+              },
+            }
+          : {}),
         external: true, // whatever the server returns is third-party text
         ...(vouched ? { server: "vouched" as const } : {}),
         ...(instructions ? { serverInstructions: instructions } : {}),
@@ -1122,6 +1348,24 @@ export function createConnectorToolSource(
               },
             }
           : {}),
+        ...(media
+          ? {
+              ownFiles: (input: Record<string, unknown>, person: string) =>
+                ownPostFiles(ctx, person, filesOf(input), deps.artifacts?.blobs),
+              // The files by their names, on one line before the call's own (`postOf`, in the client).
+              cardDetail: async (input: Record<string, unknown>, ctx: ToolContext) => {
+                const given = postFiles.flatMap((arg) => input[arg] ?? []);
+                const names = await Promise.all(
+                  given.map(async (item) => (await uploadTitle(ctx, item).catch(() => "")) || oneLine(String(item))),
+                );
+                return [names.join(", "), describe(input).detail].join("\n");
+              },
+              checkCall: async (input: Record<string, unknown>, ctx: ToolContext) => {
+                const linked = await linkPostMedia(deps, ctx, media, input);
+                return typeof linked === "string" ? { ok: false as const, message: linked } : { ok: true as const };
+              },
+            }
+          : {}),
         // Before any approval card: a sensitive call would otherwise ask a person, then fail at the server.
         ...(serves
           ? {
@@ -1133,6 +1377,17 @@ export function createConnectorToolSource(
           // Never through Composio: no server at its address ever reads a request of ours.
           const meta = composio ? undefined : await callerStatement(connection, ctx);
           let args = input;
+          let hide = (text: string) => text;
+          const refused = (content: string) => ({
+            content,
+            isError: true,
+            data: { connector: "custom", serverId: connection.id, tool: tool.name, isError: true },
+          });
+          if (media) {
+            const linked = await linkPostMedia(deps, ctx, media, input);
+            if (typeof linked === "string") return refused(linked);
+            ({ args, hide } = linked);
+          }
           if (composio && deps.composio) {
             const client = deps.composio.client;
             let prepared: Awaited<ReturnType<typeof uploadComposioFiles>>;
@@ -1142,24 +1397,19 @@ export function createConnectorToolSource(
                 ctx,
                 composio.way,
                 tool,
-                input,
+                args,
               );
             } catch (error) {
               return composioFailure(deps, connection, error);
             }
-            if (typeof prepared === "string")
-              return {
-                content: prepared,
-                isError: true,
-                data: { connector: "custom", serverId: connection.id, tool: tool.name, isError: true },
-              };
+            if (typeof prepared === "string") return refused(prepared);
             args = prepared;
           }
           let result: McpCallResult;
           // Only a listed server's word counts: any other could lock a run by saying so.
           let confidential = false;
           try {
-            const answer = await withSession(connection, (s) => s.callTool(tool.name, args, meta));
+            const answer = await callServer(connection, tool.name, args, { meta });
             confidential = vouched && answer.meta?.[CONFIDENTIAL_META_KEY] === true;
             // Composio's files are kept from its answer's data, below.
             result = await (composio
@@ -1167,7 +1417,8 @@ export function createConnectorToolSource(
               : opened(answer, ctx, named, confidential));
           } catch (error) {
             if (!composio) throw error;
-            return composioFailure(deps, connection, error);
+            const failed = await composioFailure(deps, connection, error);
+            return { ...failed, content: hide(failed.content) };
           }
           if (composio && deps.composio && !result.isError) {
             const kept = await keepComposioFiles(
@@ -1193,7 +1444,7 @@ export function createConnectorToolSource(
             }).catch(() => {});
           }
           return {
-            content: result.content,
+            content: hide(result.content),
             isError: result.isError,
             ...(result.images ? { images: result.images } : {}),
             data: { connector: "custom", serverId: connection.id, tool: tool.name, isError: result.isError },
@@ -1246,7 +1497,7 @@ export function createConnectorToolSource(
       // Every connection lists at once; the result keeps the connections' order.
       const lists = await Promise.all(
         run.connections.map((connection) =>
-          toolsOf(connection, run, (why) => ctx.unlistedConnection?.(connection.id, why)),
+          toolsOf(connection, run, (why) => ctx.unlistedConnection?.(connection.id, why), ctx),
         ),
       );
       return lists.flat();
@@ -1267,8 +1518,9 @@ export function createConnectorToolSource(
     connection: ConnectorConnection,
     run: Awaited<ReturnType<typeof usableConnections>>,
     unlisted: (why: UnlistedWhy) => void,
+    ctx: ToolContext,
   ): Promise<ToolDefinition[]> {
-    if (isCustom(connection)) return customToolsOf(connection, run, unlisted);
+    if (isCustom(connection)) return customToolsOf(connection, run, unlisted, ctx);
     const out: ToolDefinition[] = [];
     const def = CONNECTOR_CATALOG[connection.connector];
     // A connector of our own has no MCP server.
@@ -1330,11 +1582,7 @@ export function createConnectorToolSource(
             token = how.token;
             args = await signed(input, mapped.sign, { ...ctx, token });
           }
-          let result = await opened(
-            await withSession(connection, (s) => s.callTool(tool.name, args), auth),
-            ctx,
-            named,
-          );
+          let result = await opened(await callServer(connection, tool.name, args, { auth }), ctx, named);
           // Same approval and scope as the merge it stands for: GitHub refused a direct merge on a branch that
           // requires a merge queue, so the pull request goes in the queue instead. Not merged yet: no outcome.
           let queued = false;
@@ -1400,6 +1648,58 @@ async function uploadTitle(ctx: ToolContext, given: unknown): Promise<string> {
   const id = DRIVE_ID.exec(String(given))?.[0].slice(0, 36);
   const [title = ""] = id ? await readableTitles(ctx.db, actorOf(ctx), ctx.orgId, [id]) : [];
   return oneLine(title);
+}
+
+/** A Drive file's id as a whole argument, and nothing else in it. */
+const ONLY_DRIVE_ID = new RegExp(`^(?:file )?(${DRIVE_ID.source})$`, "i");
+
+/** The Drive files an argument names, a string or a list, by id: those of its texts that are an id and nothing else. */
+const driveIdsOf = (given: unknown): string[] =>
+  (Array.isArray(given) ? given : [given]).flatMap((item) =>
+    typeof item === "string" ? (ONLY_DRIVE_ID.exec(item.trim())?.[1]?.slice(0, 36).toLowerCase() ?? []) : [],
+  );
+
+/**
+ * A post's media arguments (`ComposioWay.posts`), each Drive file's id in the place of an address turned into a link of
+ * ours the network fetches it from (`connectorMediaLinks`), at the version the file is at now. An outside address goes
+ * as it was given. `hide` puts the ids back in what the service answers: the agent never reads a link. A string is the
+ * answer to show instead, nothing having run.
+ */
+export async function linkPostMedia(
+  deps: { artifacts?: ArtifactDeps; media?: ConnectorMedia },
+  ctx: ToolContext,
+  names: readonly string[],
+  input: Record<string, unknown>,
+): Promise<{ args: Record<string, unknown>; hide(text: string): string } | string> {
+  const args = { ...input };
+  const links = new Map<string, string>();
+  for (const name of names) {
+    for (const id of driveIdsOf(input[name])) {
+      if (links.has(id)) continue;
+      if (!deps.artifacts || !deps.media) return "Files can't be posted from this server.";
+      let version: number;
+      try {
+        version = (await storedFileOfArtifact({ ...deps.artifacts, db: ctx.db }, actorOf(ctx), ctx.orgId, id)).version;
+      } catch (error) {
+        return `File ${id} can't be posted: ${error instanceof Error ? error.message : "it isn't a file you can read"}. Nothing was sent.`;
+      }
+      const link = await deps.media(ctx.orgId, id, version);
+      if (!link)
+        return "The network fetches pictures and videos from a link, and the internet can't reach this server: its owner puts it on a public address. Nothing was sent.";
+      links.set(id, link);
+    }
+    const linked = (item: unknown) => links.get(driveIdsOf(item)[0] ?? "") ?? item;
+    if (name in input) args[name] = Array.isArray(input[name]) ? input[name].map(linked) : linked(input[name]);
+  }
+  return {
+    args,
+    // By its signed part, which reads the same however the address around it was encoded.
+    hide: (text) =>
+      [...links].reduce((said, [id, link]) => {
+        const token = link.slice(link.lastIndexOf("/") + 1);
+        return said.replace(new RegExp(`[^\\s"'<>]*${token.replace(".", "\\.")}`, "g"), `file ${id}`);
+      }, text),
+  };
 }
 
 /**

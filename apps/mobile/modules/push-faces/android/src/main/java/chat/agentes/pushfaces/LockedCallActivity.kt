@@ -9,6 +9,11 @@ import android.content.IntentFilter
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -18,6 +23,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
+import chat.agentes.callservice.CallClock
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
 import com.facebook.react.ReactInstanceEventListener
@@ -54,6 +60,10 @@ class LockedCallActivity : AppCompatActivity() {
     override fun onReactContextInitialized(context: ReactContext) = goOn(context)
   }
 
+  /** When the system last took a touch from this page: for its own swipe, up to unlock or back. */
+  private var swiped = 0L
+  private val waiting = Handler(Looper.getMainLooper())
+
   private val unlocked = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = tellRoot(front = true, unlocked = true)
   }
@@ -61,8 +71,8 @@ class LockedCallActivity : AppCompatActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(null)
     val host = host
-    // Android brought it back after closing the app: the call was left with it.
-    if (savedInstanceState != null || host == null) return finishAndRemoveTask()
+    // Brought back after Android closed the app, or just as the call ended: the call was left with it.
+    if (savedInstanceState != null || data.isEmpty() || host == null) return finishAndRemoveTask()
     @Suppress("DEPRECATION")
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
     edgeToEdge()
@@ -72,6 +82,8 @@ class LockedCallActivity : AppCompatActivity() {
       object : OnBackPressedCallback(true) {
         // What is open over the page is its code's to close first (`BackHandler` in LockedCall.tsx), then `hide`.
         override fun handleOnBackPressed() {
+          // Its swipe was taken from this page as well, and it isn't the one that unlocks.
+          swiped = 0L
           if (!isDrawn() || !host.onBackPressed()) moveTaskToBack(true)
         }
       },
@@ -143,15 +155,49 @@ class LockedCallActivity : AppCompatActivity() {
     host?.currentReactContext?.let(::goOn)
   }
 
+  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    if (event.actionMasked == MotionEvent.ACTION_CANCEL) swiped = SystemClock.elapsedRealtime()
+    return super.dispatchTouchEvent(event)
+  }
+
   override fun onPause() {
     CallRings.cover(this, false)
+    // Swiped away, never covered by another app's alarm or call, which this would go over, nor by the screen going off
+    // just after a swipe that fell back.
+    val byHand = SystemClock.elapsedRealtime() - swiped < SWIPE_MS &&
+      getSystemService(PowerManager::class.java).isInteractive
+    if (byHand && !isFinishing && CallRings.keyguard(this).isKeyguardLocked) waitBehindLock()
     unregisterReceiver(unlocked)
     tellRoot(front = false)
     host?.currentReactContext?.let { if (it.lifecycleState != LifecycleState.RESUMED) drawingOf(it)?.onHostPause() }
     super.onPause()
   }
 
+  /**
+   * The swipe that unlocks a phone puts this page behind the home screen first, and from then on Android lets nothing of
+   * the app come to the front. So as it goes, Android itself opens it again behind the lock (`CallRings.comeBack`): there
+   * it is in front once the phone is unlocked, and the app takes over. Where Android may not, it asks by itself too, which
+   * some launchers leave it time for from Android 16. After `WAIT_MS` the person had gone away from the call, and it goes.
+   */
+  private fun waitBehindLock() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return
+    swiped = 0L
+    setShowWhenLocked(false)
+    val again = Intent(this, LockedCallActivity::class.java)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+    if (!CallRings.comeBack(this, again, from)) startActivity(again)
+    waiting.postDelayed({ if (CallRings.keyguard(this).isKeyguardLocked) moveTaskToBack(true) }, WAIT_MS)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    if (CallRings.isComeBack(intent)) CallRings.cameBack(this)
+  }
+
   override fun onDestroy() {
+    waiting.removeCallbacksAndMessages(null)
+    CallRings.cameBack(this)
+    CallClock.letGo(this)
     host?.removeReactInstanceEventListener(started)
     surface?.stop()
     host?.currentReactContext?.let { context -> task?.let { HeadlessJsTaskContext.getInstance(context).finishTask(it) } }
@@ -168,6 +214,7 @@ class LockedCallActivity : AppCompatActivity() {
   private fun goOn(context: ReactContext) {
     if (surface == null) return
     if (task == null) {
+      CallClock.hold(this)
       task = HeadlessJsTaskContext.getInstance(context)
         .startTask(HeadlessJsTaskConfig(ROOT, Arguments.createMap(), 0, true))
     }
@@ -180,6 +227,10 @@ class LockedCallActivity : AppCompatActivity() {
 
   companion object {
     private const val ROOT = "LockedCall"
+    private const val SWIPE_MS = 2_000L
+
+    /** Time to be recognised or to type a PIN. */
+    private const val WAIT_MS = 15_000L
     private var current = WeakReference<LockedCallActivity>(null)
 
     /** The app's code hears each change of `told` (`useLockedPage`, src/features/calls/system-ring.ts). */

@@ -5,6 +5,7 @@ import {
   ConflictError,
   callsAvailable,
   cancelFollowUp,
+  changedMessages,
   channelCard,
   consultationConversation,
   consultationSteeringTargets,
@@ -19,7 +20,6 @@ import {
   linkCodingSessions,
   listChannelMembers,
   listChannels,
-  listMessages,
   listWorkingRuns,
   MAX_MESSAGE_LENGTH,
   MAX_MESSAGE_QUOTES,
@@ -32,6 +32,7 @@ import {
   pendingReturns,
   postPersonMessage,
   QUOTE_TEXT_CHARS,
+  readMessages,
   requireChannelAccess,
   restoreMessage,
   STICKER_MOODS,
@@ -58,7 +59,7 @@ import {
   requireSession,
   security,
 } from "./context";
-import { Channel, LiveSelection, Message, PendingReturn } from "./schemas";
+import { Channel, LiveSelection, Message, PendingReturn, PostedQuotes } from "./schemas";
 
 const tags = ["Chat"];
 const ChannelParams = OrgParams.extend({ channelId: z.uuid() });
@@ -506,6 +507,10 @@ export function chatRoutes(deps: AppDeps) {
                 status: z.enum(["queued", "running", "waiting_approval", "waiting_input"]),
                 threadId: z.uuid().nullable(),
                 triggerMessageId: z.uuid(),
+                askedById: z.string().nullable().openapi({
+                  description:
+                    "The person who asked for it, also when an agent's message started it. Null when their request isn't in this conversation, and for a routine's or background work.",
+                }),
                 startedAt: z.string().nullable(),
                 heartbeatAt: z.string().nullable().openapi({ description: "Last sign of life of its worker." }),
                 createdAt: z.string(),
@@ -721,7 +726,7 @@ export function chatRoutes(deps: AppDeps) {
           limit: z.coerce.number().int().min(1).max(200).optional(),
           include: z.string().optional().openapi({
             description:
-              "`replies`: add reply count, last activity and the latest replies per thread. `cards`: add `cards`, what the messages' live blocks, votes and question cards show, so they draw whole at once.",
+              "`replies`: add reply count, last activity and the latest replies per thread. `cards`: add `cards`, what the messages' live blocks, votes and question cards show, so they draw whole at once. `changes`: add `changed`, what was edited, deleted or brought back here in the last two minutes.",
           }),
         }),
       },
@@ -745,6 +750,13 @@ export function chatRoutes(deps: AppDeps) {
                 description:
                   "With `include=cards`: each card on these messages at the version it shows, with its state, the details of the files they attach (in `artifacts`, as `GET …/artifacts/{artifactId}` answers them, the newest 40) and the approvals their cards ask for (cards the reader can't see are left out).",
               }),
+            changed: z
+              .object({ messages: z.array(Message), gone: z.array(z.uuid()) })
+              .optional()
+              .openapi({
+                description:
+                  "With `include=changes`: the channel's top-level messages edited, deleted or brought back in the last two minutes, as they are now, and in `gone` the ids of those no longer there, wherever they stand in the conversation. Absent from an older server.",
+              }),
           }),
         ),
         ...errors,
@@ -755,7 +767,8 @@ export function chatRoutes(deps: AppDeps) {
       const q = c.req.valid("query");
       const userId = c.get("user").id;
       const include = q.include?.split(",") ?? [];
-      const messages = await listMessages(db, userId, orgId, channelId, {
+      const { workspace } = await requireChannelAccess(db, userId, orgId, channelId);
+      const messages = await readMessages(db, orgId, channelId, {
         threadId: q.threadId,
         before: q.before ? new Date(q.before) : undefined,
         after: q.after ? new Date(q.after) : undefined,
@@ -763,13 +776,13 @@ export function chatRoutes(deps: AppDeps) {
         limit: q.limit,
         includeReplies: include.includes("replies"),
       });
+      const changed = include.includes("changes") ? await changedMessages(db, orgId, channelId) : undefined;
       const artifacts = deps.extras?.artifacts;
-      if (!include.includes("cards") || !artifacts) return c.json({ messages }, 200);
-      const cards = await messageCards(artifacts, userId, orgId, messages);
-      return c.json(
-        { messages, cards: { ...cards, artifacts: await withPersonFacts(db, userId, orgId, cards.artifacts) } },
-        200,
-      );
+      if (!include.includes("cards") || !artifacts) return c.json({ messages, changed }, 200);
+      const all = [...(changed?.messages ?? []), ...messages];
+      const cards = await messageCards(artifacts, userId, orgId, all, workspace);
+      const files = await withPersonFacts(db, userId, orgId, cards.artifacts, workspace);
+      return c.json({ messages, changed, cards: { ...cards, artifacts: files } }, 200);
     },
   );
 
@@ -832,19 +845,9 @@ export function chatRoutes(deps: AppDeps) {
                 description:
                   "In a live file's conversation (ADR 0199): what you had selected in the file. Stored as `meta.liveRef` ({ artifactId, kind, title, selection? }) and shown as the message's `liveRef`. Only that conversation's own file (400 `message.live_ref`).",
               }),
-            quotes: z
-              .array(
-                z.object({
-                  text: z.string().max(QUOTE_TEXT_CHARS * 2),
-                  messageId: z.uuid().optional(),
-                  artifactId: z.uuid().optional(),
-                }),
-              )
-              .max(MAX_MESSAGE_QUOTES)
-              .optional()
-              .openapi({
-                description: `"Citar": the passages quoted in \`body\` as Markdown quote lines, in order, each with its source: \`messageId\` (a message of this channel and, from a thread, of that thread, as \`replyTo\`) or \`artifactId\` (this conversation's own file, ADR 0199, or a file of this channel: a panel, a document or a page a message here carries). Stored as \`meta.quotes\` ({ text, source: { kind: "message", messageId, threadId, author, authorName } | { kind: "file", artifactId, title } }), up to ${MAX_MESSAGE_QUOTES}, ${QUOTE_TEXT_CHARS} characters each; a passage its message doesn't hold, or a source that can't be quoted here, is left out (its words stay in \`body\`). A message quoting only one agent's words is for that agent, as a quote reply is.`,
-              }),
+            quotes: PostedQuotes.optional().openapi({
+              description: `"Citar": the passages quoted in \`body\` as Markdown quote lines, in order, each with its source: \`messageId\` (a message of this channel and, from a thread, of that thread, as \`replyTo\`) or \`artifactId\` (this conversation's own file, ADR 0199, or a file of this channel: a panel, a document or a page a message here carries). Stored as \`meta.quotes\` ({ text, source: { kind: "message", messageId, threadId, author, authorName } | { kind: "file", artifactId, title } }), up to ${MAX_MESSAGE_QUOTES}, ${QUOTE_TEXT_CHARS} characters each; a passage its message doesn't hold, or a source that can't be quoted here, is left out (its words stay in \`body\`). A message quoting only one agent's words is for that agent, as a quote reply is.`,
+            }),
             forward: z.uuid().optional().openapi({
               description:
                 "Forward a message (ADR 0337): any message you can read, passed on to this conversation with `body` as your own comment, which may be empty. Not with `threadId` (400 `message.forward_thread`). Stored as `meta.forwarded` ({ messageId, author, authorName, body, createdAt, outside?, voice? }), the message as it is now; its GIF or sticker becomes `meta.media` and its files join `meta.artifacts`, copied here when people here couldn't open them (a copy is at most 256 MB). 404 `message.forward_not_found`, 403 `message.forward_confidential`, 400 `message.forward_nothing` (a line the server wrote, or nothing left to pass on).",
@@ -868,6 +871,10 @@ export function chatRoutes(deps: AppDeps) {
               .max(64)
               .optional()
               .openapi({ description: "Your id for the optimistic copy; echoed back on the message and its event." }),
+            untyped: z.boolean().optional().openapi({
+              description:
+                "The person sent `body` with a button: an app or an agent worded it (a ready answer, a request the button makes), even in part. Stored as `meta.untyped`. The agents answer it as any message, and it never counts as the person's own words where only those can let something go out without asking (ADR 0338).",
+            }),
           }),
         ),
       },
@@ -884,7 +891,7 @@ export function chatRoutes(deps: AppDeps) {
       const limit = await adapters.rateLimiter.consume(`post:${user.id}`, { limit: 30, windowMs: 10_000 });
       if (!limit.allowed) return apiError(c, 429, "rate_limited", "Slow down");
       const started = performance.now();
-      const { codingRefs, ...input } = c.req.valid("json");
+      const { codingRefs, untyped, ...input } = c.req.valid("json");
       let message: MessageView;
       try {
         const shown = codingRefs?.length
@@ -902,7 +909,11 @@ export function chatRoutes(deps: AppDeps) {
           user.id,
           orgId,
           channelId,
-          { ...input, origin: "app", ...(Object.keys(shown).length > 0 && { meta: { codingRefs: shown } }) },
+          {
+            ...input,
+            origin: "app",
+            meta: { ...(Object.keys(shown).length > 0 && { codingRefs: shown }), ...(untyped && { untyped }) },
+          },
         );
       } catch (error) {
         // A GIF or sticker that can't go (ADR 0091): the request was fine, what it names can't be sent.
@@ -963,8 +974,8 @@ export function chatRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/messages/{messageId}",
       tags,
       security,
-      summary: "Delete a message you wrote",
-      description: `Its words, its pin and the files uploaded for it alone go from everywhere at once, and replies and quotes say it is gone. With replies under it, it keeps its place with no words (\`deleted\`). Members see \`message.deleted\`. For ${DELETED_MESSAGE_DAYS} days \`POST …/restore\` brings it back; then its words are erased. Deleted already: 204. 409 \`message.not_deletable\`: a line that stands for a thread, a task, a file, a mission or a code session.`,
+      summary: "Delete a message",
+      description: `One you wrote or, in a channel, anyone's for whoever has \`administrator\`. Its words, its pin and the files made for it alone go from everywhere at once, and replies and quotes say it is gone. With replies under it, it keeps its place with no words (\`deleted\`). Members see \`message.deleted\`. For ${DELETED_MESSAGE_DAYS} days \`POST …/restore\` brings it back; then its words are erased. Deleted already: 204. 409 \`message.not_deletable\`: a line that stands for a thread, a task, a file, a mission or a code session. 409 \`message.waiting\`: an agent's or an app's with something on it not settled yet (an approval, a question, work under way).`,
       request: { params: MessageParams },
       responses: { 204: noContent[204], 429: errorResponse("Too many changes"), ...errors },
     }),

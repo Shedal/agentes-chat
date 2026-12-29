@@ -36,10 +36,20 @@ import {
   unreachableWhy,
   viaAgent,
 } from "./audience";
-import { mailFed, messagePrincipal, runAuthorityById, runChain, runPrincipal } from "./authority";
+import {
+  authorityOfRun,
+  mailFed,
+  messagePrincipal,
+  runAuthority,
+  runAuthorityById,
+  runChain,
+  runPrincipal,
+} from "./authority";
 import { routineBriefOfRun } from "./background";
 import { BRAIN_PLAN_NAMES, isComputerBrain } from "./brains/types";
 import { type BrakeOutcome, brakeWakes, callableAgents, endsAsking, LATER_JOB, notCallableText } from "./brakes";
+import { sharedRequest } from "./browser/device-parts";
+import { PERSONAL_BROWSER } from "./browser/types";
 import { canceledBy, stopRun } from "./cancel";
 import { requireChannelAccess } from "./channels";
 import { isConfidential, isConfidentialRun, threadIsConfidential } from "./confidential";
@@ -52,6 +62,7 @@ import { ConflictError, ForbiddenError, ValidationError } from "./errors";
 import { publishChannelEvent, publishMessageCreated } from "./events";
 import { cutMarked, cutText } from "./format";
 import { adminIds } from "./gateway";
+import { wakeOffers } from "./held-offers";
 import { JevOffError } from "./jev-key";
 import type { Judge } from "./judge";
 import { machineOnline } from "./machines";
@@ -86,6 +97,7 @@ import {
 } from "./runs";
 import { AgentHeldError, closedRefusal, OrgDeletingError, OrgPausedError } from "./standing";
 import { MAX_HANDOFF_LINKS, runStretchOf } from "./stretch";
+import { ownChatOffered, returnsToOwnChat } from "./surfaces/told-there";
 import { channelReaderSql } from "./task-access";
 import { noAgentText } from "./team";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
@@ -400,8 +412,10 @@ export function createAskAgentToolSource(
   };
   return {
     name: "consultations",
+    serves: [ASK_AGENT_TOOL, TELL_AGENT_TOOL],
     tools: async (ctx) => {
-      const tell = createTellAgentTool(deps);
+      const surface = await ownChatOffered(ctx);
+      const tell = surface ? returnsToOwnChat(createTellAgentTool(deps), surface) : createTellAgentTool(deps);
       // A personal workspace (ADR 0159): the same tools, about the person's own agents.
       return inWorkspaceWords(ctx.db, ctx.orgId, [tool, tell], {
         [ASK_AGENT_TOOL]: tool.description.replace(ASK_TEAM_EXAMPLE, ASK_PERSONAL_EXAMPLE),
@@ -939,8 +953,19 @@ async function dropWake(db: Executor, row: Pick<AgentConsultationRow, "orgId" | 
  * asker's trigger message, or still working in the asker's thread. Active →
  * "it's on it, wait". For a finished run, share its reply and where it was posted if one is visible.
  * A failed or canceled run is no reason not to ask. Null when there is none.
+ *
+ * Sent to both from the browser's panel (ADR 0341 §7), each has it in a conversation of its own and they share a page:
+ * there the other one hears it with its next answer, while what came back from here would start a turn that has no
+ * request of the person's and so no browser.
  */
 async function sameRequestRun(db: Database, ctx: ToolContext, targetAgentId: string): Promise<ToolOutput | null> {
+  const mate = (await sharedRequest(ctx))?.team.find(({ id }) => id === targetAgentId);
+  if (mate) {
+    const [name] = mate.name.split(" ");
+    return {
+      content: `Nothing was sent: ${mate.name} got this same request and is on the same page as you, where they hear you at once. Tell them there, with the line say ${name}: WHAT THEY NEED TO KNOW in your next ${PERSONAL_BROWSER} call. If they ended already its answer says so, and then it is yours to do.`,
+    };
+  }
   const [run] = await db
     .select({
       id: agentRuns.id,
@@ -1458,6 +1483,8 @@ async function closeConsultation(
   // Work handed off that wakes nobody now: the agent that handed it isn't writing, and its line says who is still
   // at work on that turn's other parts, if anyone (ADR 0095).
   const stillOut = woke === false ? await openNoteOf(deps.db, closed) : null;
+  // Nobody passes this answer on: the cards it offered wait for no reply.
+  if (woke === false && !stillOut) await wakeOffers(deps.db, closed.id).catch(() => {});
   await publishChannelEvent(deps.pubsub, {
     type: "agent.consulted",
     channelId: asker.channelId,
@@ -2023,25 +2050,31 @@ export async function handOffFiles(db: Executor, asker: AgentRun, since: Date): 
 }
 
 /**
- * The files the results this run read brought back (`handOffFiles`): on the notice that started it and on those it
- * took while at work (`read`), wherever they were addressed: a result joins whichever turn of its agent is open there.
+ * What the results this run read brought back: the files (`handOffFiles`), and the consultations whose cards its reply
+ * takes (`answers`, `heldKey`). They are on the notice that started it and on those it took while at work (`read`),
+ * wherever they were addressed: a result joins whichever turn of its agent is open there.
  */
-export async function filesHandedTo(
+export async function handedBackTo(
   db: Executor,
   orgId: string,
   trigger: Pick<Message, "meta"> | null | undefined,
   read: string[],
-): Promise<ArtifactLink[]> {
+): Promise<{ files: ArtifactLink[]; answers: string[] }> {
   const taken = read.length
     ? await db
         .select({ meta: messages.meta })
         .from(messages)
-        .where(and(eq(messages.orgId, orgId), inArray(messages.id, read), sql`${messages.meta} ? 'handOffFiles'`))
+        .where(
+          and(eq(messages.orgId, orgId), inArray(messages.id, read), sql`${messages.meta} ?| '{handOffFiles,notice}'`),
+        )
     : [];
-  const all = [trigger?.meta, ...taken.map((m) => m.meta)].flatMap((meta) =>
-    Array.isArray(meta?.handOffFiles) ? (meta.handOffFiles as ArtifactLink[]) : [],
-  );
-  return all.filter((f, i) => all.findIndex((o) => o.id === f.id) === i);
+  const metas = [trigger?.meta, ...taken.map((m) => m.meta)];
+  const all = metas.flatMap((meta) => (Array.isArray(meta?.handOffFiles) ? (meta.handOffFiles as ArtifactLink[]) : []));
+  const answers = metas.flatMap((meta) => {
+    const notice = meta?.notice as Notice | undefined;
+    return (notice?.kind === "consult_reply" && notice.refs?.consultationId) || [];
+  });
+  return { files: all.filter((f, i) => all.findIndex((o) => o.id === f.id) === i), answers };
 }
 
 /**
@@ -2632,19 +2665,65 @@ export async function consultationsIn(db: Executor, orgId: string, channelId: st
   const hidden = new Set<string>();
   if (uniqueTargetIds.length > 0) {
     const targetAgents = await db
-      .select({ id: agentRuns.id, agent: agents })
+      .select({
+        id: agentRuns.id,
+        orgId: agentRuns.orgId,
+        triggerMessageId: agentRuns.triggerMessageId,
+        background: agentRuns.background,
+        state: agentRuns.state,
+        agent: agents,
+      })
       .from(agentRuns)
       .innerJoin(agents, eq(agents.id, agentRuns.agentId))
       .where(and(eq(agentRuns.orgId, orgId), inArray(agentRuns.id, uniqueTargetIds)));
     const restricted = targetAgents.filter((t) => t.agent.audienceMode !== "everyone");
     if (restricted.length > 0) {
-      await Promise.all(
-        restricted.map(async ({ id, agent }) => {
-          const authority = await runAuthorityById(db, orgId, id);
-          const person = authority.kind === "person" ? authority.personId : routineCreatorOf(authority);
-          if (person && !canTalkTo(agent, person, await speakerFor(db, orgId, person))) hidden.add(id);
-        }),
-      );
+      const triggerIds = [...new Set(restricted.map((t) => t.triggerMessageId))];
+      const triggerRows = await db
+        .select({
+          id: messages.id,
+          authorType: messages.authorType,
+          authorUserId: messages.authorUserId,
+          agentRunId: messages.agentRunId,
+          meta: messages.meta,
+          origin: messages.origin,
+          channelId: messages.channelId,
+          threadId: messages.threadId,
+        })
+        .from(messages)
+        .where(and(eq(messages.orgId, orgId), inArray(messages.id, triggerIds)));
+      const triggerOf = new Map(triggerRows.map((m) => [m.id, m]));
+      const speakers = new Map<string, ReturnType<typeof speakerFor>>();
+      const speakerOf = (person: string) => {
+        let p = speakers.get(person);
+        if (!p) {
+          p = speakerFor(db, orgId, person);
+          speakers.set(person, p);
+        }
+        return p;
+      };
+      const check = async ({ agent, ...run }: (typeof restricted)[number]) => {
+        // With its state copy and its trigger already read, `runAuthority` starts from them; who a run works for is
+        // still its rule alone.
+        const authority =
+          run.state === null
+            ? await authorityOfRun(db, run)
+            : await runAuthority(db, run, triggerOf.get(run.triggerMessageId));
+        const person = authority.kind === "person" ? authority.personId : routineCreatorOf(authority);
+        if (person && !canTalkTo(agent, person, await speakerOf(person))) hidden.add(run.id);
+      };
+      // A handful of runs asked most of them, and the message each one's chain roots in is kept once read
+      // (`messageRoots`): one consultation of each asker first, then the rest, which don't walk it again.
+      const askers = new Set<string>();
+      const [first, rest] = [[] as typeof restricted, [] as typeof restricted];
+      for (const target of restricted) {
+        const asker = triggerOf.get(target.triggerMessageId)?.agentRunId;
+        if (asker && askers.has(asker)) rest.push(target);
+        else first.push(target);
+        if (asker) askers.add(asker);
+      }
+      await Promise.all(first.map(check));
+      await Promise.all(rest.map(check));
     }
   }
   return rows.map((r) => {
@@ -3394,18 +3473,23 @@ async function stopUnwantedRun(
  * Where people see a consulted run's cards: the conversation of the run that
  * started the chain of questions and hand-offs (the agents' DM has no person
  * in it), or where the routine reports when a routine's run asked (nobody
- * reads its room). Null when the run answers neither.
+ * reads its room). Null when the run answers neither. `owed`: the consultation whose answer the agent that asked there
+ * still passes on; none once it closed, for a heads-up, or for a routine's, whose report is posted apart.
  */
 export async function consultationOrigin(
   db: Executor,
   orgId: string,
   runId: string,
-): Promise<{ channelId: string; threadRootId: string; threadId: string | null } | null> {
+): Promise<{ channelId: string; threadRootId: string; threadId: string | null; owed?: string } | null> {
   let current = runId;
-  let origin: { channelId: string; threadRootId: string; threadId: string | null } | null = null;
+  let origin: { channelId: string; threadRootId: string; threadId: string | null; owed?: string } | null = null;
   for (let depth = 0; depth < MAX_HANDOFF_LINKS; depth++) {
     const [row] = await db
-      .select({ askerRunId: agentConsultations.askerRunId })
+      .select({
+        id: agentConsultations.id,
+        askerRunId: agentConsultations.askerRunId,
+        owed: sql<boolean>`${agentConsultations.status} = 'open' and not ${headsUpSql(sql`${agentConsultations}`)}`,
+      })
       .from(agentConsultations)
       .where(and(eq(agentConsultations.orgId, orgId), eq(agentConsultations.targetRunId, current)))
       // The latest question or note this run is answering.
@@ -3433,7 +3517,12 @@ export async function consultationOrigin(
         threadId: report.threadId,
       };
     }
-    origin = { channelId: asker.channelId, threadRootId: asker.threadRootId, threadId: replyThreadOf(asker) };
+    origin = {
+      channelId: asker.channelId,
+      threadRootId: asker.threadRootId,
+      threadId: replyThreadOf(asker),
+      ...(row.owed ? { owed: row.id } : {}),
+    };
     current = row.askerRunId;
   }
   if (origin && (await answersAgentsOnly(db, orgId, runId))) return null;
@@ -3522,15 +3611,17 @@ const keptFromPeople = async (db: Executor, c: Pick<AgentConsultationRow, "orgId
 
 /**
  * Whom the cards of a run a stranger's email started go to: the agent's owner, else an administrator. In a fixed order:
- * every card of a run goes to the same person.
+ * every card of a run goes to the same person. `may`: the first of them it takes.
  */
 export async function strangerCardReader(
   db: Executor,
   orgId: string,
   agent: AgentOwnerFields,
+  may: (userId: string) => boolean | Promise<boolean> = () => true,
 ): Promise<string | undefined> {
-  const [owner] = (await agentOwnerIds(db, orgId, agent)).sort();
-  return owner ?? (await adminIds(db as Database, orgId)).sort()[0];
+  const owners = await agentOwnerIds(db, orgId, agent);
+  for (const id of (owners.length > 0 ? owners : await adminIds(db as Database, orgId)).sort())
+    if (await may(id)) return id;
 }
 
 /**

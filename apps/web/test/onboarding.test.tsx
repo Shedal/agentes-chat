@@ -16,6 +16,7 @@ import { ApiError, keys } from "@agenteschat/client";
 import { CUSTOM_LOOK, FIRST_AREAS, type FirstArea } from "@agenteschat/client/lib/first-areas";
 import { cardName } from "@agenteschat/client/lib/import/flow";
 import type { OnboardingStepId } from "@agenteschat/client/lib/onboarding";
+import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { browserTimezone } from "@agenteschat/client/lib/routines";
 import { PHONE_QUERY } from "@agenteschat/ui";
 import { focusManager } from "@tanstack/react-query";
@@ -36,7 +37,7 @@ import {
   seedState,
   withRightHand,
 } from "./fake-api";
-import { MAIL_PROVIDERS } from "./fakes/mail";
+import { GMAIL_PRESET, MAIL_PROVIDERS } from "./fakes/mail";
 import { renderApp, screen, settle, showIn } from "./render";
 
 /*
@@ -1099,6 +1100,56 @@ describe("meeting the first agent and connecting its apps (ADR 0264, ADR 0242)",
     expect(within(lodi).getByRole("radio", { checked: true }).textContent).toBe("Sem acesso");
   });
 
+  test("on a server without Composio, Gmail connected by app password from the onboarding row shows as connected", async () => {
+    const state = settingUp({ area: "support" });
+    const api = createFakeApi(state);
+    const mail = fakeMailOf.get(api);
+    if (!mail) throw new Error("no mail fake");
+    mail.providers = { ...MAIL_PROVIDERS, composio: false, presets: [...MAIL_PROVIDERS.presets, GMAIL_PRESET] };
+    await renderApp("/onboarding", { api });
+    await settle(14);
+    expect(appRows()).toEqual([{ name: "Gmail", end: "Conectar", sub: null }]);
+    await click(within(box()).getByRole("button", { name: "Conectar" }), 8);
+    const flow = () => screen().getAllByRole("dialog").at(-1) as HTMLElement;
+    // Gmail's own app password form, not Google's sign-in.
+    expect(within(flow()).queryByRole("button", { name: "Conectar com Google" })).toBeNull();
+    await act(async () => {
+      fireEvent.change(within(flow()).getByLabelText("Endereço de e-mail"), {
+        target: { value: "atende@acme.com.br" },
+      });
+      fireEvent.change(within(flow()).getByLabelText("Senha de app"), { target: { value: "abcd-efgh-ijkl-mnop" } });
+    });
+    await click(within(flow()).getByRole("button", { name: "Conectar" }), 8);
+    expect(calls(state, "mail.connectImap").at(-1)?.args[1]).toEqual({
+      preset: "gmail",
+      address: "atende@acme.com.br",
+      password: "[redacted]",
+    });
+    // Connected by app password: an IMAP account on the gmail preset, not provider "gmail".
+    expect(mail.accounts.map((m) => ({ provider: m.provider, preset: m.preset }))).toEqual([
+      { provider: "imap", preset: "gmail" },
+    ]);
+    // Its addresses, what it does, who may use it (Iara writing), the rules, and done.
+    expect(screen().getByRole("dialog", { name: "Endereços de atende@acme.com.br" })).toBeTruthy();
+    await click(within(flow()).getByRole("button", { name: "Continuar" }), 8);
+    expect(screen().getByRole("dialog", { name: "O que atende@acme.com.br faz" })).toBeTruthy();
+    await click(within(flow()).getByRole("button", { name: "Continuar" }), 8);
+    expect(screen().getByRole("dialog", { name: "Quem pode usar atende@acme.com.br" })).toBeTruthy();
+    const iara = within(flow()).getByRole("radiogroup", { name: "Nível de Iara" });
+    expect(within(iara).getByRole("radio", { checked: true }).textContent).toBe("Ler e escrever");
+    await click(within(flow()).getByRole("button", { name: "Continuar" }), 10);
+    expect(screen().getByRole("dialog", { name: "Regras em atende@acme.com.br" })).toBeTruthy();
+    await click(within(flow()).getByRole("button", { name: "Concluir" }), 10);
+    expect(screen().queryByRole("dialog", { name: "Regras em atende@acme.com.br" })).toBeNull();
+    expect(calls(state, "mail.setAgent").length).toBeGreaterThan(0);
+    // The row says Connected, with the address (and when its routine runs).
+    const [row] = appRows();
+    expect(row).toMatchObject({ name: "Gmail", end: "Conectado" });
+    expect(row?.sub).toContain("atende@acme.com.br");
+    // Its routine came with it, and the row says when it runs.
+    expect(row?.sub).toContain("09:00");
+  });
+
   test("Continue arms the first delivery, then keeps the step; on to the plan, its step marked as shown", async () => {
     plans(PLANS);
     const state = settingUp({ held: true });
@@ -1134,7 +1185,7 @@ describe("meeting the first agent and connecting its apps (ADR 0264, ADR 0242)",
     expect(heading()).toBe(OTHER);
     expect(eyebrow()).toBe("Passo 4 de 4 · O seu primeiro agente");
     expect(continueOff()).toBe(true);
-    // Under "Apps it uses": no list to scroll past, only Search apps, led by a few apps' marks. It waits for the agent's
+    // Under "Apps they use": no list to scroll past, only Search apps, led by a few apps' marks. It waits for the agent's
     // name and work.
     const apps = box().querySelector(".onb-form .onb-apps") as HTMLElement;
     expect(apps.closest(".ac-field")?.textContent).toContain("Apps que ele usa");
@@ -1562,6 +1613,27 @@ describe("the AI step, shown once even where the agents already think", () => {
     expect(photoRows()[0]?.text).toBe("IA conectada (concluído)");
     // No billing service: the server is never asked what a referral takes off.
     expect(calls(state, "orgs.billingOffer")).toEqual([]);
+  });
+});
+
+describe("the AI step once the first agent thinks and the right hand still can't", () => {
+  test("Continue, never the question that says the agent doesn't answer; the photo shows its AI as connected", async () => {
+    const state = settingUp({ step: "agents", area: "support" });
+    // A computer's own sign-in: the first agent thinks with it, the right hand can't.
+    Object.defineProperty(state, "aiStatus", {
+      configurable: true,
+      get: () => ({
+        any: true,
+        agents: state.agents.map((a) => ({ agentId: a.id, state: isRightHand(a) ? "no_ai" : "ready" })),
+      }),
+    });
+    await open(state, "/onboarding", 18);
+    expect(heading()).toBe(AI);
+    expect(footActs()).toEqual([expect.stringMatching(/^Continuar/)]);
+    expect(screen().queryAllByRole("button", { name: "Agora não" })).toHaveLength(0);
+    await click(button(/^Continuar/), 16);
+    expect(heading()).toBe(TEAM_PHOTO);
+    expect(photoRows()[0]?.text).toBe("IA conectada (concluído)");
   });
 });
 

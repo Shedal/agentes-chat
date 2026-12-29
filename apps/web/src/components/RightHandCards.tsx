@@ -10,6 +10,7 @@ import {
   CardVia,
   useActionCard,
   useAgentProposal,
+  useAskedMeansApproved,
   useAuthConfig,
   useCardProposals,
   useChangeRole,
@@ -350,7 +351,10 @@ function SettingsRow({
       icon="refresh"
       loading={redo.isPending}
       onClick={() =>
-        redo.mutate({ agentId: proposer.id, body: t("rightHand.card.redoMessage", g) }, { onError: failed })
+        redo.mutate(
+          { agentId: proposer.id, body: t("rightHand.card.redoMessage", g), untyped: true },
+          { onError: failed },
+        )
       }
     >
       {t("rightHand.card.redo")}
@@ -548,7 +552,8 @@ function MemberChanges({ message, card }: { message: Message; card: MemberChange
 
 /**
  * The right hand's offer to open a screen (`offer_open_page`), in its turn as one of its messages: the step the person
- * takes there in its words (`openPageWords`), then a button that names where it goes. The screen asks what it always
+ * takes there in its words (`openPageWords`), then a button that names where it goes, alone right under a reply that
+ * says the step. The screen asks what it always
  * asks (a deletion's code and typed name, Stripe, our key dialogs) and checks who may: who can't reads whom to ask in
  * the button's place.
  */
@@ -580,17 +585,18 @@ export function OpenPageCardView({ message, card }: { message: Message; card: Op
     ? section.allowed(org, server) && (section.id !== "links" || links !== false) && (!page.may || can(org, page.may))
     : !page.may || can(org, page.may);
   const go = allowed && path ? () => void navigate({ href: `/org/${org.id}${path}` }) : undefined;
-  const { lead, button } = openPageWords(t, card, message, {
+  const { title, lead, button, full } = openPageWords(t, card, message, {
     screen,
     locale: i18n.language,
   });
   return (
     <RequestNote
       label={t("chat.body.action_open_page")}
+      title={go ? title : undefined}
       lead={lead}
       actions={
         go && (
-          <Button size="sm" variant="primary" wrap onClick={go}>
+          <Button size="sm" variant="primary" wrap aria-label={full} onClick={go}>
             {button}
           </Button>
         )
@@ -639,8 +645,9 @@ export function WorkspaceActionCardView({
     />
   );
   // The answer to their own tap says more than the card everyone reads (an address that already held an invitation).
+  const asked = useAskedMeansApproved();
   const own = decide.data?.card;
-  const detail = actionCardDetail(own?.state === "applied" ? own : card, t, i18n.language);
+  const detail = actionCardDetail(own?.state === "applied" ? own : card, t, i18n.language, asked);
   const may = mayApplyCard(card, { userId: me.user.id, may: (key) => can(org, key) });
   const mine = card.forUserId === me.user.id;
   // Whoever applies it for someone else reads who asked, in the conversation and in their inbox.
