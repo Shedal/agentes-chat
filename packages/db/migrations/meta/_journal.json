@@ -3617,8 +3617,15 @@
     {
       "idx": 562,
       "version": "7",
-      "when": 1798507072726,
-      "tag": "0562_native_delegation",
+      "when": 1798501798265,
+      "tag": "0562_cli_releases_agents",
+      "breakpoints": true
+    },
+    {
+      "idx": 563,
+      "version": "7",
+      "when": 1798543956583,
+      "tag": "0563_native_delegation",
       "breakpoints": true
     }
   ]
