@@ -25,6 +25,7 @@ import {
   parseServerFrame,
   type RunnerFrame,
 } from "@agenteschat/adapters/machine-protocol";
+import { AGY_UP_FRONT_BYTES, agyUpFront } from "../../runner/agy-tools";
 import {
   ALWAYS_LOADED,
   CLAUDE_TOOL_TIMEOUT_ENV,
@@ -37,9 +38,11 @@ import {
   type IpcReply,
   ipcCall,
   MCP_CUT_OFF,
+  MCP_NAME_MAX_ENV,
   McpBridge,
   type McpTaskInfo,
   McpToolCache,
+  mcpContextFromEnv,
   mcpImageContent,
   missionExecutorArgs,
   missionFolderRules,
@@ -76,6 +79,20 @@ test("protocol 5: mcp.call and mcp.result parse; a whole source file fits, overs
   expect(file.length).toBeGreaterThan(150_000);
   expect(call({ content: file })).toMatchObject({ type: "mcp.call", args: { content: file } });
   expect(call({ s: "x".repeat(MCP_ARGS_MAX_CHARS) })).toBeNull();
+  const more = (frame: object) => parseRunnerFrame(JSON.stringify({ type: "mcp.more", callId: "c1", ...frame }));
+  expect(more({ args: { do: "a\n" }, open: true })).toEqual({
+    type: "mcp.more",
+    callId: "c1",
+    args: { do: "a\n" },
+    open: true,
+  });
+  expect(more({ args: { do: "a\nb" } })).toEqual({ type: "mcp.more", callId: "c1", args: { do: "a\nb" } });
+  const cut = { args: { do: "a\n" }, cut: true as const };
+  expect(more(cut)).toEqual({ type: "mcp.more", callId: "c1", ...cut });
+  expect(parseRunnerFrame(JSON.stringify({ type: "mcp.call", callId: "c1", taskId: TASK, tool: "t", ...cut }))).toEqual(
+    { type: "mcp.call", callId: "c1", taskId: TASK, tool: "t", ...cut },
+  );
+  expect(more({ args: { s: "x".repeat(MCP_ARGS_MAX_CHARS) } })).toBeNull();
   expect(parseServerFrame(JSON.stringify({ type: "mcp.result", callId: "c1", ok: true, text: "done" }))).toMatchObject({
     type: "mcp.result",
     ok: true,
@@ -653,6 +670,53 @@ test.skipIf(!posix)("stdio MCP server → local socket → bridge → server, en
   expect(frames.filter((f) => f.type === "mcp.call")).toHaveLength(1);
 });
 
+test("a CLI with less room for a tool's name gets the long ones shortened, and a call by either name reaches the tool", async () => {
+  const schema = { type: "object", properties: { text: { type: "string" } }, required: ["text"] };
+  const tool = (name: string) => ({ name, description: `${name}.`, inputSchema: schema });
+  const [fits, over, twin, longest] = ["a".repeat(61), `${"b".repeat(61)}1`, `${"b".repeat(61)}2`, "c".repeat(64)];
+  let tools = ["get_context", fits, over, twin, longest].map(tool);
+  const called: string[] = [];
+  const call = async (name: string) => {
+    called.push(name);
+    return { ok: true as const, text: "ran" };
+  };
+  const context = mcpContextFromEnv({ [MCP_NAME_MAX_ENV]: "61" });
+  const ask = (method: string, params: object = {}, ctx = context) =>
+    handleMcpMessage({ jsonrpc: "2.0", id: 1, method, params }, call, undefined, async () => tools, "work", ctx);
+  const listed = async (ctx = context) =>
+    ((await ask("tools/list", {}, ctx)) as { result: { tools: { name: string; description: string }[] } }).result.tools;
+
+  const shown = await listed();
+  const names = shown.map((t) => t.name);
+  expect(names.slice(0, 2)).toEqual(["get_context", fits]);
+  expect(names.every((n) => /^[a-zA-Z0-9_-]{1,61}$/.test(n))).toBe(true);
+  expect(new Set(names).size).toBe(5);
+  expect(names[2]).toStartWith("b".repeat(52));
+  expect(shown[2]).toMatchObject({ description: `${over}.`, inputSchema: schema });
+  // The same in another process: a resumed session finds the names it had.
+  expect((await listed(mcpContextFromEnv({ [MCP_NAME_MAX_ENV]: "61" }))).map((t) => t.name)).toEqual(names);
+
+  const args = { arguments: { text: "hi" } };
+  for (const name of names) await ask("tools/call", { name, ...args });
+  await ask("tools/call", { name: longest, ...args });
+  expect(called).toEqual(["get_context", fits, over, twin, longest, longest]);
+  // What a tool requires is read from the tool, and the error names it as the CLI does.
+  expect(await ask("tools/call", { name: names[4], arguments: {} })).toMatchObject({
+    result: { isError: true, content: [{ text: expect.stringContaining(`${names[4]} arrived with no arguments`) }] },
+  });
+  // Gone from the list since: the server still says why not, by its own name.
+  tools = [tool("get_context")];
+  await ask("tools/call", { name: names[2], ...args });
+  expect(called.slice(6)).toEqual([over]);
+
+  // Any other CLI gets the names as they are.
+  tools = [tool(longest)];
+  for (const env of [{}, { [MCP_NAME_MAX_ENV]: "64" }, { [MCP_NAME_MAX_ENV]: "3" }, { [MCP_NAME_MAX_ENV]: "x" }]) {
+    expect(mcpContextFromEnv(env)).toEqual({});
+  }
+  expect((await listed({})).map((t) => t.name)).toEqual([longest]);
+});
+
 test("a request whose handling fails is still answered: Claude Code never waits on it for good", async () => {
   const input = new PassThrough();
   const output = new PassThrough();
@@ -1169,8 +1233,19 @@ test("MCP JSON-RPC with the bridge's list: tools/list is the run's; a name it la
   expect(listed.result.tools.map((t) => t.name)).toEqual(["github_get_pr", "get_context", "react"]);
   expect(listed.result.tools[1]?.annotations).toEqual({ readOnlyHint: true });
   // Claude Code lists what agents reach for on their own; the rest wait behind its ToolSearch (token-trim B6).
-  const meta = listed.result.tools.map((t) => (t as { _meta?: unknown })._meta);
-  expect(meta).toEqual([undefined, undefined, { "anthropic/alwaysLoad": true }]);
+  const meta = listed.result.tools.map((t) => (t as { _meta?: Record<string, unknown> })._meta);
+  expect(meta.map((m) => m?.["anthropic/alwaysLoad"])).toEqual([undefined, undefined, true]);
+  // Antigravity hands the model every one of them whole: it reads a tool's file, a step each, when it doesn't.
+  expect(meta.map((m) => m?.["antigravity/alwaysLoad"])).toEqual([true, true, true]);
+  // What the server marks for one kind of run stays marked.
+  const marked = [{ name: "call_person", description: "", inputSchema: {}, _meta: { "anthropic/alwaysLoad": true } }];
+  const again = await handleMcpMessage(
+    { jsonrpc: "2.0", id: 3, method: "tools/list" },
+    call,
+    undefined,
+    async () => marked,
+  );
+  expect(again).toMatchObject({ result: { tools: [{ _meta: { "anthropic/alwaysLoad": true } }] } });
   // What an API brain never loads on demand either (token-trim B3): learning, skills, the wiki, teammates.
   for (const name of [
     "react",
@@ -1501,4 +1576,30 @@ test("200 KB of rules: a task's command line keeps only the 4,000 characters it 
     expect(args.join(" ")).toContain("Rule 0: every order");
     expect(longestArgument(args)).toBeLessThan(5_000);
   }
+});
+
+test("Gemini's CLI is given up front only what fits: over its limit it drops the largest tools, silently", () => {
+  const tool = (name: string, size: number) => ({
+    name,
+    description: "d".repeat(size),
+    inputSchema: { type: "object", properties: {} },
+  });
+  const many = [
+    // An app this message brought, larger than its share.
+    ...Array.from({ length: 30 }, (_, i) => tool(`crm_${i}`, 1500)),
+    tool("create_issue", 2600),
+    tool("create_routine", 7000),
+    tool("run_code", 3700),
+    tool("update_routine", 6200),
+    tool("cancel_reminder", 200),
+    tool("find_tools", 1400),
+  ];
+  const upFront = agyUpFront(many);
+  const size = many.filter((t) => upFront.has(t.name)).reduce((n, t) => n + JSON.stringify(t).length, 0);
+  expect(size).toBeLessThanOrEqual(AGY_UP_FRONT_BYTES * 1.05);
+  for (const name of ["crm_0", "create_issue", "create_routine", "run_code", "find_tools"])
+    expect(upFront.has(name)).toBe(true);
+  // Named to the model, read when it wants them.
+  expect(upFront.has("crm_29")).toBe(false);
+  expect(upFront.has("update_routine")).toBe(false);
 });

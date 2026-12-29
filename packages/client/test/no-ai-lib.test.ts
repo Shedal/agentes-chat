@@ -338,8 +338,10 @@ describe("the Cloud's plan gate tells the truth", () => {
 
   test("the phone's words for a hold: where to pay for whoever pays, who can for anyone else, never a link", () => {
     const t = ((key: string, o?: { a: string; b: string }) => (o ? `${o.a} ${o.b}` : key)) as unknown as TFunction;
-    expect(planHoldPhoneLine(t, true)).toBe("connectAi.billing connectAi.billingWeb");
-    expect(planHoldPhoneLine(t, false)).toBe("connectAi.billing standing.billing.askAdmin");
+    expect(planHoldPhoneLine(t, "connectAi.billingWeb")).toBe("connectAi.billing connectAi.billingWeb");
+    expect(planHoldPhoneLine(t, "standing.billing.askAdmin")).toBe("connectAi.billing standing.billing.askAdmin");
+    // Nothing left to say: what the hold stops, alone.
+    expect(planHoldPhoneLine(t, null)).toBe("connectAi.billing");
   });
 
   test("a kept message follows the hold first: a key saved earlier reads as ready and changes nothing", () => {
@@ -353,13 +355,17 @@ describe("the Cloud's plan gate tells the truth", () => {
 
   test("on the phone a hold closes keys in words, with the same way out", () => {
     const t = ((key: string, o?: { a: string; b: string }) => (o ? `${o.a} ${o.b}` : key)) as unknown as TFunction;
-    expect(planHoldPhoneLine(t, true, "keys")).toBe("connectAi.key.closed connectAi.billingWeb");
+    expect(planHoldPhoneLine(t, "connectAi.billingWeb", "keys")).toBe("connectAi.key.closed connectAi.billingWeb");
   });
 
   test("on the phone the onboarding's team waits for its plan in words, with the same way out", () => {
     const t = ((key: string, o?: { a: string; b: string }) => (o ? `${o.a} ${o.b}` : key)) as unknown as TFunction;
-    expect(planHoldPhoneLine(t, true, "team")).toBe("standing.billing.teamReady connectAi.billingWeb");
-    expect(planHoldPhoneLine(t, false, "team")).toBe("standing.billing.teamReady standing.billing.askAdmin");
+    expect(planHoldPhoneLine(t, "connectAi.billingWeb", "team")).toBe(
+      "standing.billing.teamReady connectAi.billingWeb",
+    );
+    expect(planHoldPhoneLine(t, "standing.billing.askAdmin", "team")).toBe(
+      "standing.billing.teamReady standing.billing.askAdmin",
+    );
   });
 
   test("a dimmed plan's rows always have words: the hold's, the computer's, or that it has none", () => {
@@ -534,6 +540,11 @@ describe("hostConnecting: the server's own computer added with a new workspace",
     const old = { ...host, createdAt: new Date(NOW - HOST_CONNECT_WAIT_MS).toISOString() };
     expect(hostConnecting(offline, old, NOW)).toBe(false);
     expect(hostConnecting(offline, undefined, NOW)).toBe(false);
+  });
+
+  test("a last seen kept from who may not read it isn't one that never connected", () => {
+    expect(hostConnecting(offline, { ...host, protocol: 1 }, NOW)).toBe(true);
+    expect(hostConnecting(offline, { ...host, protocol: 126 }, NOW)).toBe(false);
   });
 });
 
@@ -1221,6 +1232,28 @@ describe("a card says the real cause, not that the agent has no AI", () => {
       expect(serverBody(pt, "…", wait(code))).toBe(
         "O programa no meu computador precisa ser atualizado para o Codex responder. Respondo assim que ele for atualizado.",
       );
+    // With how to update it, where the note says: by the app there, or by the command for a computer without it.
+    const outdated =
+      "O programa no meu computador precisa ser atualizado para o Codex responder. Respondo assim que ele for atualizado.";
+    const updated = (update: unknown, code = "runner_outdated") => {
+      const meta = wait(code);
+      return serverBody(pt, "…", { ...meta, brainUnavailable: { ...meta.brainUnavailable, update } });
+    };
+    expect(updated({ way: "app", computer: "PC da Nina" })).toBe(
+      `${outdated}\n\nA versão nova do app do agentes.chat resolve isto. Para atualizar, abra as configurações do app em PC da Nina e vá em Atualizações.`,
+    );
+    expect(updated({ way: "command", computer: "PC da Nina" })).toBe(
+      `${outdated}\n\nA versão nova do programa do agentes.chat resolve isto. Para atualizar, rode \`agentes-runner update\` em PC da Nina.`,
+    );
+    expect(updated({ way: "installer", computer: "servidor" })).toBe(
+      `${outdated}\n\nA versão nova do programa do agentes.chat resolve isto. Para atualizar, rode de novo o comando de instalação em servidor, como root.`,
+    );
+    // A way or a computer it can't tell, or another wait: the line alone.
+    for (const update of [null, { way: "app" }, { way: "later", computer: "PC da Nina" }])
+      expect(updated(update)).toBe(outdated);
+    expect(updated({ way: "app", computer: "PC da Nina" }, "machine_paused")).toBe(
+      "O computador em que o Codex roda está pausado. Respondo quando ele for retomado.",
+    );
     expect(serverBody(pt, "…", wait("plan_not_owner"))).toBe(
       "O Codex pensaria com um plano que não é do meu dono, então não uso. Conecte a conta do meu dono na minha página.",
     );

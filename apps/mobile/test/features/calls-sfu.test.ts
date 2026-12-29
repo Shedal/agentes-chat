@@ -8,13 +8,15 @@ import { app, to } from "../app-state";
 const audio: string[] = [];
 /** How long the phone takes to start its audio session. */
 let audioTakes = 0;
+/** How the last one was asked to start. */
+let startedAs: { speaker?: boolean; again?: boolean } = {};
 mock.module("../../src/features/calls/audio-route", () => ({
-  startCallAudioSession: async () => {
+  startCallAudioSession: async (how: typeof startedAs) => {
+    startedAs = how;
     if (audioTakes) await Bun.sleep(audioTakes);
     audio.push("start");
   },
   stopCallAudioSession: async () => void audio.push("stop"),
-  routeToSpeaker: async (on: boolean) => void audio.push(on ? "speaker" : "earpiece"),
 }));
 
 class FakeTrack {
@@ -81,14 +83,14 @@ type Listener = (e: unknown) => void;
 /** One of the person's events: what a call reads of it. */
 type Said = { type: string } & Record<string, unknown>;
 
-function fakeEngine() {
+function fakeEngine(opened: CallMediaList = { version: 0, members: [], tracks: [] }) {
   const calls: unknown[][] = [];
   const cbs = { track: [] as ((...a: never[]) => void)[], list: [] as Listener[], status: [] as Listener[] };
   let first: unknown;
   let micPending = false;
   const session: SfuSession = {
     sessionId: "s1",
-    list: { version: 0, members: [], tracks: [] },
+    list: opened,
     get micPending() {
       return micPending;
     },
@@ -209,6 +211,8 @@ async function connect(
   o: {
     mic?: boolean;
     muted?: boolean;
+    speaker?: boolean;
+    again?: boolean;
     guest?: boolean;
     media?: (r: MediaRequest) => Promise<never>;
     refresh?: () => Promise<CallJoin>;
@@ -229,6 +233,8 @@ async function connect(
       me: "u:me",
       mic: o.mic ?? true,
       ...(o.muted ? { muted: true } : {}),
+      ...(o.speaker === undefined ? {} : { speaker: o.speaker }),
+      ...(o.again ? { again: true } : {}),
       media: o.media ?? (async () => ({ op: "close" })),
       realtime: rt.realtime,
       ...(o.refresh ? { refresh: o.refresh } : {}),
@@ -350,6 +356,15 @@ describe("the phone's call over our own media signaling", () => {
     expect(engine.calls.at(-1)).toEqual([
       "state",
       { mic: true, camera: false, screen: false, hand: null, weak: false },
+    ]);
+  });
+
+  test("who is in the call already is there from the join on, before any other list comes", async () => {
+    const { out } = await connect({ engine: fakeEngine(list) });
+    expect(out.members.map((m) => [m.identity, m.mic])).toEqual([
+      ["u:me", true],
+      ["u:ana", true],
+      ["a:ada", true],
     ]);
   });
 
@@ -780,5 +795,29 @@ describe("the phone's call over our own media signaling", () => {
     expect(engine.calls.at(-1)).toEqual(["close"]);
     expect((engine.first() as { mic: FakeTrack }).mic.stopped).toBe(true);
     expect(audio).toEqual(["start", "stop"]);
+  });
+
+  test("a call at the ear starts there, and one that comes back is told so", async () => {
+    const first = await connect({ speaker: false });
+    expect(startedAs).toEqual({ speaker: false });
+    await first.room.disconnect(true);
+    await connect({ speaker: false, again: true });
+    expect(startedAs).toEqual({ speaker: false, again: true });
+  });
+
+  test("while the same call comes back its audio session stays up, over the old room and a try that fails", async () => {
+    const { engine, room } = await connect();
+    audio.length = 0;
+    await room.disconnect(true);
+    // The microphone and the seat are given back all the same.
+    expect(engine.calls.at(-1)).toEqual(["close"]);
+    expect((engine.first() as { mic: FakeTrack }).mic.stopped).toBe(true);
+    reaches = "connecting";
+    await expect(connect({ again: true, limitMs: 20 })).rejects.toThrow("in time");
+    const late = fakeEngine();
+    late.open = () => new Promise(() => undefined);
+    await expect(connect({ again: true, limitMs: 20, engine: late })).rejects.toThrow("in time");
+    reaches = "connected";
+    expect(audio).toEqual(["start", "start"]);
   });
 });

@@ -100,6 +100,24 @@ export const words: EmailWords = {
     button: "Wyślij nowe zaproszenie",
     why: (org) =>
       `Otrzymujesz tę wiadomość, ponieważ to zaproszenie pochodzi od ciebie albo zarządzasz członkami przestrzeni roboczej ${org}.`,
+    full: {
+      seats: {
+        headline: "Ktoś czeka na miejsce",
+        body: (email) => [
+          "Z adresu ",
+          { b: email },
+          " otwarto zaproszenie do twojej przestrzeni roboczej, ale nie ma już wolnych miejsc.",
+        ],
+        next: "Osoba, która zarządza przestrzenią roboczą, może dodać miejsce, a wtedy ten sam link zadziała.",
+      },
+      link: {
+        headline: "Link z zaproszeniem osiągnął limit",
+        body: () =>
+          "Ktoś otworzył link z zaproszeniem do twojej przestrzeni roboczej, ale wpuścił on już wszystkie dozwolone osoby.",
+        next: "Zwiększ limit, a ten sam link znów zadziała.",
+      },
+      button: "Otwórz zaproszenia",
+    },
     personal: {
       body: (email) =>
         email
@@ -136,6 +154,14 @@ export const words: EmailWords = {
     button: "Potwierdź mój e-mail",
     small: "Link działa przez 48 godzin. Jeśli to nie ty, zignoruj tę wiadomość.",
     why: "Otrzymujesz tę wiadomość, ponieważ ten adres został wpisany na listę oczekujących agentes.chat.",
+  },
+  partnerWaitlist: {
+    subject: "Mamy twoje zgłoszenie do Programu Partnerskiego",
+    preheader: "Damy znać, gdy ruszy nabór do pierwszej grupy.",
+    headline: "Mamy twoje zgłoszenie",
+    body: "Jesteś na liście oczekujących Programu Partnerskiego agentes.chat. Nabór do pierwszej grupy jeszcze nie ruszył i nie ma jeszcze daty.",
+    next: "Przejrzymy twój profil. Gdy ruszy nabór do pierwszej grupy, damy znać na ten adres i na WhatsAppie.",
+    why: "Otrzymujesz tę wiadomość, ponieważ ten adres został podany w zgłoszeniu do Programu Partnerskiego agentes.chat. Jeśli to nie ty, zignoruj tę wiadomość.",
   },
   earlyAccess: {
     subject: "Twoje zaproszenie do agentes.chat już jest",

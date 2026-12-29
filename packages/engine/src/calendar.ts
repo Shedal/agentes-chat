@@ -1,21 +1,35 @@
-import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, type Executor, eq, gte, inArray, isNull, lte, or, schema, sql } from "@agenteschat/db";
+import { isUuid, type PubSub } from "@agenteschat/adapters";
+import {
+  and,
+  type Database,
+  type Executor,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  or,
+  type SQL,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { clockHour } from "@agenteschat/i18n/format";
 import { localeInfo } from "@agenteschat/i18n/locale";
 import { eventMeeting, LOCATION_MAX } from "@agenteschat/ui/meeting-link";
 import { currentHandles, getAgent } from "./agents";
 import type { CallsEngine } from "./calls/bridge";
-import { callUnavailable, requireCallPlace } from "./calls/calls";
+import { callUnavailable, requireCallPlace, voiceConfig } from "./calls/calls";
 import { meetingForbidden, meetingPlatforms } from "./calls/meetings";
 import { heldHere } from "./calls/seats";
 import { publicChannelIds } from "./channels";
 import { zonedParts, zonedTime } from "./cron";
 import { type EmailLocale, emailLocale, modeStamp, queueEmail } from "./email";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
-import { publishChannelEvent, publishListChanged, publishMessageCreated, publishUserEvent } from "./events";
+import { publishChannelEvent, publishListChanged, publishUserEvent } from "./events";
 import { assigneesOf } from "./issue-assignees";
 import { getOrgSettings } from "./management";
-import { insertMessage, messageView } from "./messages";
+import type { Message } from "./messages";
+import { postOffer } from "./offer-cards";
 import { can, getMembership, requireActiveMembership, requirePermission } from "./organizations";
 import { rightHandId } from "./right-hand";
 import { calendarReminders, routineSeer, routineSlots } from "./routines";
@@ -24,6 +38,7 @@ import { bodyCode } from "./run-tools";
 import { replyThreadOf } from "./runs";
 import { userVisibleChannels } from "./search";
 import { closedRefusal } from "./standing";
+import { withToldThere } from "./surfaces/told-there";
 import { taskSeenSql } from "./task-access";
 
 const {
@@ -809,11 +824,15 @@ export async function updateCalendarEvent(
   const row = await requireEventEditor(db, userId, orgId, eventId);
   const scope = patch.scope ?? "all";
   const repeating = !row.overrideOf && storedRule(row) !== null;
+  // Only an edit of its place or its guests asks about calls. A rename never waits for the voice service.
+  const asks = [patch.call, patch.channelId, patch.location, patch.participants].some((given) => given !== undefined);
+  const within =
+    asks && deps.calls ? { ...deps, calls: { ...deps.calls, config: await voiceConfig(deps.calls) } } : deps;
   const { result, invited } = await db.transaction(async (tx) => {
     const finish = async (result: EventRow, before: EventRow) => {
       const added = patch.participants ? await changeGuests(tx, result, patch.participants, userId) : [];
       if (result.channelId !== before.channelId || (result.call && !before.call))
-        await requirePlace(deps, tx, userId, orgId, result);
+        await requirePlace(within, tx, userId, orgId, result);
       const moved = heldAt(result) !== heldAt(before);
       if (moved) {
         // Held elsewhere now, by this person's word: its agents go there with their rights, and anew.
@@ -827,7 +846,7 @@ export async function updateCalendarEvent(
           .select({ type: calendarAttendees.attendeeType, id: calendarAttendees.attendeeId })
           .from(calendarAttendees)
           .where(eq(calendarAttendees.eventId, result.id));
-        await requireMaySend(deps, tx, userId, orgId, result.location, guests as CalendarActor[]);
+        await requireMaySend(within, tx, userId, orgId, result.location, guests as CalendarActor[]);
       }
       return { result, invited: added.flatMap((g) => (g.type === "person" ? [g.id] : [])) };
     };
@@ -1103,8 +1122,25 @@ export async function respondToEvent(
   return viewFor(deps, userId, event);
 }
 
-/** Events a person sees: theirs (invited or created) and those of channels they read. */
-async function visibleEvents(db: Database, userId: string, orgId: string, myChannels: string[], from: Date, to: Date) {
+/** The rows that may have a date between two instants. */
+const during = (from: Date, to: Date) =>
+  and(
+    lte(calendarEvents.startAt, to),
+    or(
+      sql`${calendarEvents.recurrence} <> 'none'`,
+      sql`${calendarEvents.rule} is not null`,
+      gte(calendarEvents.endAt, from),
+    ),
+  );
+
+/** Of the events `which` names, those a person sees: theirs (invited or created) and those of channels they read. */
+async function visibleEvents(
+  db: Database,
+  userId: string,
+  orgId: string,
+  myChannels: string[],
+  which: SQL | undefined,
+) {
   const invited = db
     .select({ id: calendarAttendees.eventId })
     .from(calendarAttendees)
@@ -1122,12 +1158,7 @@ async function visibleEvents(db: Database, userId: string, orgId: string, myChan
       and(
         eq(calendarEvents.orgId, orgId),
         isNull(calendarEvents.deletedAt),
-        lte(calendarEvents.startAt, to),
-        or(
-          sql`${calendarEvents.recurrence} <> 'none'`,
-          sql`${calendarEvents.rule} is not null`,
-          gte(calendarEvents.endAt, from),
-        ),
+        which,
         or(inArray(calendarEvents.id, invited), inArray(calendarEvents.channelId, myChannels)),
       ),
     );
@@ -1143,22 +1174,41 @@ export async function personEvents(
 ) {
   const { db } = deps;
   const mine = await userVisibleChannels(db, orgId, userId, { archived: true });
-  const rows = await visibleEvents(db, userId, orgId, mine, from, to);
+  const rows = await visibleEvents(db, userId, orgId, mine, during(from, to));
   const dates = await expandEvents(db, orgId, rows, from, to);
   const events = await views(deps, dates, await channelsSeen(db, orgId, userId, rows, new Set(mine)));
   return events.sort((a, b) => a.start.localeCompare(b.start));
+}
+
+/** One event by the id `personEvents` gives it, by the same rule; null for any other id. */
+export async function personEvent(
+  deps: Pick<CalendarDeps, "db" | "calls">,
+  userId: string,
+  orgId: string,
+  id: string,
+): Promise<CalendarEventView | null> {
+  if (!isUuid(id)) return null;
+  const mine = await userVisibleChannels(deps.db, orgId, userId, { archived: true });
+  const [row] = await visibleEvents(deps.db, userId, orgId, mine, eq(calendarEvents.id, id));
+  return row ? viewFor(deps, userId, row) : null;
+}
+
+/** A range asked for as two instants (ISO 8601), of at most `maxDays`. */
+export function calendarSpan(fromIso: string, toIso: string, maxDays: number) {
+  const from = new Date(fromIso);
+  const to = new Date(toIso);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from) {
+    throw new ValidationError("to must be after from");
+  }
+  if (to.getTime() - from.getTime() > maxDays * 86_400_000) throw new ValidationError("The range is too long");
+  return { from, to };
 }
 
 /** The calendar view: events (with recurrences expanded), routine runs, reminders, issue deadlines and my pending proposals. */
 export async function calendarRange(deps: CalendarDeps, userId: string, orgId: string, fromIso: string, toIso: string) {
   const { db } = deps;
   const membership = await requirePermission(db, userId, orgId, "read");
-  const from = new Date(fromIso);
-  const to = new Date(toIso);
-  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from) {
-    throw new ValidationError("to must be after from");
-  }
-  if (to.getTime() - from.getTime() > 400 * 86_400_000) throw new ValidationError("The range is too long");
+  const { from, to } = calendarSpan(fromIso, toIso, 400);
   const events = await personEvents(deps, userId, orgId, from, to);
 
   // Being deleted, its routines and reminders run at none of their times, so none shows (ADR 0088 §7).
@@ -1182,7 +1232,14 @@ export async function calendarRange(deps: CalendarDeps, userId: string, orgId: s
   for (const r of routineRows) {
     if (r.deletedAt || !sees(r)) continue;
     for (const at of routineSlots(r, from, to)) {
-      routineRuns.push({ routineId: r.id, name: r.name, agentId: r.agentId, at: at.toISOString(), target: r.target });
+      routineRuns.push({
+        routineId: r.id,
+        name: r.name,
+        agentId: r.agentId,
+        at: at.toISOString(),
+        // Whose outside chat it also goes to is told to that person alone (`RoutineView.toldThere`).
+        target: withToldThere(r.target, null),
+      });
     }
   }
 
@@ -1347,52 +1404,54 @@ export async function proposeCalendarEvent(
   // What their yes would be refused for is said now, to the agent, rather than on a card that can't be confirmed.
   if (callChannelId) await requirePlace(deps, db, trigger.userId, run.orgId, { call: true, channelId: callChannelId });
   await requireMaySend(deps, db, trigger.userId, run.orgId, location, input.participants);
-  const proposal = await db.transaction(async (tx) => {
-    const [row] = await tx
-      .insert(calendarProposals)
-      .values({
-        orgId: run.orgId,
-        agentId: run.agentId,
-        runId: run.runId,
-        requesterUserId: trigger.userId as string,
-        channelId: run.channelId,
-        title: input.title.trim().slice(0, 200),
-        description: (input.description ?? "").slice(0, 10_000),
-        startAt: start,
-        endAt: end,
-        participants: uniqueActors(input.participants),
-        rule: rule as Record<string, unknown> | null,
-        location,
-        callChannelId,
-        note: input.note?.slice(0, 300) ?? null,
-      })
-      .returning();
-    if (!row) throw new Error("proposal insert returned nothing");
-    const card = await insertMessage(tx, {
+  const [row] = await db
+    .insert(calendarProposals)
+    .values({
       orgId: run.orgId,
+      agentId: run.agentId,
+      runId: run.runId,
+      requesterUserId: trigger.userId as string,
       channelId: run.channelId,
-      threadId: replyThreadOf({ ...run, replyInThread: run.replyInThread === true }),
-      author: { type: "agent", agentId: run.agentId, runId: run.runId, hop: 1 },
-      body: `Event proposal: ${row.title}`,
-      meta: {
-        calendarProposalId: row.id,
-        calendarProposal: proposalView(row),
-        ...bodyCode("calendar_proposal", { title: row.title }),
-      },
-    });
-    const [linked] = await tx
-      .update(calendarProposals)
-      .set({ messageId: card.id })
-      .where(eq(calendarProposals.id, row.id))
-      .returning();
-    return { row: linked ?? row, card };
+      title: input.title.trim().slice(0, 200),
+      description: (input.description ?? "").slice(0, 10_000),
+      startAt: start,
+      endAt: end,
+      participants: uniqueActors(input.participants),
+      rule: rule as Record<string, unknown> | null,
+      location,
+      callChannelId,
+      note: input.note?.slice(0, 300) ?? null,
+    })
+    .returning();
+  if (!row) throw new Error("proposal insert returned nothing");
+  const at = {
+    channelId: run.channelId,
+    threadId: replyThreadOf({ ...run, replyInThread: run.replyInThread === true }),
+  };
+  const { messageId } = await postOffer(deps, { ...run, db }, at, {
+    body: `Event proposal: ${row.title}`,
+    meta: {
+      calendarProposalId: row.id,
+      calendarProposal: proposalView(row),
+      ...bodyCode("calendar_proposal", { title: row.title }),
+    },
+    calendarProposalId: row.id,
   });
-  if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(proposal.card));
-  await publishUserEvent(deps.pubsub, run.orgId, trigger.userId, {
-    type: "calendar.proposal",
-    proposal: proposalView(proposal.row),
-  });
-  return proposalView(proposal.row);
+  const proposal = proposalView({ ...row, messageId });
+  await publishUserEvent(deps.pubsub, run.orgId, trigger.userId, { type: "calendar.proposal", proposal });
+  return proposal;
+}
+
+/** The proposal's card is there: as decided meanwhile from the calendar, and later decisions find it. */
+export async function showProposalOn(tx: Executor, id: string, card: Pick<Message, "id" | "meta">) {
+  const [row] = await tx
+    .update(calendarProposals)
+    .set({ messageId: card.id })
+    .where(eq(calendarProposals.id, id))
+    .returning();
+  if (!row || row.status === "pending") return;
+  card.meta = { ...card.meta, calendarProposal: proposalView(row) };
+  await tx.update(schema.messages).set({ meta: card.meta }).where(eq(schema.messages.id, card.id));
 }
 
 async function decideProposalRow(db: Database, userId: string, orgId: string, id: string) {
@@ -1535,19 +1594,17 @@ export async function resolveParticipants(db: Database, orgId: string, refs: str
 }
 
 /**
- * Events an agent may see in this run: those of channels it can read here, and those it attends, of which it tells
- * `person` (who it works for) only the ones they see themselves.
+ * Of the events `which` names, those an agent may see in this run: those of channels it can read here, and those it
+ * attends, of which it tells `person` (who it works for) only the ones they see themselves.
  */
-export async function agentEvents(
-  deps: Pick<CalendarDeps, "db" | "calls">,
+async function agentSees(
+  db: Database,
   orgId: string,
   agentId: string,
   visibleChannelIds: string[],
   person: string | null,
-  from: Date,
-  to: Date,
+  which: SQL | undefined,
 ) {
-  const { db } = deps;
   const attending = db
     .select({ id: calendarAttendees.eventId })
     .from(calendarAttendees)
@@ -1565,7 +1622,7 @@ export async function agentEvents(
       and(
         eq(calendarEvents.orgId, orgId),
         isNull(calendarEvents.deletedAt),
-        lte(calendarEvents.startAt, to),
+        which,
         visibleChannelIds.length > 0
           ? or(inArray(calendarEvents.id, attending), inArray(calendarEvents.channelId, visibleChannelIds))
           : inArray(calendarEvents.id, attending),
@@ -1573,7 +1630,39 @@ export async function agentEvents(
     );
   const channels = new Set(visibleChannelIds);
   const theirs = person ? await userVisibleChannels(db, orgId, person, { archived: true }) : [];
-  const known = person && new Set((await visibleEvents(db, person, orgId, theirs, from, to)).map((r) => r.id));
-  const told = rows.filter((r) => !known || known.has(r.id) || (r.channelId && channels.has(r.channelId)));
-  return views(deps, await expandEvents(db, orgId, told, from, to), channels);
+  const known = person && new Set((await visibleEvents(db, person, orgId, theirs, which)).map((r) => r.id));
+  return rows.filter((r) => !known || known.has(r.id) || (r.channelId && channels.has(r.channelId)));
+}
+
+/** Events an agent may see in this run between two instants, repeating ones expanded. */
+export async function agentEvents(
+  deps: Pick<CalendarDeps, "db" | "calls">,
+  orgId: string,
+  agentId: string,
+  visibleChannelIds: string[],
+  person: string | null,
+  from: Date,
+  to: Date,
+) {
+  const rows = await agentSees(deps.db, orgId, agentId, visibleChannelIds, person, during(from, to));
+  return views(deps, await expandEvents(deps.db, orgId, rows, from, to), new Set(visibleChannelIds));
+}
+
+/**
+ * One event by the id `agentEvents` gives it (a series' id stands for each of its occurrences), by the same rule:
+ * null for an id that is no event, another workspace's, deleted, or one the agent may not see in this run.
+ */
+export async function agentEvent(
+  deps: Pick<CalendarDeps, "db" | "calls">,
+  orgId: string,
+  agentId: string,
+  visibleChannelIds: string[],
+  person: string | null,
+  id: string,
+): Promise<CalendarEventView | null> {
+  if (!isUuid(id)) return null;
+  const [row] = await agentSees(deps.db, orgId, agentId, visibleChannelIds, person, eq(calendarEvents.id, id));
+  if (!row) return null;
+  const [seen] = await views(deps, [{ row, start: row.startAt, end: row.endAt }], new Set(visibleChannelIds));
+  return seen ?? null;
 }

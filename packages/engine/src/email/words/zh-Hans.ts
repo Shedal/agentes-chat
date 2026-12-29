@@ -77,6 +77,19 @@ export const words: EmailWords = {
     next: "如果你认识对方，请发送新的邀请。",
     button: "发送新邀请",
     why: (org) => `你收到这封邮件，是因为你创建了这个邀请，或者负责管理 ${org} 的成员。`,
+    full: {
+      seats: {
+        headline: "有人在等席位",
+        body: (email) => [{ b: email }, " 打开了加入你工作区的邀请，但已经没有席位了。"],
+        next: "工作区的负责人添加席位后，对方就能用同一个链接加入。",
+      },
+      link: {
+        headline: "有个邀请链接已达上限",
+        body: () => "有人打开了加入你工作区的邀请链接，但它允许加入的人数已满。",
+        next: "提高上限，同一个链接就能继续使用。",
+      },
+      button: "打开邀请",
+    },
     personal: {
       body: (email) =>
         email
@@ -108,6 +121,14 @@ export const words: EmailWords = {
     button: "确认我的邮箱",
     small: "链接 48 小时内有效。如果不是你本人操作，请忽略这封邮件。",
     why: "你收到这封邮件，是因为有人在 agentes.chat 候补名单中填写了这个地址。",
+  },
+  partnerWaitlist: {
+    subject: "我们已收到你的合作伙伴计划申请",
+    preheader: "首期开放时，我们会通知你。",
+    headline: "我们已收到你的申请",
+    body: "你已在 agentes.chat 合作伙伴计划的候补名单上。首期尚未开放，日期也未确定。",
+    next: "我们会查看你的资料。首期开放时，我们会通过这个邮箱和 WhatsApp 通知你。",
+    why: "你收到这封邮件，是因为有人在 agentes.chat 合作伙伴计划的申请中填写了这个地址。如果不是你本人操作，请忽略这封邮件。",
   },
   earlyAccess: {
     subject: "你的 agentes.chat 邀请到了",

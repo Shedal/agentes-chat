@@ -71,6 +71,20 @@ export const ptBR: Words = {
     next: "Se você espera essa pessoa, mande um novo convite.",
     button: "Mandar um novo convite",
     why: (org) => `Você recebeu este e-mail porque criou este convite, ou cuida dos membros da ${org}.`,
+    full: {
+      seats: {
+        headline: "Alguém espera uma vaga",
+        body: (email) => [{ b: email }, " abriu o convite para o seu workspace, e não há vaga."],
+        next: "Quem administra o workspace pode abrir uma vaga, e aí o mesmo link funciona.",
+      },
+      link: {
+        headline: "Um link de convite chegou ao limite",
+        body: () =>
+          "Alguém abriu um link de convite para o seu workspace, e ele já deixou entrar todas as pessoas que podia.",
+        next: "Aumente o limite e o mesmo link volta a valer.",
+      },
+      button: "Abrir convites",
+    },
     personal: {
       body: (email) =>
         email
@@ -102,6 +116,14 @@ export const ptBR: Words = {
     button: "Confirmar meu e-mail",
     small: "O link vale por 48 horas. Se não foi você, ignore este e-mail.",
     why: "Você recebeu este e-mail porque este endereço foi informado na lista de espera do agentes.chat.",
+  },
+  partnerWaitlist: {
+    subject: "Recebemos sua inscrição no Programa de Parceiros",
+    preheader: "Avisamos quando a primeira turma abrir.",
+    headline: "Recebemos sua inscrição",
+    body: "Você está na lista de espera do Programa de Parceiros do agentes.chat. A primeira turma ainda não abriu e não tem data.",
+    next: "Vamos analisar seu perfil. Quando a primeira turma abrir, avisamos neste endereço e pelo WhatsApp.",
+    why: "Você recebeu este e-mail porque este endereço foi informado em uma inscrição no Programa de Parceiros do agentes.chat. Se não foi você, ignore este e-mail.",
   },
   earlyAccess: {
     subject: "Seu convite para o agentes.chat chegou",

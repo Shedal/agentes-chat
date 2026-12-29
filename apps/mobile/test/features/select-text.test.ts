@@ -26,6 +26,17 @@ describe("Select text, in a sheet of its own", () => {
     expect(words.paragraphs).toEqual([{ start: 0, end: words.text.length, gap: 0, indent: 0, line: "body" }]);
   });
 
+  test("a link and code in bold keep both marks", () => {
+    const words = selectWordsOf("**See [the plan](https://example.com), run `npm test`**");
+    expect(words.text).toBe("See the plan, run npm test");
+    expect(words.runs).toEqual([
+      { ...at(words.text, "See "), bold: true },
+      { ...at(words.text, "the plan"), bold: true, link: true },
+      { ...at(words.text, ", run "), bold: true },
+      { ...at(words.text, "npm test"), bold: true, mono: true, plate: true, size: "code" },
+    ]);
+  });
+
   test("each block a paragraph, the room above it a conversation's (`blockGap`)", () => {
     const words = selectWordsOf(
       "## Resumo\nFechamos três decisões:\n1. A capa\n2. O lançamento\n\nSe atrasar, avisamos.",
@@ -109,6 +120,19 @@ describe("Select text, in a sheet of its own", () => {
 
   test("a passage quoted from it reads as the field takes it", () => {
     expect(quotedPassage("1.\tA capa\n2.\tO lançamento ")).toBe("1. A capa\n2. O lançamento");
+  });
+
+  test("inline code carries no backticks, narrow spaces or extra line breaks", () => {
+    const body = "Run `npm run test -- --watch=false` before pushing.";
+    const words = selectWordsOf(body);
+    expect(words.text).toBe("Run npm run test -- --watch=false before pushing.");
+    expect(words.text).not.toContain("`");
+    expect(words.text).not.toContain("\u202f");
+    expect(words.text).not.toContain("\n");
+    expect(words.runs).toEqual([
+      { ...at(words.text, "npm run test -- --watch=false"), mono: true, plate: true, size: "code" },
+    ]);
+    expect(selectableText(body)).toBe("Run npm run test -- --watch=false before pushing.");
   });
 
   test("a build without the text view shows the words as plain text: blocks apart, list marks kept", () => {

@@ -78,6 +78,7 @@ import { useToast } from "@/lib/toast";
 import { FlowFooter, type FlowProps } from "./flow";
 import { DevicePortrait } from "./parts";
 import { useDevices, useUpdatePhone, useWifiPairing } from "./queries";
+import { SettingRowDrawing } from "./SettingRowDrawing";
 import { ShareSwitch } from "./ShareSwitch";
 import { Step } from "./Step";
 
@@ -130,26 +131,6 @@ export function WifiIphoneOffer({ host, card = false }: { host: ComputerDevice; 
 
 /** While a phone flow is open, the list is asked every 2 s too: the phone may show up between events. */
 const PHONE_POLL_MS = 2000;
-
-/** A tiny drawing of the phone's own setting row, the row to find ringed: a tap count or its switch. */
-function SettingRowDrawing({ title, sub, taps }: { title: string; sub: string; taps?: number }) {
-  return (
-    <div className="dv-setting" role="img" aria-label={title}>
-      <span className="dv-setting__text">
-        <b>{title}</b>
-        <small>{sub}</small>
-      </span>
-      {taps ? (
-        <span className="dv-setting__tap">
-          <Icon name="pointer" size={14} />
-          {taps}×
-        </span>
-      ) : (
-        <span className="dv-setting__switch" data-on="" />
-      )}
-    </div>
-  );
-}
 
 /**
  * Android's own "Allow USB debugging?" prompt, drawn in the app's language with Android's own words for it (we can
@@ -926,8 +907,9 @@ export function IphoneFlow({
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const devices = useDevices(org.id, PHONE_POLL_MS);
+  // Its first steps read the Mac's Xcode and Apple Account, which the server tells only who may manage that Mac.
   const macs = (devices.data?.devices ?? [])
-    .filter((d) => d.machineKind !== "managed" && computerKind(d.os) === "mac")
+    .filter((d) => d.mayManage && computerKind(d.os) === "mac")
     .sort(onlineFirst);
   const [picked, setPicked] = useState<string | null>(hostId);
   const mac = pickHost(macs, picked, me.user.id);
@@ -942,7 +924,7 @@ export function IphoneFlow({
   const toast = useToast();
   // The Mac fixes its own Xcode: in use and licensed (`select`), or the support files for a newer iOS (`update`).
   const fixKind = blocked ? "select" : reason === "xcode_too_old" && phone?.osVersion ? "update" : null;
-  const mayFix = !!mac?.mayManage && mac.status.kind !== "offline";
+  const mayFix = !!mac && mac.status.kind !== "offline";
   const xfix = useXcodeFix(org.id, mac?.id ?? null, at === "xcode" && !!fixKind && mayFix);
   const [terminal, setTerminal] = useState(false);
   const fix = xfix.view?.fix;

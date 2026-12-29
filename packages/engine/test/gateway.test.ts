@@ -482,6 +482,25 @@ test("a stream that fails midway records partial usage (provider's input count) 
   expect(f.provider.countCalls).toHaveLength(0);
 });
 
+test("a call a person asked for that fails midway counts what it spent toward their month", async () => {
+  f = await setup({ reply: () => ({ chunks: ["Half"], failMidStream: { inputTokens: 500 } }) });
+  const failed = f.gateway.complete({
+    orgId: f.org.id,
+    personId: f.owner.id,
+    kind: "summary",
+    model: f.agent.model,
+    system: "",
+    maxTokens: 100,
+    messages: [{ role: "user", content: "oi" }],
+  });
+  await expect(failed).rejects.toBeInstanceOf(ProviderError);
+  const [record] = await f.db.select().from(schema.usageRecords);
+  expect(record).toMatchObject({ partial: true, personId: f.owner.id });
+  expect(await f.db.select().from(schema.personUsageMonths)).toMatchObject([
+    { personId: f.owner.id, spentNanoUsd: record?.costNanoUsd },
+  ]);
+});
+
 test("partial usage without the provider's input count uses the count-tokens API", async () => {
   f = await setup({ reply: () => ({ chunks: ["abc"], failMidStream: { inputTokens: null } }) });
   await expect(call(f)).rejects.toBeInstanceOf(ProviderError);
@@ -614,6 +633,26 @@ test("a call for the workspace's own keys only never falls back to the platform'
   expect(f.provider.calls).toHaveLength(2);
   expect(await f.gateway.hasModelCredential(agent, true)).toBe(false);
   expect(await f.gateway.hasModelCredential(agent)).toBe(true);
+
+  // A self-hosted server's key is its operator's own: in both places, or an agent would be told it has AI and fail.
+  const selfHosted = createModelGateway({
+    db: f.db,
+    keyWrappers: [f.keyWrapper],
+    providers: { anthropic: f.provider },
+    platformCredentials: { resolve: async () => ({ apiKey: "platform-key" }) },
+    platformKeysAreOwn: true,
+  });
+  expect(await selfHosted.hasModelCredential(agent, true)).toBe(true);
+  await selfHosted.stream({
+    orgId: f.org.id,
+    agentId: f.agent.id,
+    system: "You talk in a call.",
+    messages: [{ role: "user", content: "hello" }],
+    maxTokens: 100,
+    onDelta: () => {},
+    ...own,
+  });
+  expect(f.provider.calls.at(-1)?.apiKey).toBe("platform-key");
 });
 
 test("a new budget keeps what a call's answers for nobody spent, and leaves the calls' own model out", async () => {

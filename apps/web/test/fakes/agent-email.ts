@@ -4,17 +4,23 @@
  */
 import type {
   AgentEmailConversation,
+  AgentEmailFilter,
   AgentEmailHealth,
+  AgentEmailPage,
+  AgentEmailQuestion,
   AgentEmailSettings,
   AgentEmailThread,
+  AgentSignature,
   ApiClient,
   OrgAgentMail,
   WorkspaceEmail,
 } from "@agenteschat/client";
 import { ApiError } from "@agenteschat/client";
+import { signatureWords } from "@agenteschat/client/lib/agent-email";
 import { mailLocalPart } from "@agenteschat/ui/names";
 import { clone } from "./context";
 import { createFakeEmailDomain, type FakeEmailDomain } from "./email-domain";
+import { SAMPLE_PHOTO, signaturePicture } from "./signature-picture";
 
 export const EMAIL_DOMAIN = "agents.example.com";
 
@@ -32,7 +38,20 @@ export interface FakeAgentEmail {
   threads: Map<string, AgentEmailThread[]>;
   /** One with no state of its own has its line's in `threads`, as the server says both. */
   conversations: Map<string, Omit<AgentEmailConversation, "state" | "reason"> & Partial<AgentEmailConversation>>;
-  notice: "plan" | "workspace_paused" | null;
+  /** The text of an email in Spam, by its id. One with none is gone from the mail service. */
+  heldTexts: Map<string, string>;
+  /** The request behind whatever waits for the reader. */
+  approvalId: string;
+  /** What waits is this question of the agent's instead. */
+  question: AgentEmailQuestion | null;
+  /** What "Not spam", a file and a signature fail with, until it is null again. */
+  refuse: ApiError | null;
+  /** What every agent signs with, and each one's own; undefined: a server without signatures. */
+  signature: WorkspaceEmail["signature"];
+  signatures: Map<string, AgentSignature>;
+  /** The pictures uploaded for signatures, by their id: an address of each. */
+  pictures: Map<string, string>;
+  notice: AgentEmailPage["notice"];
   /** The address a new agent gets, as the server gives it. */
   add(agent: { id: string; handle: string }, enabled?: boolean): void;
 }
@@ -72,7 +91,8 @@ const RULE = /^(?:[^\s@]+)?@?[^\s@]+\.[^\s@.]+$/;
 
 export function createFakeAgentEmail(
   log: (method: string, ...args: unknown[]) => void,
-  agents: () => { id: string; handle: string; canEdit?: boolean }[],
+  agents: () => { id: string; name: string; handle: string; canEdit?: boolean; appearance?: unknown }[],
+  workspaceOf: () => { name: string; logo?: string | null } | undefined,
 ): FakeAgentEmail {
   const off = () => new ApiError(404, "agent_mail.off", "Agents have no email on this server");
   const org = () => {
@@ -85,10 +105,58 @@ export function createFakeAgentEmail(
     const found = fake.settings.get(agentId);
     if (!agent || !found) throw new ApiError(404, "not_found", "Agent not found");
     if (agent.canEdit === false)
-      throw new ApiError(403, "agent_mail.not_allowed", "Only who edits the agent reads and sets its email");
+      throw new ApiError(403, "agent_mail.not_allowed", "Only who edits the agent reads and sets the agent's email");
     return found;
   };
+  /** The folders a conversation is in, by its emails; one the test gave none for, by its line. */
+  const isIn = (row: AgentEmailThread, folder: AgentEmailFilter) => {
+    const items = fake.conversations.get(row.id)?.items;
+    if (folder === "all") return true;
+    if (folder === "waiting") return row.state === "waiting";
+    if (folder === "held") return items ? items.some((i) => i.state === "held") : row.state === "held";
+    if (folder === "sent") return items ? items.some((i) => i.direction === "out") : row.lastIsOurs;
+    return items ? items.some((i) => i.direction === "in" && i.state !== "held") : row.state !== "held";
+  };
+  /** A line as a folder says it: of its newest email there. */
+  const lineIn = (row: AgentEmailThread, folder: AgentEmailFilter): AgentEmailThread => {
+    const mine = fake.conversations
+      .get(row.id)
+      ?.items.findLast((i) => (folder === "sent" ? i.direction === "out" : folder === "held" && i.state === "held"));
+    if (!mine) return row;
+    // In Sent, what didn't arrive comes before what waits or is held.
+    const failed = folder === "sent" && (mine.state === "failed" || mine.state === "bounced");
+    return {
+      ...row,
+      at: mine.at,
+      snippet: mine.text ?? "",
+      lastIsOurs: mine.direction === "out",
+      ...(failed ? { state: "failed", reason: mine.reason ?? mine.state } : {}),
+    };
+  };
+  const lineOf = (agentId: string, threadId: string) => {
+    settingsOf(agentId);
+    const talk = fake.conversations.get(threadId);
+    const row = fake.threads.get(agentId)?.find((r) => r.id === threadId);
+    if (!talk && !row) throw new ApiError(404, "agent_mail.thread_not_found", "Email conversation not found");
+    return { talk, row };
+  };
+  const heldOf = (agentId: string, threadId: string, itemId: string) => {
+    const { talk, row } = lineOf(agentId, threadId);
+    const item = talk?.items.find((i) => i.id === itemId);
+    const text = item?.text ?? fake.heldTexts.get(itemId);
+    if (!item || text === undefined) throw new ApiError(410, "agent_mail.held_gone", "The email is no longer kept");
+    return { row, item, text };
+  };
   const health = () => (fake.health ? { health: fake.health } : {});
+  const signatureOf = (agentId: string) => {
+    if (!fake.signature) return {};
+    const own = fake.signatures.get(agentId) ?? null;
+    const locked = !fake.signature.own;
+    return { signature: { own, used: (!locked && own) || fake.signature.default, locked } };
+  };
+  /** An agent's settings as the server answers them. */
+  const said = (agentId: string) =>
+    clone({ ...settingsOf(agentId), ...health(), notice: fake.notice, ...signatureOf(agentId) });
   const workspace = (): WorkspaceEmail => {
     const { ownDomain: _, ...mail } = org();
     return {
@@ -98,6 +166,7 @@ export function createFakeAgentEmail(
         return s ? [{ agentId: a.id, address: s.address, enabled: s.enabled, state: s.state }] : [];
       }),
       ...health(),
+      ...(fake.signature ? { signature: fake.signature } : {}),
     };
   };
   /** The part of its addresses the server gave, back when they are on the workspace's own domain. */
@@ -121,6 +190,13 @@ export function createFakeAgentEmail(
     settings: new Map(),
     threads: new Map(),
     conversations: new Map(),
+    heldTexts: new Map(),
+    approvalId: "mail-approval",
+    question: null,
+    refuse: null,
+    signature: undefined,
+    signatures: new Map(),
+    pictures: new Map(),
     notice: null,
     health: null,
     domain,
@@ -145,16 +221,30 @@ export function createFakeAgentEmail(
         settingsOf(agentId);
         const all = fake.threads.get(agentId) ?? [];
         const q = query.q?.toLowerCase();
+        const folder = query.filter ?? "all";
+        const of = (f: AgentEmailFilter) => all.filter((t) => isIn(t, f));
+        const asks = of("waiting").filter((t) => t.mine);
+        const asked = { count: asks.length, subject: asks.at(-1)?.subject ?? "" };
         return clone({
-          threads: all.filter(
-            (t) =>
-              (!query.filter || query.filter === "all" || t.state === query.filter) &&
-              (!q || `${t.name} ${t.address} ${t.subject} ${t.snippet}`.toLowerCase().includes(q)),
-          ),
+          threads: of(folder)
+            .filter((t) => !q || `${t.name} ${t.address} ${t.subject} ${t.snippet}`.toLowerCase().includes(q))
+            .map((t) => lineIn(t, folder))
+            .sort((a, b) => b.at.localeCompare(a.at)),
           counts: {
-            waiting: all.filter((t) => t.state === "waiting").length,
-            held: all.filter((t) => t.state === "held").length,
+            waiting: of("waiting").length,
+            held: of("held").length,
+            unread: of("inbox").filter((t) => t.unread).length,
+            all: all.length,
           },
+          asks: asks[0] && !fake.question ? { ...asked, approvalId: fake.approvalId } : null,
+          waits: asks[0]
+            ? {
+                ...asked,
+                questions: Boolean(fake.question),
+                ...(fake.question ? { question: fake.question } : { approvalId: fake.approvalId }),
+              }
+            : null,
+          asOf: new Date().toISOString(),
           nextCursor: null,
           notice: fake.notice,
           ...health(),
@@ -162,16 +252,67 @@ export function createFakeAgentEmail(
       },
       thread: async (orgId, agentId, threadId) => {
         log("agentEmail.thread", orgId, agentId, threadId);
+        const { talk, row } = lineOf(agentId, threadId);
+        if (!talk) throw new ApiError(404, "agent_mail.thread_not_found", "Email conversation not found");
+        const { state = null, reason = null, mine, unread = false } = row ?? {};
+        const now = { state, reason, mine, unread, ...talk };
+        return clone({
+          ...now,
+          ...(!now.mine ? {} : fake.question ? { question: fake.question } : { approvalId: fake.approvalId }),
+          asOf: new Date().toISOString(),
+        });
+      },
+      markRead: async (orgId, agentId, threadId, read, asOf) => {
+        log("agentEmail.markRead", orgId, agentId, threadId, read, asOf);
+        const { talk, row } = lineOf(agentId, threadId);
+        if (row) row.unread = !read;
+        if (read) for (const item of talk?.items ?? []) item.unread = false;
+      },
+      markAllRead: async (orgId, agentId, asOf) => {
+        log("agentEmail.markAllRead", orgId, agentId, asOf);
         settingsOf(agentId);
-        const found = fake.conversations.get(threadId);
-        if (!found) throw new ApiError(404, "agent_mail.thread_not_found", "Email conversation not found");
-        const line = fake.threads.get(agentId)?.find((row) => row.id === threadId);
-        const { state = null, reason = null, mine } = line ?? {};
-        return clone({ state, reason, mine, ...found });
+        for (const row of fake.threads.get(agentId) ?? []) if (isIn(row, "inbox")) row.unread = false;
+      },
+      setSpam: async (orgId, agentId, threadId, spam) => {
+        log("agentEmail.setSpam", orgId, agentId, threadId, spam);
+        const { talk, row } = lineOf(agentId, threadId);
+        for (const item of talk?.items ?? []) {
+          if (spam && item.direction === "in" && item.state !== "held") {
+            fake.heldTexts.set(item.id, item.text ?? "");
+            Object.assign(item, { state: "held", reason: "person", text: null, releasable: true });
+          } else if (!spam && item.state === "held" && item.reason === "person")
+            Object.assign(item, {
+              state: "received",
+              reason: null,
+              text: fake.heldTexts.get(item.id) ?? "",
+              releasable: undefined,
+            });
+        }
+        if (row) Object.assign(row, spam ? { state: "held", reason: "person" } : { state: null, reason: null });
+        return fake.client.thread(orgId, agentId, threadId);
+      },
+      heldText: async (orgId, agentId, threadId, itemId) => {
+        log("agentEmail.heldText", orgId, agentId, threadId, itemId);
+        return { text: heldOf(agentId, threadId, itemId).text };
+      },
+      file: async (orgId, agentId, threadId, itemId, n) => {
+        log("agentEmail.file", orgId, agentId, threadId, itemId, n);
+        lineOf(agentId, threadId);
+        if (fake.refuse) throw fake.refuse;
+        return new TextEncoder().encode(`file ${n}`);
+      },
+      release: async (orgId, agentId, threadId, itemId) => {
+        log("agentEmail.release", orgId, agentId, threadId, itemId);
+        const { row, item, text } = heldOf(agentId, threadId, itemId);
+        if (fake.refuse) throw fake.refuse;
+        if (item.state === "held")
+          Object.assign(item, { state: "received", reason: null, text, releasable: undefined });
+        if (row?.state === "held") Object.assign(row, { state: null, reason: null, snippet: text });
+        return fake.client.thread(orgId, agentId, threadId);
       },
       settings: async (orgId, agentId) => {
         log("agentEmail.settings", orgId, agentId);
-        return clone({ ...settingsOf(agentId), ...health() });
+        return said(agentId);
       },
       update: async (orgId, agentId, input) => {
         log("agentEmail.update", orgId, agentId, input);
@@ -182,7 +323,10 @@ export function createFakeAgentEmail(
         if (input.enabled !== undefined) turn(s, input.enabled);
         if (input.writers) s.writers = input.writers;
         if (input.writerRules) s.writerRules = input.writerRules.map((entry) => entry.trim().toLowerCase());
-        return clone({ ...s, ...health() });
+        if (input.signature && fake.refuse) throw fake.refuse;
+        if (input.signature) fake.signatures.set(agentId, input.signature);
+        else if (input.signature === null) fake.signatures.delete(agentId);
+        return said(agentId);
       },
       workspace: async (orgId) => {
         log("agentEmail.workspace", orgId);
@@ -195,7 +339,42 @@ export function createFakeAgentEmail(
         if (input.enabled !== undefined)
           for (const [agentId, s] of fake.settings)
             if (input.agentIds === "all" || input.agentIds?.includes(agentId)) turn(s, input.enabled);
+        if (input.signature && fake.refuse) throw fake.refuse;
+        if (fake.signature && input.signature) fake.signature.default = input.signature;
+        if (fake.signature && input.signatureOwn !== undefined) fake.signature.own = input.signatureOwn;
         return clone(workspace());
+      },
+      signaturePreview: async (orgId, of, signature) => {
+        log("agentEmail.signaturePreview", orgId, of, signature);
+        const agent = agents().find((a) => a.id === of.agentId);
+        if (!agent) throw new ApiError(404, "not_found", "Agent not found");
+        const place = workspaceOf();
+        const { color = "sky" } = (agent.appearance ?? {}) as { color?: string };
+        const signer = { name: agent.name, workspace: place?.name ?? "", color, logo: Boolean(place?.logo) };
+        const photoOf = (id: string) => fake.pictures.get(id) ?? SAMPLE_PHOTO;
+        const { kind } = signature;
+        const ai = `AI agent at ${signer.workspace}`;
+        return {
+          picture:
+            kind === "text"
+              ? null
+              : kind === "picture"
+                ? photoOf(signature.picture)
+                : signaturePicture(
+                    signature,
+                    signer,
+                    typeof signature.background === "object" ? photoOf(signature.background.photo) : "",
+                  ),
+          lines: signatureWords((kind === "text" ? signature.text : signature.line) ?? ""),
+          ai: kind === "picture" ? `${agent.name}, ${ai}` : ai,
+        };
+      },
+      signaturePicture: async (orgId, of, { imageBase64, contentType, ...input }) => {
+        log("agentEmail.signaturePicture", orgId, of, { contentType, ...input });
+        if (fake.refuse) throw fake.refuse;
+        const id = `picture-${fake.pictures.size + 1}`;
+        fake.pictures.set(id, `data:${contentType};base64,${imageBase64}`);
+        return { id };
       },
     },
   };

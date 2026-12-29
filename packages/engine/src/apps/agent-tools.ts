@@ -4,7 +4,9 @@ import { matchesName } from "@agenteschat/tokens/names";
 import { z } from "zod";
 import { connectionLevel, getAgentAccess, setAgentAccess, setConnectionLevel } from "../access";
 import { deleteAgent } from "../agent-deletion";
+import { duplicateAgent } from "../agent-duplicate";
 import {
+  type AgentGroupView,
   createAgentGroup,
   deleteAgentGroup,
   listAgentGroups,
@@ -88,6 +90,7 @@ import { agentSkillList, listSkills, setAgentSkills } from "../skills";
 import { createTeam, denyTeam, undoTeam } from "../team-proposals";
 import { TEAM_TEMPLATES, useTeamTemplate } from "../team-templates";
 import { canViewCost } from "../usage";
+import { resumePlanWaits } from "../usage-pause";
 import { cancelUsageQueue } from "../usage-queue";
 import type { AppPrincipal } from "./grants";
 import { type AppsToolDeps, AppToolError, CONVERSATION_BUDGET, cleanUntrusted, page, type RegisterTool } from "./tools";
@@ -139,7 +142,7 @@ const SETTINGS = {
   owner_role_id: ID.nullable().optional(),
   department_id: ID.nullable().optional(),
   approvals_level: LEVEL.optional(),
-  monthly_budget_usd: num(0).nullable().optional(),
+  monthly_budget_usd: num(0, 1_000_000_000).nullable().optional(),
   audience: z.enum(["everyone", "people", "owner"]).optional(),
   audience_user_ids: list(text(200), 500).optional(),
   audience_role_ids: IDS.optional(),
@@ -161,6 +164,7 @@ const EXTRAS = {
       call_agent_ids: IDS.optional(),
       project: text(80).optional(),
       other_projects: z.boolean().optional(),
+      call_people: z.boolean().optional(),
     })
     .optional(),
   media_replies: z.boolean().optional(),
@@ -177,8 +181,10 @@ const LIFECYCLE = [
   "archive",
   "unarchive",
   "delete",
+  "duplicate",
   "copy_setup",
   "cancel_usage_queue",
+  "retry_usage_queue",
   "setup_step",
   "close_setup",
   "stop_run",
@@ -191,6 +197,7 @@ const LIFECYCLE = [
   "undo_team",
   "department_create",
   "department_rename",
+  "department_budget",
   "department_delete",
   "department_merge",
   "reports_to",
@@ -330,7 +337,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
           id: a.id,
           name: a.name,
           emails: threads.map(emailLineOut),
-          counts,
+          counts: { waiting: counts.waiting, held: counts.held },
           notice,
           next_cursor: nextCursor,
         };
@@ -379,6 +386,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
               `memory:${id}`,
             )
           : null;
+      const department = groups?.find((g) => g.agentIds.includes(a.id));
       return {
         id: a.id,
         name: a.name,
@@ -386,7 +394,9 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
         role: fenced(a.role, 200),
         rights: agentRights(a, p.userId, viewer),
         owner: { user_id: a.ownerUserId, role_id: a.ownerRoleId ?? null },
-        department: groups?.find((g) => g.agentIds.includes(a.id))?.name ?? null,
+        department: department?.name ?? null,
+        ...(department ? { department_id: department.id } : {}),
+        ...(department?.budgetUsedPercent === undefined ? {} : { department_budget: groupBudgetOut(department) }),
         model: a.model,
         credential_id: details ? a.credentialId : null,
         brain,
@@ -456,7 +466,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
     {
       scope: "manage",
       title: "Create an agent",
-      description: `Creates an agent owned by ${p.personName}, with any of its settings. An agent with the same name comes back as existing: true, unchanged.`,
+      description: `Creates an agent owned by ${p.personName}, private unless audience says else. A same-named one comes back as existing: true, unchanged.`,
       input: z
         .object({
           name: named(80),
@@ -475,9 +485,15 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
       openWorld: false,
     },
     async (args) => {
-      const agents = await listAgents(deps.db, p.userId, p.orgId);
+      const [agents, viewer] = await Promise.all([
+        listAgents(deps.db, p.userId, p.orgId),
+        getMembership(deps.db, p.userId, p.orgId),
+      ]);
       const keyed = await w.madeWith(args.idempotency_key, "agent");
-      const same = agents.find((a) => a.id === keyed) ?? agents.find((a) => sameName(a.name, args.name));
+      // A teammate's private agent of that name is not theirs to be given, nor to hear of: they make their own.
+      const same =
+        agents.find((a) => a.id === keyed) ??
+        agents.find((a) => sameName(a.name, args.name) && listsAgentTo(a, p.userId, viewer));
       if (same) return agentOut(same, true);
       await w.allow();
       const wanted =
@@ -501,10 +517,8 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
             ...(args.media_replies !== undefined ? { mediaReplies: args.media_replies } : {}),
             ...(args.brakes ? { autonomyBrakes: brakesOf(args.brakes) } : {}),
             ...(args.email !== undefined ? { email: args.email } : {}),
-            // Who talks to it is set in its insert: never answering everyone for a moment, as a second call would.
-            ...(args.audience || args.audience_user_ids || args.audience_role_ids
-              ? { audience: audienceOf(args, null) }
-              : {}),
+            // Who talks to it is set with it: a second call would answer the wrong people for a moment.
+            ...(namesAudience(args) ? { audience: audienceOf(args, null) } : {}),
             ...(args.editor_user_ids || args.editor_role_ids ? { editors: editorsIn(args, null) } : {}),
             ...(args.avatar_color || args.avatar_eyes || args.avatar_accessory
               ? {
@@ -520,7 +534,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
           { pubsub: deps.pubsub },
         );
         // Asked alone, whether teammates may consult it keeps the audience a new agent starts with.
-        if (args.consultable !== undefined && !(args.audience || args.audience_user_ids || args.audience_role_ids))
+        if (args.consultable !== undefined && !namesAudience(args))
           await setAgentAudience(db, p.userId, p.orgId, made.id, audienceOf(args, made), undefined, { checked: true });
         if (args.department_id)
           await moveAgentToGroup({ db, pubsub: deps.pubsub }, p.userId, p.orgId, made.id, {
@@ -750,7 +764,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
       scope: "manage",
       title: "Archive, delete and run agents",
       description:
-        "Agents' lifecycle, setup, runs, proposals, teams, departments and memory. delete: agent, confirm_name; copy_setup: agents, brain; setup_step: agent, step; stop_run, continue_run: run_id; *_proposal, *_team: message_id; use_team_template: template_id; department_*: name or department_id (+ into to merge); reports_to: agent, reports_to; memory_*: item_id; notebook: agent, page, text; others: agent. archive, department_delete/merge, memory_delete and undo_team need confirm: true.",
+        "Agents' lifecycle, setup, runs, proposals, teams, departments and memory. delete: agent, confirm_name; duplicate: agent, name; copy_setup: agents, brain; setup_step: agent, step; *_run: run_id; *_proposal, *_team: message_id; use_team_template: template_id; department_*: name or department_id (+ into to merge, monthly_budget_usd or null); reports_to: agent, reports_to; memory_*: item_id; notebook: agent, page, text; others: agent. archive, department_delete/merge, memory_delete and undo_team need confirm: true.",
       input: z
         .object({
           action: z.enum(LIFECYCLE),
@@ -764,6 +778,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
           step: z.enum(STEPS as [string, ...string[]]).optional(),
           department_id: ID.optional(),
           into: ID.optional(),
+          monthly_budget_usd: SETTINGS.monthly_budget_usd,
           name: named(80).optional(),
           reports_to: AGENT_REF.nullable().optional(),
           item_id: ID.optional(),
@@ -790,7 +805,7 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
       const confirmed = () => {
         if (args.confirm !== true) throw new ValidationError(`${a} needs confirm: true.`);
       };
-      const keyed = ["create_from_proposal", "use_team_template", "create_team", "department_create"];
+      const keyed = ["create_from_proposal", "use_team_template", "create_team", "department_create", "duplicate"];
       if (keyed.includes(a) && !args.idempotency_key) throw new ValidationError(`${a} needs idempotency_key.`);
       const teamDeps = { ...ev, gateway: deps.context?.gateway };
       const done = (id: string | null, out: Record<string, unknown>): Done => ({
@@ -828,6 +843,14 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
             );
             return done(agent.id, { deleted: agent.id });
           }
+          case "duplicate": {
+            const from = await agentOf();
+            const { agent: made, left } = await duplicateAgent(ev, p.userId, p.orgId, from.id, {
+              name: need(a, "name", args.name),
+            });
+            if (made.machineId) await publishMachineAgentsChanged(deps.pubsub, p.orgId);
+            return done(made.id, { agent: agentOut(made, false), left });
+          }
           case "copy_setup": {
             const ids = await Promise.all(need(a, "agents", args.agents).map(async (r) => (await w.agentByRef(r)).id));
             const results = await applyAgentSetup({ db: deps.db, pubsub: deps.pubsub }, p.userId, p.orgId, {
@@ -849,6 +872,11 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
           case "cancel_usage_queue": {
             const agent = await agentOf();
             return done(agent.id, await cancelUsageQueue(ev, p.userId, p.orgId, agent.id));
+          }
+          case "retry_usage_queue": {
+            const agent = await agentOf();
+            const resumed = await resumePlanWaits(ev, p.userId, p.orgId, agent.id, Date.now(), { limitsOnly: true });
+            return done(agent.id, { resumed });
           }
           case "setup_step":
           case "close_setup": {
@@ -911,6 +939,15 @@ export function registerAgentTools(deps: AppsToolDeps, p: AppPrincipal, tool: Re
               a === "department_rename"
                 ? await updateAgentGroup(ev, p.userId, p.orgId, id, { name: need(a, "name", args.name) })
                 : await deleteAgentGroup(ev, p.userId, p.orgId, id);
+            return done(id, { departments: groups.map(groupOut) });
+          }
+          case "department_budget": {
+            const id = need(a, "department_id", args.department_id);
+            const usd = args.monthly_budget_usd;
+            if (usd === undefined) throw new ValidationError("department_budget needs monthly_budget_usd.");
+            const groups = await updateAgentGroup(ev, p.userId, p.orgId, id, {
+              monthlyBudgetNanoUsd: usd === null ? null : usdToNanoUsd(usd),
+            });
             return done(id, { departments: groups.map(groupOut) });
           }
           case "department_merge": {
@@ -1253,6 +1290,10 @@ function emailOut(i: AgentEmailItem, subject: string) {
   };
 }
 
+/** A new agent's call says who talks to it: a mode, or someone by id (an empty list names nobody). */
+const namesAudience = (s: { audience?: string; audience_user_ids?: string[]; audience_role_ids?: string[] }) =>
+  Boolean(s.audience || s.audience_user_ids?.length || s.audience_role_ids?.length);
+
 const audienceOf = (
   s: {
     audience?: "everyone" | "people" | "owner";
@@ -1262,10 +1303,7 @@ const audienceOf = (
   },
   agent: Pick<Agent, "audienceMode" | "audienceUserIds" | "audienceRoleIds"> | null,
 ) => ({
-  mode:
-    s.audience ??
-    agent?.audienceMode ??
-    (s.audience_user_ids?.length || s.audience_role_ids?.length ? "people" : "everyone"),
+  mode: s.audience ?? agent?.audienceMode ?? ("people" as const),
   userIds: s.audience_user_ids ?? agent?.audienceUserIds ?? [],
   roleIds: s.audience_role_ids ?? agent?.audienceRoleIds ?? [],
   ...(s.consultable !== undefined ? { consultable: s.consultable } : {}),
@@ -1287,6 +1325,7 @@ const brakesOf = (b: {
   call_agent_ids?: string[];
   project?: string;
   other_projects?: boolean;
+  call_people?: boolean;
 }) => ({
   ...(b.costly ? { costly: b.costly } : {}),
   ...(b.max_unrequested !== undefined ? { maxUnrequested: b.max_unrequested } : {}),
@@ -1295,10 +1334,22 @@ const brakesOf = (b: {
   ...(b.call_agent_ids ? { callAgentIds: b.call_agent_ids } : {}),
   ...(b.project !== undefined ? { project: b.project } : {}),
   ...(b.other_projects !== undefined ? { otherProjects: b.other_projects } : {}),
+  ...(b.call_people !== undefined ? { callPeople: b.call_people } : {}),
 });
 
-const groupOut = (g: { id: string; name: string; agentIds: string[] }) => ({
+/** A department's month against its budget, when it has one: amounts only where `listAgentGroups` gives them. */
+const groupBudgetOut = (g: AgentGroupView | undefined) =>
+  g?.budgetUsedPercent === undefined
+    ? {}
+    : {
+        budget_used_percent: g.budgetUsedPercent,
+        ...(g.monthlyBudgetNanoUsd == null
+          ? {}
+          : { monthly_budget_usd: g.monthlyBudgetNanoUsd / 1e9, spent_usd: (g.spentNanoUsd ?? 0) / 1e9 }),
+      };
+const groupOut = (g: AgentGroupView) => ({
   id: g.id,
   name: g.name,
   agent_ids: g.agentIds,
+  ...groupBudgetOut(g),
 });

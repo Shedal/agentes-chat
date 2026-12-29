@@ -88,6 +88,23 @@ export const words: EmailWords = {
     button: "Neue Einladung senden",
     why: (org) =>
       `Du erhältst diese E-Mail, weil du diese Einladung erstellt hast oder die Mitglieder von ${org} verwaltest.`,
+    full: {
+      seats: {
+        headline: "Jemand wartet auf einen Platz",
+        body: (email) => [
+          { b: email },
+          " hat die Einladung zu deinem Workspace geöffnet, aber es ist kein Platz mehr frei.",
+        ],
+        next: "Wer den Workspace verwaltet, kann einen Platz hinzufügen. Danach funktioniert derselbe Link.",
+      },
+      link: {
+        headline: "Ein Einladungslink hat sein Limit erreicht",
+        body: () =>
+          "Jemand hat einen Einladungslink zu deinem Workspace geöffnet, der schon alle erlaubten Personen hereingelassen hat.",
+        next: "Erhöhe das Limit, dann funktioniert derselbe Link wieder.",
+      },
+      button: "Einladungen öffnen",
+    },
     personal: {
       body: (email) =>
         email
@@ -120,6 +137,14 @@ export const words: EmailWords = {
     button: "Meine E-Mail-Adresse bestätigen",
     small: "Der Link gilt 48 Stunden lang. Wenn du das nicht warst, ignoriere diese E-Mail.",
     why: "Du erhältst diese E-Mail, weil diese Adresse auf der Warteliste von agentes.chat eingetragen wurde.",
+  },
+  partnerWaitlist: {
+    subject: "Deine Anmeldung zum Partnerprogramm ist da",
+    preheader: "Wir melden uns, wenn die erste Runde startet.",
+    headline: "Deine Anmeldung ist da",
+    body: "Du stehst auf der Warteliste für das Partnerprogramm von agentes.chat. Die erste Runde ist noch nicht gestartet und hat noch keinen Termin.",
+    next: "Wir schauen uns dein Profil an. Wenn die erste Runde startet, melden wir uns unter dieser Adresse und per WhatsApp.",
+    why: "Du erhältst diese E-Mail, weil diese Adresse in einer Anmeldung zum Partnerprogramm von agentes.chat eingetragen wurde. Wenn du das nicht warst, ignoriere diese E-Mail.",
   },
   earlyAccess: {
     subject: "Deine Einladung zu agentes.chat ist da",

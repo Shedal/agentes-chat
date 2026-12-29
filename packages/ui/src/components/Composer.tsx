@@ -19,6 +19,7 @@ import { searchEmoji } from "../emoji-data";
 import { EDGE_ROOM, placeOverSelection } from "../floating";
 import {
   applyFormat,
+  continueList,
   FORMAT_KINDS,
   type FormatKind,
   formatShortcut,
@@ -113,6 +114,8 @@ export interface ComposerWorking {
   /** The stop button's tooltip ("Parar o Theo · Esc"). */
   stopText?: ReactNode;
   onStop: () => void;
+  /** Asked before Esc stops it (the button never asks): false, not yet. Without it, Esc stops right away. */
+  confirmEsc?: () => boolean;
 }
 
 /**
@@ -219,6 +222,8 @@ export interface ComposerProps {
   onFiles?: (files: File[], folder?: DroppedFolder) => void;
   /** Inside the card, above the text (e.g. "Respondendo a Ana" with the quoted line). */
   header?: ReactNode;
+  /** Inside the card, over the files: what the message quotes, a card each (in `ComposerFiles`). */
+  quotes?: ReactNode;
   /** Inside the card, above the text's row (e.g. files being uploaded, as `ComposerFile`). */
   attachments?: ReactNode;
   /** Something is attached: the message may go without text. */
@@ -258,6 +263,8 @@ export interface ComposerAddLabels {
   tip?: string;
   /** With `mentions`: the item that puts an "@" at the caret ("Mencionar um agente"). */
   mention?: string;
+  /** What only this app can put in the message, as `MenuItem`s ("Outras abas", "Apontar na página"): it leads. */
+  items?: ReactNode;
 }
 
 /**
@@ -634,6 +641,7 @@ export function Composer({
   pickerLabels,
   onFiles,
   header,
+  quotes,
   attachments,
   notice,
   canSendEmpty,
@@ -976,11 +984,19 @@ export function Composer({
       setAsking(true);
       return;
     }
-    // Esc in an empty box while an agent works: stop it right away.
+    // Esc in an empty box while an agent works stops it. A held key repeats: it is one press.
     if (e.key === "Escape" && stopMode) {
       e.preventDefault();
       e.stopPropagation();
-      stop();
+      if (!e.repeat && (working?.confirmEsc?.() ?? true)) stop();
+      return;
+    }
+    if (e.key === "Enter" && (e.shiftKey || onScreenKeyboard()) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const next = continueList(value, e.currentTarget.selectionStart, e.currentTarget.selectionEnd);
+      if (next) {
+        e.preventDefault();
+        edit(next);
+      }
       return;
     }
     // On-screen keyboards: Enter is a new line; the send button sends.
@@ -1181,7 +1197,7 @@ export function Composer({
   const canCall = Boolean(mentions && add?.mention);
   // A command starts the message: offered while the box is empty, where a "/" opens their list.
   const canCommand = Boolean(commands && commands.list.length > 0 && !value);
-  const addMenu = add && (canAttach || emoji || canCall || canCommand) && (
+  const addMenu = add && (add.items || canAttach || emoji || canCall || canCommand) && (
     <span className="ac-composer__add">
       <Menu
         side="top"
@@ -1210,6 +1226,7 @@ export function Composer({
           />
         }
       >
+        {add.items}
         {canAttach && (
           <MenuItem icon="attach" onSelect={onAttach ?? (() => fileInput.current?.click())}>
             {attachLabel}
@@ -1278,7 +1295,7 @@ export function Composer({
           data-disabled={disabled || undefined}
           data-dragging={dragging || undefined}
           data-voice={recording ? rec.phase : undefined}
-          data-esc-layer={recording || attachments ? "" : undefined}
+          data-esc-layer={recording || quotes || attachments ? "" : undefined}
           onMouseDown={(e) => {
             if ((e.target as HTMLElement).closest(COMPOSER_CONTROLS)) return;
             // Keeps the caret where it was.
@@ -1316,8 +1333,9 @@ export function Composer({
         >
           {header && <div className="ac-composer__header">{header}</div>}
           {pills && <div className="ac-composer__pills">{pills}</div>}
-          {(attachments || (voice && recording)) && (
+          {(quotes || attachments || (voice && recording)) && (
             <div className="ac-composer__attachments">
+              {quotes}
               {voice && recording && take(voice)}
               {attachments && <ComposerFiles>{attachments}</ComposerFiles>}
             </div>

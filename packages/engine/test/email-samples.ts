@@ -70,6 +70,23 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     email: "",
     url: `${APP}/org/${ORG}/settings/members`,
   },
+  /** Not expired: no seat left, or a link that took all its people. */
+  "invite_request-seats.en": {
+    kind: "invite_request",
+    locale: "en",
+    orgName: "Souza Bakery",
+    email: "bruno@lima.dev",
+    full: "seats",
+    url: `${APP}/org/${ORG}/settings/invites`,
+  },
+  "invite_request-full-link.en": {
+    kind: "invite_request",
+    locale: "en",
+    orgName: "Souza Bakery",
+    email: "",
+    full: "link",
+    url: `${APP}/org/${ORG}/settings/invites`,
+  },
   "calendar_invite.en": {
     kind: "calendar_invite",
     locale: "en",
@@ -100,6 +117,8 @@ export const EMAIL_SAMPLES: Record<string, EmailTemplate> = {
     email: "rafa@estudio.design",
     url: `${APP}/?confirm=wl_8Hq2`,
   },
+  "partner_waitlist.en": { kind: "partner_waitlist", locale: "en", url: APP },
+  "partner_waitlist.pt-BR": { kind: "partner_waitlist", locale: "pt-BR", url: APP },
   "early_access.en": {
     kind: "early_access",
     locale: "en",

@@ -83,6 +83,20 @@ export const words: EmailWords = {
     next: "Si esperas a esa persona, envíale una invitación nueva.",
     button: "Enviar una invitación nueva",
     why: (org) => `Recibiste este correo porque creaste esta invitación o administras los miembros de ${org}.`,
+    full: {
+      seats: {
+        headline: "Alguien espera una plaza",
+        body: (email) => [{ b: email }, " abrió la invitación a tu espacio de trabajo y no quedan plazas."],
+        next: "Quien administra el espacio de trabajo puede abrir una plaza, y entonces funcionará el mismo enlace.",
+      },
+      link: {
+        headline: "Un enlace de invitación llegó a su límite",
+        body: () =>
+          "Alguien abrió un enlace de invitación a tu espacio de trabajo que ya dejó entrar a todas las personas que podía.",
+        next: "Sube el límite y el mismo enlace volverá a funcionar.",
+      },
+      button: "Abrir invitaciones",
+    },
     personal: {
       body: (email) =>
         email
@@ -115,6 +129,14 @@ export const words: EmailWords = {
     button: "Confirmar mi correo",
     small: "El enlace es válido por 48 horas. Si no fuiste tú, ignora este correo.",
     why: "Recibiste este correo porque esta dirección se anotó en la lista de espera de agentes.chat.",
+  },
+  partnerWaitlist: {
+    subject: "Recibimos tu inscripción en el Programa de Partners",
+    preheader: "Te avisaremos cuando abra el primer grupo.",
+    headline: "Recibimos tu inscripción",
+    body: "Ya estás en la lista de espera del Programa de Partners de agentes.chat. El primer grupo aún no ha abierto y no tiene fecha.",
+    next: "Revisaremos tu perfil. Cuando abra el primer grupo, te avisaremos en esta dirección y por WhatsApp.",
+    why: "Recibiste este correo porque esta dirección se usó para inscribirse en el Programa de Partners de agentes.chat. Si no fuiste tú, ignora este correo.",
   },
   earlyAccess: {
     subject: "Llegó tu invitación a agentes.chat",

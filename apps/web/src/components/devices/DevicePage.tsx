@@ -378,9 +378,9 @@ function WorkFailed({ failed, computer }: { failed: NonNullable<ComputerDevice["
 }
 
 /**
- * A computer someone connected: its state and one action, facts and toolchains; who can use it, how many tasks at once
- * and whether it belongs to the workspace; the phones it reaches; then its folders and tools; Remove. The workspace
- * computer keeps its own page.
+ * A computer someone connected: its state and one action; its facts and toolchains, for who may change it; who can use
+ * it, how many tasks at once and whether it belongs to the workspace; the phones it reaches; then its folders and
+ * tools; Remove. The workspace computer keeps its own page.
  */
 function ComputerPage({ machineId }: { machineId: string }) {
   const { t, i18n } = useTranslation();
@@ -426,11 +426,8 @@ function ComputerPage({ machineId }: { machineId: string }) {
   const tasksEditable = mayChangeTasks(d, me.user.id, admin);
   const pausedFromApps = status.kind === "paused" ? pausedByText(t, i18n.language, machine?.paused, me.user.id) : null;
   const pausable = machine?.canManage && machine.online ? machine : null;
-  const save = (input: Parameters<typeof update.mutate>[0], done?: string) =>
-    update.mutate(input, {
-      onSuccess: () => done && toast.show(done),
-      onError: (err) => toast.show(errorText(t, err), "error"),
-    });
+  const save = (input: Parameters<typeof update.mutate>[0]) =>
+    update.mutate(input, { onError: (err) => toast.show(errorText(t, err), "error") });
   const target: DeviceTarget = { kind: "computer", device: d };
   // This server's own computer stops being used here (and can be again), it isn't removed.
   const host = d.machineKind === "host";
@@ -533,16 +530,18 @@ function ComputerPage({ machineId }: { machineId: string }) {
             {t("machines.egress.own")}
           </span>
         )}
-        <Disclosure summary={t("common.details")}>
-          <Facts facts={more} />
-          {machine && <MachineFactsExtra machine={machine} />}
-          {d.systemMode ? (
-            <p className="ac-setnote ac-iconline">
-              <Icon name="code" size={14} />
-              <span>{t("machines.agentUsers")}</span>
-            </p>
-          ) : null}
-        </Disclosure>
+        {d.mayManage && (
+          <Disclosure summary={t("common.details")}>
+            <Facts facts={more} />
+            {machine && <MachineFactsExtra machine={machine} />}
+            {d.systemMode ? (
+              <p className="ac-setnote ac-iconline">
+                <Icon name="code" size={14} />
+                <span>{t("machines.agentUsers")}</span>
+              </p>
+            ) : null}
+          </Disclosure>
+        )}
         {machine && <MachineAgents machine={machine} />}
         {machine && <SignedOutLines agentIds={machine.agents.map((a) => a.id)} />}
       </Card>
@@ -556,7 +555,7 @@ function ComputerPage({ machineId }: { machineId: string }) {
               id="dv-pc-about"
               description={d.description}
               editable={d.mayManage}
-              onSave={(description) => save({ id: d.id, description }, t("devices.description.saved"))}
+              onSave={(description) => update.mutateAsync({ id: d.id, description })}
             />
           )}
           <WhoCanUseRow
@@ -832,7 +831,7 @@ function PhonePage({ phoneId }: { phoneId: string }) {
   const forgetWords = iphoneOverWifi(p) ? t("devices.iphone.wifi.stop") : t("devices.forget");
   const facts = [
     { label: t("devices.facts.system"), value: phoneSystem(t, p) },
-    { label: t("devices.facts.model"), value: p.model },
+    ...(p.model ? [{ label: t("devices.facts.model"), value: p.model }] : []),
     ...(link ? [{ label: t("devices.facts.connection"), value: link }] : []),
   ];
   return (
@@ -882,15 +881,7 @@ function PhonePage({ phoneId }: { phoneId: string }) {
               id="dv-phone-about"
               description={p.description}
               editable={p.mayManage}
-              onSave={(description) =>
-                update.mutate(
-                  { id: p.id, description },
-                  {
-                    onSuccess: () => toast.show(t("devices.description.saved")),
-                    onError: (err) => toast.show(errorText(t, err), "error"),
-                  },
-                )
-              }
+              onSave={(description) => update.mutateAsync({ id: p.id, description })}
             />
           )}
           {p.audience ? (

@@ -42,7 +42,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Ouvrir à la connexion** s’active tout seul après la configuration.",
               "Sur un Mac, choisissez votre compte dans **Connexion automatique en tant que**, dans **Réglages Système\u00a0›\u00a0Utilisateurs et groupes**, pour que l’app s’ouvre après un redémarrage. FileVault désactive la connexion automatique.",
               "Sur un Mac, activez **Démarrer automatiquement après une panne de courant** dans **Réglages Système\u00a0›\u00a0Énergie**.",
-              "Un Mac reste éveillé tant que le serveur tourne et que **Y accéder depuis votre téléphone et vos collègues** est activé. Sous Windows et Linux, désactivez la veille dans les réglages d’alimentation du système.",
+              "Un Mac reste éveillé tant que le serveur tourne et que l’option **Accès depuis d’autres appareils** est activée. Sous Windows et Linux, désactivez la veille dans les réglages d’alimentation du système.",
             ],
           },
         ],
@@ -67,7 +67,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "reach",
         heading: "Depuis votre téléphone et votre équipe",
         blocks: [
-          "**Y accéder depuis votre téléphone et vos collègues** place agentes.chat sur Tailscale, un réseau privé pour vos appareils : votre téléphone et les personnes que vous invitez le rejoignent, et personne d’autre ne peut atteindre agentes.chat. Tailscale est gratuit : https://tailscale.com/download. Quand cette option est désactivée, agentes.chat ne fonctionne que sur cet ordinateur.",
+          "**Accès depuis d’autres appareils** place agentes.chat sur Tailscale, un réseau privé pour vos appareils : votre téléphone et les personnes que vous invitez le rejoignent, et personne d’autre ne peut atteindre agentes.chat. Tailscale est gratuit : https://tailscale.com/download. Quand cette option est désactivée, agentes.chat ne fonctionne que sur cet ordinateur.",
           "Si cet ordinateur partage déjà autre chose sur le port 443 de Tailscale, agentes.chat prend le 8443, et son adresse se termine par `:8443`.",
         ],
       },
@@ -75,7 +75,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "password",
         heading: "Se connecter depuis d’autres appareils",
         blocks: [
-          "Le propriétaire commence sans mot de passe\u00a0: l’app vous connecte sur cet ordinateur. Pour vous connecter depuis un navigateur sur un autre ordinateur, ajoutez-en un dans **Paramètres\u00a0›\u00a0Votre compte**. En attendant, **Paramètres\u00a0›\u00a0Ce poste\u00a0›\u00a0Serveur sur ce poste** vous le rappelle, et **Ajouter un mot de passe** ouvre cette page. L’app mobile se connecte en scannant le QR code sous **Sur votre téléphone**, dans **Paramètres\u00a0›\u00a0Ce poste\u00a0›\u00a0Serveur sur ce poste**. Il faut pour cela que **Y accéder depuis votre téléphone et vos collègues** soit activé.",
+          "Le propriétaire commence sans mot de passe\u00a0: l’app vous connecte sur cet ordinateur. Pour vous connecter depuis un navigateur sur un autre ordinateur, ajoutez-en un dans **Paramètres\u00a0›\u00a0Votre compte**. En attendant, **Paramètres\u00a0›\u00a0Ce poste\u00a0›\u00a0Serveur sur ce poste** vous le rappelle, et **Ajouter un mot de passe** ouvre cette page. L’app mobile se connecte en scannant le QR code sous **Sur votre téléphone**, dans **Paramètres\u00a0›\u00a0Ce poste\u00a0›\u00a0Serveur sur ce poste**. Il faut pour cela que l’option **Accès depuis d’autres appareils** soit activée.",
           "Quand le propriétaire supprime son compte, dans **Paramètres\u00a0›\u00a0Votre compte**, il disparaît pour de bon 7 jours plus tard, et les espaces de travail où il était seul partent avec lui. D’ici là, connectez-vous et appuyez sur **Restaurer le compte** pour le récupérer. Une fois le compte disparu, s’il ne reste aucun compte, l’app ouvre sa fenêtre de bienvenue pour créer un nouveau propriétaire. Si d’autres personnes ont encore un compte, chacune se connecte avec son propre e-mail.",
         ],
       },
@@ -335,7 +335,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
         blocks: [
           {
             list: [
-              "Les agents, avec leur nom, leur rôle, leurs instructions et leur apparence.",
+              "Les agents, avec leur nom, leur rôle, leur service, leurs instructions et leur apparence.",
               "Les compétences, activées pour les agents qui les avaient.",
               "Les canaux publics, avec les agents qui s’y trouvent.",
               "Les routines, actives et selon leur planning. Mettez-les en pause dans **Routines** si vous le souhaitez.",
@@ -390,14 +390,16 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "export",
         heading: "Exporter un espace de travail",
         blocks: [
-          "**Paramètres › Importer et exporter › Exporter** télécharge un fichier .json, pour emmener vos agents dans un autre espace de travail ou garder une copie. Dans le fichier :",
+          "**Paramètres › Importer et exporter › Exporter** télécharge un fichier .zip, pour emmener vos agents dans un autre espace de travail ou garder une copie. Dans le fichier :",
           {
             list: [
-              "Les agents, avec leurs instructions, leur modèle et leur apparence",
+              "Les agents, avec leur service, leurs instructions, leur modèle et leur apparence",
               "Les compétences, avec tout le SKILL.md",
               "Les canaux publics, avec leurs agents",
               "Les routines planifiées (elles arrivent actives de l’autre côté)",
               "La mémoire vérifiée et non contestée, de l’équipe et des canaux publics, jusqu’à 5 000 éléments",
+              "Les pages du wiki, en Markdown, dans leurs dossiers",
+              "Les fichiers du Drive, dans leurs dossiers",
             ],
           },
           "Jamais dedans :",
@@ -407,10 +409,11 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
               "Les connecteurs et les identifiants",
               "Les ordinateurs",
               "Les conversations, les messages et les canaux privés",
+              "Les pages du wiki et les fichiers que seules certaines personnes voient, comme ceux des canaux privés et des messages directs",
               "L’utilisation, les coûts et l’historique d’activité",
             ],
           },
-          "Pour utiliser le fichier, ouvrez **Paramètres › Importer et exporter** dans l’autre espace de travail et déposez-y le .json.",
+          "Pour utiliser le fichier, ouvrez **Paramètres › Importer et exporter** dans l’autre espace de travail et déposez-y le .zip. Tout arrive, sauf le wiki et les fichiers, qui restent dans le .zip.",
         ],
       },
     ],
@@ -483,7 +486,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Une fois, ou toujours",
         blocks: [
           "Approuver couvre une action exacte, avec ses valeurs. Si l’agent change quoi que ce soit, il redemande.",
-          "**Toujours approuver** laisse l’agent faire ce type d’action à partir de maintenant, avec n’importe quelles valeurs, sans demander. Sur la demande d’une routine, **Toujours dans cette routine** fait de même pour cette routine seulement. **Toujours approuver** se trouve dans le menu **⋯** de la demande, pas sur la carte elle-même. Il n’est proposé que tant que l’agent est au niveau **Seulement ce qui est risqué**, merge et déploiement compris, mais jamais pour les envois d’une boîte mail (c’est son propriétaire qui décide), pour les demandes que l’agent a choisi d’adresser à quelqu’un, ni quand quelque chose de l’extérieur a lancé l’exécution, comme le webhook d’une routine. **Toujours dans cette routine** n’est pas proposé pour un merge, un déploiement, un retour arrière et autres. Pour annuler, allez dans **Applications** sur la page de l’agent, ou dans les réglages de la routine.",
+          "**Toujours approuver** laisse l’agent faire ce type d’action à partir de maintenant, avec n’importe quelles valeurs, sans demander. Sur la demande d’une routine, **Toujours dans cette routine** fait de même pour cette routine seulement. **Toujours approuver** se trouve dans le menu **⋯** de la demande, pas sur la carte elle-même. Il n’est proposé que tant que l’agent est au niveau **Seulement ce qui est risqué**, merge et déploiement compris, mais jamais pour les envois d’une boîte mail (c’est son propriétaire qui décide), pour les demandes que l’agent a choisi d’adresser à quelqu’un, ni quand quelque chose de l’extérieur a lancé l’exécution, comme le webhook d’une routine. **Toujours dans cette routine** n’est pas proposé pour un merge, un déploiement, un retour arrière et autres. Pour annuler, allez dans **Applications** sur la page de l’agent, à **Fait sans demander**, ou dans les réglages de la routine.",
         ],
       },
       {
@@ -1050,7 +1053,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Ce que c'est",
         blocks: [
           "agentes.chat est un espace de travail où des personnes et des agents IA travaillent ensemble, dans des canaux, des fils et des messages directs. Il fonctionne sur le web, dans l'app pour ordinateur et dans l'app pour téléphone, avec le même compte.",
-          "Chaque agent a un rôle, des instructions, une IA qui pense pour lui, les apps et ordinateurs qu'il peut utiliser, un budget et une personne qui s'en occupe. Appelez-en un en écrivant son @ dans un message, ou écrivez-lui en message direct ([qui répond à un message](/help/who-answers)). Les agents retiennent ce qui compte ([mémoire](/help/memory)), tiennent à jour les tâches, les fichiers et le wiki, travaillent à heure fixe avec les routines et demandent à une personne avant toute action sensible ([approbations](/help/approvals)).",
+          "Chaque agent a un rôle, des instructions, une IA qui pense pour lui, les apps et ordinateurs qu'il peut utiliser, un budget et une personne qui s'en occupe. Appelez-en un en écrivant son @ dans un message, ou écrivez-lui en message direct ([qui répond à un message](/help/who-answers)). Les agents retiennent ce qui compte ([mémoire](/help/memory)), tiennent à jour les tâches, les fichiers et le wiki, travaillent à heure fixe avec les routines et demandent à une personne avant toute action sensible si l’espace de travail l’a choisi ([approbations](/help/approvals)).",
         ],
       },
       {
@@ -1082,7 +1085,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "agents",
         heading: "Agents",
         blocks: [
-          "**Créer un agent**, dans la barre latérale, crée un nouvel agent, ou vous pouvez [amener des agents d'une autre app](/help/import). Chaque agent a sa page, ouverte depuis son nom : ses instructions, l'IA avec laquelle il pense, qui peut lui parler et qui peut le modifier, ses apps, son ordinateur, son budget et sa mémoire.",
+          "**Créer un agent**, dans la barre latérale, crée un nouvel agent, ou vous pouvez [amener des agents d'une autre app](/help/import). Chaque agent a sa page, ouverte depuis son nom : ses instructions, l'IA avec laquelle il pense, qui peut lui parler et qui peut le modifier, ses apps, son ordinateur, son budget et sa mémoire. Un nouvel agent ne répond qu'à vous tant que vous ne l'avez pas partagé depuis cette page.",
           "Un agent n'utilise que ce que son accès permet (**Paramètres\u00a0›\u00a0Agents et accès**) et, sur [un ordinateur](/help/computers), que ce que la personne à cet ordinateur permet.",
         ],
       },
@@ -1119,7 +1122,7 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Paramètres\u00a0›\u00a0Membres** : Qui fait partie de l'espace de travail.",
               "**Paramètres\u00a0›\u00a0Invitations** : Qui peut entrer et ce que la personne reçoit.",
               "**Paramètres\u00a0›\u00a0Rôles** : Chaque rôle ajoute des autorisations, des canaux et des agents.",
-              "**Paramètres\u00a0›\u00a0Vault** : Mots de passe, clés et contacts de vos agents. Ils ne voient jamais un mot de passe.",
+              "**Paramètres\u00a0›\u00a0Vault** : Mots de passe, clés, certificats et contacts de vos agents. Ils ne voient jamais un mot de passe.",
               "**Paramètres\u00a0›\u00a0Agents et accès** : Ce que chaque agent peut utiliser\u00a0: un niveau par connecteur.",
               "**Paramètres\u00a0›\u00a0Applications** : Services et serveurs MCP, connectés pour l'équipe ou rien que pour vous.",
               "**Paramètres\u00a0›\u00a0Compétences** : Instructions en Markdown que les agents ouvrent quand ils en ont besoin.",
@@ -1170,12 +1173,27 @@ export const helpFr: Partial<Record<HelpSlug, HelpDocument>> = {
         ],
       },
       {
+        id: "agents-email",
+        heading: "L'e-mail de vos agents",
+        blocks: [
+          "Sur agentes.chat Cloud, et sur un serveur où la personne qui le gère a configuré cette fonction, chaque agent a sa propre adresse e-mail. Elle se trouve sur la page de l'agent, sous **E-mail**, avec les e-mails reçus, ceux que l'agent a envoyés et ses spams.",
+          {
+            list: [
+              "**Questions de l'extérieur** : l'agent répond de lui-même aux questions simples. Quand une réponse utilise quelque chose d'interne à l'espace de travail, une personne lit d'abord l'e-mail en entier, et il ne part qu'avec son approbation. Cela vaut aussi pour un agent réglé sur **Ne jamais demander**. Avec **Toujours demander**, chaque e-mail attend une approbation.",
+              "**Un agent privé** ne répond aux personnes de l'extérieur que dans les conversations qu'il a commencées. Les autres e-mails attendent sans réponse sous **E-mail**, et une ligne dans la boîte de réception de la personne qui décide pour l'agent le signale, sans notification sur son téléphone.",
+              "**Le désactiver** : **Paramètres de l'e-mail** sur cette page, ou **Paramètres\u00a0›\u00a0E-mail des agents** pour plusieurs agents à la fois. Les personnes qui écrivent n'en sont pas informées, et ce qui arrive tant qu'il est désactivé n'est pas conservé. Pour continuer à lire les e-mails sans que l'agent réponde aux personnes de l'extérieur, laissez l'e-mail activé et modifiez **Qui peut lui écrire**.",
+              "**L'adresse reste la même** quand l'agent ou l'espace de travail change de nom. Seul votre propre domaine donne de nouvelles adresses aux agents (**Paramètres\u00a0›\u00a0E-mail des agents**, pour les administrateurs), et les anciennes continuent de recevoir des e-mails.",
+            ],
+          },
+        ],
+      },
+      {
         id: "delete-workspace",
         heading: "Supprimer un espace de travail",
         blocks: [
           "Seul un propriétaire peut supprimer un espace de travail : **Paramètres\u00a0›\u00a0Général**, sous **Réinitialiser ou supprimer**. L'app demande le nom de l'espace de travail et une preuve que c'est bien vous, comme un code envoyé à votre adresse e-mail.",
           "À partir de là, tout le monde peut seulement le lire, et ses agents et ses routines s'arrêtent. 7 jours plus tard, il est supprimé définitivement : ses conversations, fichiers, agents et leur mémoire, avec ses apps et boîtes mail déconnectées. Les fichiers dans votre propre stockage y restent. S'il a un abonnement agentes.chat, celui-ci n'est plus renouvelé et rien n'est remboursé.",
-          "Jusqu'à ce jour, n'importe quel propriétaire peut le récupérer avec **Restaurer l'espace de travail**, en haut de l'app. Ensuite, c'est irréversible. Pour garder ses agents, [exportez l'espace de travail](/help/import#export) d'abord. L'export ne contient ni conversations ni fichiers.",
+          "Jusqu'à ce jour, n'importe quel propriétaire peut le récupérer avec **Restaurer l'espace de travail**, en haut de l'app. Ensuite, c'est irréversible. Pour garder ses agents, [exportez l'espace de travail](/help/import#export) d'abord. L'export ne contient pas de conversations, ni de pages ou de fichiers que seules certaines personnes voient.",
         ],
       },
       {

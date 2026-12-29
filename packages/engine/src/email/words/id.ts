@@ -79,6 +79,20 @@ export const words: EmailWords = {
     next: "Kalau kamu memang menunggunya, kirim undangan baru.",
     button: "Kirim undangan baru",
     why: (org) => `Kamu menerima email ini karena kamu membuat undangan ini, atau mengelola anggota ${org}.`,
+    full: {
+      seats: {
+        headline: "Seseorang menunggu tempat",
+        body: (email) => [{ b: email }, " membuka undangan ke ruang kerjamu, tetapi tidak ada tempat tersisa."],
+        next: "Pengelola ruang kerja bisa menambah tempat, lalu tautan yang sama akan berfungsi.",
+      },
+      link: {
+        headline: "Tautan undangan sudah mencapai batas",
+        body: () =>
+          "Seseorang membuka tautan undangan ke ruang kerjamu, tetapi tautan itu sudah menerima semua orang yang diizinkan.",
+        next: "Naikkan batasnya dan tautan yang sama berfungsi lagi.",
+      },
+      button: "Buka undangan",
+    },
     personal: {
       body: (email) =>
         email
@@ -111,6 +125,14 @@ export const words: EmailWords = {
     button: "Konfirmasi emailku",
     small: "Tautannya berlaku 48 jam. Kalau bukan kamu, abaikan email ini.",
     why: "Kamu menerima email ini karena alamat ini didaftarkan ke daftar tunggu agentes.chat.",
+  },
+  partnerWaitlist: {
+    subject: "Pendaftaran Program Mitra sudah kami terima",
+    preheader: "Kami akan mengabarimu saat angkatan pertama dibuka.",
+    headline: "Pendaftaranmu sudah kami terima",
+    body: "Kamu ada di daftar tunggu Program Mitra agentes.chat. Angkatan pertama belum dibuka dan belum ada tanggalnya.",
+    next: "Kami akan melihat profilmu. Saat angkatan pertama dibuka, kami mengabarimu di alamat ini dan lewat WhatsApp.",
+    why: "Kamu menerima email ini karena alamat ini diisi dalam pendaftaran Program Mitra agentes.chat. Kalau bukan kamu, abaikan email ini.",
   },
   earlyAccess: {
     subject: "Undanganmu ke agentes.chat sudah tiba",

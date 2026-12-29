@@ -90,6 +90,20 @@ export const words: EmailWords = {
     next: "Verwacht je deze persoon? Stuur dan een nieuwe uitnodiging.",
     button: "Nieuwe uitnodiging sturen",
     why: (org) => `Je krijgt deze e-mail omdat je deze uitnodiging hebt gemaakt of de leden van ${org} beheert.`,
+    full: {
+      seats: {
+        headline: "Iemand wacht op een plek",
+        body: (email) => [{ b: email }, " opende de uitnodiging voor je werkruimte, maar er is geen plek meer."],
+        next: "Wie de werkruimte beheert, kan een plek toevoegen. Daarna werkt dezelfde link.",
+      },
+      link: {
+        headline: "Een uitnodigingslink heeft de limiet bereikt",
+        body: () =>
+          "Iemand opende een uitnodigingslink voor je werkruimte, maar die heeft al iedereen binnengelaten die mocht.",
+        next: "Verhoog de limiet en dezelfde link werkt weer.",
+      },
+      button: "Uitnodigingen openen",
+    },
     personal: {
       body: (email) =>
         email
@@ -121,6 +135,14 @@ export const words: EmailWords = {
     button: "Mijn e-mailadres bevestigen",
     small: "De link werkt 48 uur. Was jij het niet? Negeer deze e-mail.",
     why: "Je krijgt deze e-mail omdat dit adres is opgegeven voor de wachtlijst van agentes.chat.",
+  },
+  partnerWaitlist: {
+    subject: "We hebben je aanmelding voor het Partnerprogramma ontvangen",
+    preheader: "We laten het je weten als de eerste lichting opengaat.",
+    headline: "We hebben je aanmelding ontvangen",
+    body: "Je staat op de wachtlijst voor het Partnerprogramma van agentes.chat. De eerste lichting is nog niet open en heeft nog geen datum.",
+    next: "We bekijken je profiel. Als de eerste lichting opengaat, laten we het je weten via dit adres en WhatsApp.",
+    why: "Je krijgt deze e-mail omdat dit adres is opgegeven in een aanmelding voor het Partnerprogramma van agentes.chat. Was jij het niet? Negeer deze e-mail.",
   },
   earlyAccess: {
     subject: "Je uitnodiging voor agentes.chat is er",

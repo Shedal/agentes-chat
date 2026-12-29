@@ -3,7 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { Actor, Agent, Message } from "@agenteschat/client";
+import { type Actor, type Agent, ApiError, type Message } from "@agenteschat/client";
 import { ptBR } from "@agenteschat/i18n";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { setNavigateAway } from "@/lib/navigate";
@@ -293,25 +293,22 @@ describe("what waits on a plan's limit: Não rodar", () => {
     },
   });
 
-  test("one waiting pill under the note: who waits and until when, the rest behind its ⋯; canceled, it offers nothing", async () => {
+  test("one waiting pill under the note: who waits, until when and another AI, the rest behind its ⋯; canceled, it offers nothing", async () => {
     const state = seedState();
     const at = new Date(NOW.getTime() + 3 * 3600_000).toISOString();
     state.messages.push(note("w-open", {}), note("w-at", { resetsAt: at }, 1), note("w-done", { canceled: true }, 2));
     await open(state);
     const pill = screen().getByRole("group", { name: "Atlas volta quando o plano renovar" });
-    // The square, the sentence and the ⋯: no button of its own on the line.
+    // The square, the sentence, the one way out in sight and the ⋯.
     expect(
       within(pill)
         .getAllByRole("button")
-        .map((b) => b.getAttribute("aria-label")),
-    ).toEqual(["Mais opções"]);
+        .map((b) => b.getAttribute("aria-label") ?? b.textContent),
+    ).toEqual(["Usar outra IA", "Mais opções"]);
+    // Words alone: a button would make the one line taller.
+    expect(pill.querySelector(".ac-btn:not(.ac-more)")).toBeNull();
     expect(pill.querySelector(".rq-wait")).not.toBeNull();
-    expect(menuItems(await pillMenu(pill))).toEqual([
-      "Conectar uma IA",
-      "Escolher quem pensa",
-      "Ver fila",
-      "Não rodar",
-    ]);
+    expect(menuItems(await pillMenu(pill))).toEqual(["Tentar agora", "Conectar uma IA", "Ver fila", "Não rodar"]);
     await click(screen().getByRole("menuitem", { name: "Não rodar" }));
     expect(state.calls.some((c) => c.method === "agents.cancelRun" && c.args[1] === "r-w-open")).toBe(true);
     expect(screen().getByRole("group", { name: /^Atlas volta às \d{2}:\d{2}$/ })).toBeTruthy();
@@ -328,11 +325,70 @@ describe("what waits on a plan's limit: Não rodar", () => {
     await open(state);
     const pill = screen().getByRole("group", { name: "Atlas volta quando o plano renovar" });
     expect(menuItems(await pillMenu(pill))).toEqual([
+      "Tentar agora",
       "Conectar uma IA",
-      "Escolher quem pensa",
       "Ver fila",
       "Não rodar estas 3",
     ]);
+  });
+
+  test("Tentar agora asks the plan again and says so; the note stays", async () => {
+    const state = seedState();
+    state.messages.push(note("w-try", {}));
+    await open(state);
+    const pill = () => screen().getByRole("group", { name: "Atlas volta quando o plano renovar" });
+    await pillMenu(pill());
+    await click(screen().getByRole("menuitem", { name: "Tentar agora" }), 4);
+    expect(state.calls.some((c) => c.method === "agents.retryUsageQueue" && c.args[1] === ATLAS_ID)).toBe(true);
+    expect(document.body.textContent).toContain("Tentando agora");
+    expect(pill()).toBeTruthy();
+  });
+
+  test("Tentar agora where the plan may charge its owner says why, never that it is trying", async () => {
+    const state = seedState();
+    state.messages.push(note("w-charge", {}));
+    state.retryUsageError = new ApiError(409, "run.retry_may_charge", "Refused");
+    await open(state);
+    await pillMenu(screen().getByRole("group", { name: "Atlas volta quando o plano renovar" }));
+    await click(screen().getByRole("menuitem", { name: "Tentar agora" }), 4);
+    expect(document.body.textContent).toContain("Tentar agora poderia gastar o uso pago do dono do plano");
+    expect(document.body.textContent).not.toContain("Tentando agora");
+  });
+
+  test("Tentar agora only at a plan's limit, and only for who may let it go on", async () => {
+    const state = seedState();
+    const budget = note("w-budget", {});
+    state.messages.push({ ...budget, meta: { ...budget.meta, bodyCode: "budget_wait" } });
+    await open(state);
+    expect(menuItems(await pillMenu(screen().getByRole("group", { name: /^Atlas volta/ })))).not.toContain(
+      "Tentar agora",
+    );
+    cleanup();
+
+    const theirs = seedState();
+    theirs.agents = theirs.agents.map((a) =>
+      a.id === ATLAS_ID ? { ...a, ownerUserId: "u-ana", canManage: false } : a,
+    );
+    theirs.messages.push(note("w-theirs", { forUserId: "u-ana" }));
+    await open(theirs);
+    const items = menuItems(await pillMenu(screen().getByRole("group", { name: /^Atlas volta/ })));
+    expect(items).toEqual(["Ver fila"]);
+  });
+
+  test("whoever may not change its AI asks its owner in one press, once", async () => {
+    const state = seedState();
+    state.agents = state.agents.map((a) => (a.id === ATLAS_ID ? { ...a, ownerUserId: "u-joao", canManage: false } : a));
+    const mine = state.me?.organizations[0];
+    if (mine) Object.assign(mine, { role: "member", permissions: ["read", "talk_to_agents"] });
+    state.messages.push(note("w-ask", { forUserId: "u-joao" }));
+    await open(state);
+    const pill = screen().getByRole("group", { name: "Atlas volta quando o plano renovar" });
+    await click(within(pill).getByRole("button", { name: "Pedir a João" }), 4);
+    expect(state.calls.filter((c) => c.method === "notifications.askAdmins").map((c) => c.args)).toEqual([
+      [ORG_ID, { what: "agent_ai", agentId: ATLAS_ID }],
+    ]);
+    expect(document.body.textContent).toContain("Pedido enviado a quem pode fazer isso.");
+    expect((within(pill).getByRole("button", { name: "Pedir a João" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   test("for who may change its AI: Conectar uma IA opens in place, never another page", async () => {
@@ -345,14 +401,13 @@ describe("what waits on a plan's limit: Não rodar", () => {
     expect(screen().getByRole("dialog", { name: "Conectar uma IA" })).toBeTruthy();
   });
 
-  test("Escolher quem pensa opens the agent's own picker in place", async () => {
+  test("Usar outra IA opens the agent's own picker in place, its accounts listed", async () => {
     const state = seedState();
     state.messages.push(note("w-pick", {}));
     await open(state);
-    await pillMenu(screen().getByRole("group", { name: "Atlas volta quando o plano renovar" }));
-    await click(screen().getByRole("menuitem", { name: "Escolher quem pensa" }));
+    await click(screen().getByRole("button", { name: "Usar outra IA" }));
     await settle(8);
-    expect((await screen().findByRole("dialog")).textContent).toContain("Quem pensa");
+    expect(screen().getByRole("dialog", { name: /Quem pensa/ })).toBeTruthy();
   });
 
   test("Ver fila: one short row each in order, Não rodar only where the viewer may, Não rodar nenhuma for all", async () => {
@@ -422,6 +477,48 @@ describe("what waits on a plan's limit: Não rodar", () => {
     expect(dialog.textContent).toContain("Não rodar as 3?");
     await click(within(dialog).getByRole("button", { name: "Sim, não rodar" }));
     expect(state.calls.some((c) => c.method === "agents.cancelUsageQueue" && c.args[1] === ATLAS_ID)).toBe(true);
+  });
+
+  test("a routine waiting in the line: Não rodar asks first", async () => {
+    const state = seedState();
+    state.messages.push(note("w-routine", {}));
+    state.usageQueues = {
+      [ATLAS_ID]: {
+        agentId: ATLAS_ID,
+        reason: "plan",
+        plan: "Claude",
+        resetsAt: null,
+        sharedWith: [],
+        rows: [
+          {
+            runId: "r-routine",
+            kind: "routine",
+            channelId: "room",
+            threadId: null,
+            channelKind: "dm",
+            channelName: null,
+            messageId: "m-room",
+            askers: [],
+            since: NOW.toISOString(),
+            after: { count: 0, names: [] },
+            state: "queued",
+            title: "Backups",
+            mayStop: true,
+          },
+        ],
+        hidden: 0,
+        mayStopAll: false,
+        closed: [],
+      },
+    };
+    await open(state);
+    await seeQueue();
+    const canceled = () => state.calls.some((c) => c.method === "agents.cancelRun" && c.args[1] === "r-routine");
+    await click(within(await screen().findByRole("dialog")).getByRole("button", { name: "Não rodar" }));
+    const ask = screen().getByRole("dialog", { name: "Parar “Backups”?" });
+    expect(canceled()).toBe(false);
+    await click(within(ask).getByRole("button", { name: "Não rodar" }));
+    expect(canceled()).toBe(true);
   });
 
   test("the whole row opens its conversation, with the dialog closed", async () => {
@@ -669,7 +766,7 @@ describe("what waits on a plan's limit: Não rodar", () => {
       .getAllByRole("article")
       .filter((a) => a.querySelector(".rq-open, .rq-done"));
     const paused = cards.find((a) => within(a).queryByRole("button", { name: "Continuar agora" })) as HTMLElement;
-    await pillMenu(paused);
+    expect(menuItems(await pillMenu(paused))).toEqual(["Usar outra IA", "Não rodar"]);
     await click(screen().getByRole("menuitem", { name: "Não rodar" }));
     expect(state.calls.some((c) => c.method === "agents.cancelRun" && c.args[1] === "r-u-open")).toBe(true);
     expect(cards.some((a) => a.textContent?.includes("Cancelado. Não vai rodar quando o limite voltar."))).toBe(true);
@@ -687,6 +784,25 @@ describe("what waits on a plan's limit: Não rodar", () => {
     await click(screen().getByRole("menuitem", { name: "Não rodar" }));
     const go = within(waiting as HTMLElement).getByRole("button", { name: "Continuar agora" });
     expect(go.closest("fieldset[disabled]")).not.toBeNull();
+    cleanup();
+
+    // Whoever may not continue it asks its owner for another AI, or, at a budget's limit, reads who may.
+    const theirs = seedState();
+    theirs.agents = theirs.agents.map((a) =>
+      a.id === ATLAS_ID ? { ...a, ownerUserId: "u-joao", canManage: false } : a,
+    );
+    const mine = theirs.me?.organizations[0];
+    if (mine) Object.assign(mine, { role: "member", permissions: ["read", "talk_to_agents"] });
+    theirs.messages.push(
+      usageCard("u-ask", { forUserId: "u-joao" }),
+      usageCard("u-budget", { forUserId: "u-joao", source: "budget" }, 1),
+    );
+    await open(theirs);
+    const ask = screen().getByRole("button", { name: "Pedir a João" }) as HTMLButtonElement;
+    expect((screen().getByRole("button", { name: "Continuar agora" }) as HTMLButtonElement).disabled).toBe(true);
+    await click(ask, 4);
+    expect(theirs.calls.filter((c) => c.method === "notifications.askAdmins")).toHaveLength(1);
+    expect(ask.disabled).toBe(true);
   });
 });
 

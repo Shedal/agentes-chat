@@ -2,7 +2,7 @@
 export type Step = { kind: string; data: Record<string, unknown>; at: Date };
 
 /** The errors a computer turn cut short leaves, sent again after: the run is past what it had open. */
-const TURN_CUT = new Set<unknown>(["brain_dropped", "usage_wait"]);
+const TURN_CUT = new Set<unknown>(["brain_dropped", "brain_interrupted", "usage_wait"]);
 
 /**
  * The run's calls with no result (its steps, newest first). `passed`: its unfinished turn went past the call, which may
@@ -34,6 +34,18 @@ export function unansweredCalls(steps: Step[], onComputer: boolean) {
   return [...calls.values()];
 }
 
-/** What a turn sent again is told of the calls whose outcome nobody recorded. */
+/**
+ * How a turn sent again is told of a call that did something, from its result's step: by its name, and as done in part
+ * when it failed with some of it done (`ToolOutput.data.partly`). Null: it did nothing, so it may be made again.
+ */
+export function ranAs(result: Record<string, unknown>, name: string): string | null {
+  if (result.isError !== true) return name;
+  const { partly } = (result.data ?? {}) as { partly?: unknown };
+  return partly === true ? `${name} [only in part: look at what it left before you go on]` : null;
+}
+
+/** What a turn sent again is told of the calls whose outcome nobody recorded (none: nobody knows which, if any). */
 export const outcomeUnknown = (names: string[]) =>
-  `Called in the turn that was cut, with no result recorded: ${names.join(", ")}. Each may or may not have taken effect: check before you call it again.`;
+  names.length > 0
+    ? `Called in the turn that was cut, with no result recorded: ${names.join(", ")}. Each may or may not have taken effect: check before you call it again.`
+    : "A command of yours may have been running when the turn was cut, with no result recorded. Check what took effect before you repeat anything.";

@@ -13,6 +13,7 @@ import { formatPercent } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
   githubRepoLink,
+  githubSkillLink,
   hiddenRepoOf,
   hiddenRepoText,
   pickableCount,
@@ -60,6 +61,7 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useEdited } from "@/hooks/useEdited";
 import { useToast } from "@/lib/toast";
 import { skillTitle } from "./skills/common";
+import { useSkillSecretGuard } from "./skills/skill-secret-guard";
 
 /** How many skills an agent's picker shows without a search. */
 const INLINE = 6;
@@ -265,6 +267,9 @@ export function InstallSkillDialog({
   const tooBig = file !== null && file.size > SKILL_ZIP_BYTES;
   const [form, setForm] = useState({ name: "", description: "", body: "" });
   const unsaved = useEdited(open, form);
+  const secrets = useSkillSecretGuard((out) =>
+    setForm((f) => ({ ...f, description: out(f.description), body: out(f.body) })),
+  );
   const [error, setError] = useState<string | null>(null);
   /** A link the workspace's GitHub couldn't read either, and whether GitHub is connected. */
   const [hidden, setHidden] = useState<ReturnType<typeof hiddenRepoOf>>(null);
@@ -289,7 +294,6 @@ export function InstallSkillDialog({
   const [flow, setFlow] = useState<FlowState | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const github = catalog.data?.connectors.find((c) => c.id === "github");
-  const githubOk = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+/.test(url.trim());
   const writeOk = form.name.trim() && form.description.trim() && form.body.trim();
   const done = (skill: unknown) => {
     const s = skill as SkillDetail;
@@ -376,6 +380,7 @@ export function InstallSkillDialog({
     setFile(null);
     setSending(null);
     setForm({ name: "", description: "", body: "" });
+    secrets.reset();
     setError(null);
     setHidden(null);
     unlist();
@@ -407,15 +412,18 @@ export function InstallSkillDialog({
     setError(null);
     const onError = (e: Error) => setError(errorText(t, e));
     if (tab === "github") {
-      if (!githubOk) return setError(t("skills.githubInvalid"));
-      if (!choices || zipSent !== null) return read(url.trim());
+      // With its `https://` or without, alone or in a sentence: the field then shows the link that is read.
+      const link = githubSkillLink(url);
+      if (!link) return setError(t("skills.githubInvalid"));
+      setUrl(link);
+      if (!choices || zipSent !== null) return read(link);
       if (picked.size === 0) return setError(t("skills.pickMissing"));
       action.mutate(
         {
           type: "importPicked",
-          url: url.trim(),
+          url: link,
           paths: choices.map((c) => c.path).filter((p) => picked.has(p)),
-          forAgentId: sendFor(url),
+          forAgentId: sendFor(link),
           ...mine,
         },
         { onSuccess: installedPicked, onError },
@@ -490,12 +498,14 @@ export function InstallSkillDialog({
       );
     } else {
       if (!writeOk) return setError(t("skills.writeMissing"));
-      action.mutate(
-        {
-          type: "create",
-          input: { name: form.name.trim(), description: form.description.trim(), body: form.body, ...mine },
-        },
-        { onSuccess: done, onError },
+      secrets.guard(`${form.description}\n${form.body}`, () =>
+        action.mutate(
+          {
+            type: "create",
+            input: { name: form.name.trim(), description: form.description.trim(), body: form.body, ...mine },
+          },
+          { onSuccess: done, onError },
+        ),
       );
     }
   };
@@ -774,6 +784,7 @@ export function InstallSkillDialog({
         }}
         onClose={() => setFlow(null)}
       />
+      {secrets.dialog}
     </Dialog>
   );
 }

@@ -6,9 +6,10 @@ import * as Notifications from "expo-notifications";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AppState } from "react-native";
-import { answerHref } from "@/features/calls/logic";
-import { registerCallActions, runCallAction } from "@/features/calls/push";
+import { answerHref, STILL_HERE_KIND } from "@/features/calls/logic";
+import { registerCallActions, ringPressed, runCallAction } from "@/features/calls/push";
 import { takeRingAlong } from "@/features/calls/rings";
+import { hereInCall, isCallInFront } from "@/features/calls/session";
 import { registerDeviceActions, runDeviceAction } from "@/features/devices/push";
 import { useAfterLaunch } from "@/features/launch/after-launch";
 import { isRevealed, markCame, markComing, useShown } from "@/features/launch/launched";
@@ -188,6 +189,11 @@ export function PushProvider({ children }: { children: ReactNode }) {
       } catch {
         // Nothing kept to clear.
       }
+      if (data.kind === STILL_HERE_KIND && data.callId) {
+        // The press itself is the answer: its page may wait behind something not saved, or be up already.
+        hereInCall(data.callId);
+        if (isCallInFront(data.callId)) return false;
+      }
       // From another server this phone is signed in to: the app moves there first, then opens it (ADR 0154). One
       // from a server it left opens nothing.
       // And as the account it is for, where this phone has several on that server (ADR 0183).
@@ -240,6 +246,7 @@ export function PushProvider({ children }: { children: ReactNode }) {
           // conversation with no name and no messages. The switch, the close and the push go in one change, once what
           // isn't saved there was asked about (`leaveHeldScreens`).
           const show = () => {
+            ringPressed(response);
             if (orgId) setOrgRef.current?.(orgId);
             if (switching) {
               if (data.callId) takeRingAlong(data.callId);

@@ -52,7 +52,10 @@ const UNHEARD = { accessibilityElementsHidden: true, importantForAccessibility: 
 
 /** Words that read the same with their lines cut: bold and code, never a pill or a link a cut would take in half. */
 const cuts = (inline: readonly Inline[]) =>
-  inline.every((s) => s.kind === "text" || s.kind === "bold" || s.kind === "italic" || s.kind === "code");
+  inline.every(
+    (s) =>
+      s.kind === "text" || s.kind === "bold" || s.kind === "italic" || s.kind === "boldItalic" || s.kind === "code",
+  );
 /** A title of words alone, with nothing in it to open. */
 const isWords = (title: string) => {
   const [line] = blocksOf(headed(title));
@@ -110,9 +113,14 @@ function RestStart({ text, says }: { text: string; says: ReportSays }) {
   const look = useRowLook();
   const [first] = blocksOf(text);
   const inline = first?.kind === "paragraph" ? first.inline : null;
+  const size = reportRestOf(look.text ?? PAGE_TEXT.md);
   return (
-    <Text variant="body" tone="ink2" numberOfLines={2} style={reportRestOf(look.text ?? PAGE_TEXT.md)} {...FIT}>
-      {inline && cuts(inline) ? <Spans inline={inline} everyone={says.everyone === true} /> : plainInline(text)}
+    <Text variant="body" tone="ink2" numberOfLines={2} style={size} {...FIT}>
+      {inline && cuts(inline) ? (
+        <Spans inline={inline} everyone={says.everyone === true} line={{ ...size, cap: CHAT_TEXT_MAX_SCALE }} />
+      ) : (
+        plainInline(text)
+      )}
     </Text>
   );
 }
@@ -142,7 +150,12 @@ function Facts({ facts, says }: { facts: Report["facts"]; says: ReportSays }) {
             </View>
             <Text variant="body" tone="ink" style={[size, styles.value]} {...FIT}>
               {value?.kind === "paragraph" ? (
-                <Spans inline={value.inline} channelRefs={says.channelRefs} everyone={says.everyone === true} />
+                <Spans
+                  inline={value.inline}
+                  channelRefs={says.channelRefs}
+                  everyone={says.everyone === true}
+                  line={{ ...size, cap: CHAT_TEXT_MAX_SCALE }}
+                />
               ) : (
                 fact.value
               )}

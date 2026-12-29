@@ -5,6 +5,7 @@ import { readdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { setTimeout as sleep } from "node:timers/promises";
 import { splitInstructions, withRestOfInstructions } from "@agenteschat/adapters/argument-limit";
 import { type CommandProfile, shellWords } from "@agenteschat/adapters/command-policy";
 import {
@@ -31,7 +32,8 @@ import {
   withoutContainers,
   withoutSignIns,
 } from "./accounts";
-import { CODEX_EXEC_NO_ANALYTICS, CODEX_ROUTE_OFF } from "./brain-route";
+import { CODEX_EXEC_NEVER_ASKS, CODEX_EXEC_NO_ANALYTICS, CODEX_ROUTE_OFF } from "./brain-route";
+import { codexRefused, endedBareCall, ourBareCalls, saysCodeClosed, startedCodeCall } from "./codex-refused";
 import {
   type CodexWindowsSandbox,
   codexLaunch,
@@ -67,8 +69,8 @@ import { turnZoneEnv } from "./turn-zone";
  *   (`E2BIG`), so what doesn't fit of longer instructions leads the thread's
  *   first prompt, on stdin (`splitInstructions`): nothing is cut.
  * - ADR 0053 §3: the turn's permission profile is its sandbox, never with the
- *   network: `plan` is read-only, `work` writes in its folders. `exec` can't
- *   ask for approvals (it forces approval_policy=never), so whatever the
+ *   network: `plan` is read-only, `work` writes in its folders. `exec` never
+ *   asks for approvals (`CODEX_EXEC_NEVER_ASKS`), so whatever the
  *   sandbox refuses stays refused; the app-server mode answers Codex's
  *   approvals with the command policy instead (`brain-codex-app.ts`). Nothing
  *   in the Codex home lifts the sandbox: its network and writable roots are
@@ -202,7 +204,7 @@ export interface CodexBrainTurnRequest {
  * or reads something of the computer's. A name Codex doesn't know fails the turn (`Unknown feature flag`). Codex
  * 0.164.0 keeps its `exec` (a JavaScript sandbox with `apply_patch` and MCP resources in it) whatever is off.
  * `code_mode_host` stays off so `exec` fails closed: an `exec` cell, and an `apply_patch` it calls, emit no item for
- * the kill to see.
+ * the kill to see. A call to that `exec` is refused, and the turn goes on (`codex-refused.ts`).
  */
 export const CODEX_CHAT_OFF = [
   ...CODEX_ROUTE_OFF,
@@ -248,13 +250,16 @@ export const CODEX_LIVE_SEARCH = 'web_search="live"';
  * bridge's tools offered to the model directly. `agents.enabled=false` drops the `collaboration` tools the catalog
  * turns on for gpt-6 although `multi_agent_v2` is off: a `spawn_agent` emits no item, and the sub-agent it starts
  * calls our bridge unseen by the kill. Codex 0.164.0 refuses an unknown value for each of these keys.
+ * `request_user_input` is left out: nobody answers it in `exec`, and a call to it ended the turn, since Codex refuses
+ * it in words no other call gets. Left out, a call to it is refused as any unknown tool's (`codex-refused.ts`).
  */
 export const CODEX_CHAT_CONFIG = [
-  'approval_policy="never"',
+  CODEX_EXEC_NEVER_ASKS,
   'web_search="disabled"',
   "project_doc_max_bytes=0",
   CODEX_DIRECT_MCP_CONFIG,
   "agents.enabled=false",
+  "tools.experimental_request_user_input.enabled=false",
 ];
 
 /** Disable both the legacy feature and the catalog-selected or configured multi-agent backend. */
@@ -288,6 +293,8 @@ export const codexInstructions = (system: string | undefined, chat?: boolean, to
     ? [system?.trim(), CODEX_CHAT_NOTE].filter(Boolean).join("\n\n")
     : (system ?? "");
 
+const CODEX_LISTINGS: ReadonlySet<unknown> = new Set(["list_mcp_resources", "list_mcp_resource_templates"]);
+
 /**
  * The runtime kill of a `chat` turn: an item that is neither the model's words, a warning nor a call to our bridge
  * (a command, a file change, a web search, a sub-agent, `exec`'s own…) is a breach, at its first event
@@ -304,6 +311,11 @@ export function codexChatBreach(ev: Record<string, unknown>, bridge = true): str
   // `hook_prompt` still stops the turn: hooks are off here, so one means a hook ran on the computer.
   if (item.type === "function_call_output") return null;
   if (bridge && item.type === "mcp_tool_call" && item.server === CODEX_MCP_SERVER) return null;
+  // Asked for no server in particular, Codex lists the resources of those it has and names the server `codex`
+  // (0.180.0): here our bridge, and any a system-wide config of the computer adds (no user config, apps or plugins).
+  // A listing says which resources there are, not what is in them: a read always names its server, so one of theirs
+  // still ends the turn. No switch turns these tools off.
+  if (bridge && item.type === "mcp_tool_call" && item.server === "codex" && CODEX_LISTINGS.has(item.tool)) return null;
   const type = typeof item.type === "string" ? item.type.slice(0, 64) : "unknown";
   // The model writes this name: only what a tool's name is made of, cut.
   const tool = typeof item.tool === "string" ? item.tool.replace(/[^\w.:/-]+/g, "").slice(0, 64) : "";
@@ -653,6 +665,7 @@ export function codexTurnArgs(input: {
     sandbox,
     "-c",
     CODEX_EXEC_NO_ANALYTICS,
+    ...(input.chat ? [] : ["-c", CODEX_EXEC_NEVER_ASKS]),
     ...(sandbox === "workspace-write"
       ? ["-c", CODEX_NO_NETWORK, "-c", codexWritableRoots(input.writableRoots ?? [])]
       : []),
@@ -1087,8 +1100,22 @@ export interface CodexTurnInput {
   answers?: "each";
 }
 
+/**
+ * Codex keeps a thread to one process at a time (a lock in its home) and refuses every other one with these words
+ * (codex-cli 0.180.0), `thread/resume` and `exec resume` alike. The one that has it may be on its way out: the same
+ * resume is asked again every `CODEX_THREAD_HELD_EVERY_MS`, for `CODEX_THREAD_HELD_MS`.
+ */
+export const CODEX_THREAD_HELD = /already has an active writer/;
+export const CODEX_THREAD_HELD_MS = 5000;
+export const CODEX_THREAD_HELD_EVERY_MS = 200;
+
 /** The app-server mode as `runCodexTurn` sees it (`CodexAppServers`). */
 export interface CodexAppRunner {
+  /**
+   * Before another process resumes the session's thread: its idle app-server closes, and one that is ending has ended
+   * (or `signal` was aborted).
+   */
+  letGo(agentId: string, threadKey: string, signal: AbortSignal): Promise<void>;
   /** Runs the turn on an app-server, or with `exec` (`codex exec`) when it can't there. */
   turn(input: CodexTurnInput & { version: string }, opts: CodexTurnOptions, exec: () => Promise<void>): Promise<void>;
 }
@@ -1156,12 +1183,20 @@ export async function runCodexTurn(input: CodexTurnInput, opts: CodexTurnOptions
 }
 
 /** One turn as `codex exec --json` (`version`: what that Codex said it is). */
-async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, version: string): Promise<void> {
+async function runCodexExec(
+  input: CodexTurnInput,
+  opts: CodexTurnOptions,
+  version: string,
+  heldUntil?: number,
+): Promise<void> {
   const fail = (code: string, message: string, retryable?: boolean) =>
     opts.emit({ type: "error", code, message, ...(retryable ? { retryable } : {}) });
   opts.warm?.(false, "exec");
   const threadKey = codexThreadKey(input.sessionId, input.account?.id);
   const thread = opts.threads.get(threadKey);
+  if (thread && input.agentId) await opts.app?.letGo(input.agentId, threadKey, opts.signal);
+  if (opts.signal.aborted) return fail("canceled", "The turn was canceled.");
+  const giveUpAt = heldUntil ?? Date.now() + CODEX_THREAD_HELD_MS;
   const platform = opts.platform ?? process.platform;
   const windows = platform === "win32";
   mkdirSync(opts.workDir, { recursive: true });
@@ -1218,6 +1253,7 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
   });
   if ("error" in launch) return fail(launch.missing ? "codex_missing" : "codex_failed", launch.error);
   let child: ChildProcess;
+  const startedAt = Date.now();
   try {
     child = (opts.spawn ?? spawn)(launch.file, launch.args, {
       cwd: input.cwd,
@@ -1243,21 +1279,64 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
   const lines = createInterface({ input: child.stdout as NonNullable<ChildProcess["stdout"]> });
   // A `chat` turn that used a tool of Codex's own ends there: nothing after it is passed on.
   let breach: string | null = null;
+  const stop = (why: string) => {
+    breach = why;
+    killTree(child, "SIGKILL");
+  };
+  const pass = (line: string) => {
+    for (const event of mapper.line(line)) opts.emit(event);
+    if (mapper.thread) opts.threads.set(threadKey, mapper.thread);
+  };
+  // A call that never ran doesn't end it (`codex-refused.ts`). While Codex's record of one is looked up, the lines after
+  // it are still checked, and passed on once it is found. A spoken turn has no bridge and keeps no record.
+  const ours = ourBareCalls(input.mcp.tools);
+  const bareCalls = new Map<string, number>();
+  const lookups = new Set<Promise<void>>();
+  let held: string[] = [];
+  // Codex warned that it can't run code in this turn.
+  let codeClosed = false;
+  // The starts of `exec` and `wait` let through for that, by item id, until the call's end is seen.
+  const openCodeCalls = new Map<unknown, string>();
+  const neverRan = (ev: Record<string, unknown>, why: string): boolean => {
+    if (input.spoken) return false;
+    if (codeClosed && startedCodeCall(ev)) {
+      openCodeCalls.set((ev.item as Record<string, unknown>).id, why);
+      return true;
+    }
+    const tool = endedBareCall(ev);
+    if (tool === null) return false;
+    openCodeCalls.delete((ev.item as Record<string, unknown>).id);
+    if (ours.has(tool)) return true;
+    const count = (bareCalls.get(tool) ?? 0) + 1;
+    bareCalls.set(tool, count);
+    const home = envValue(env, "CODEX_HOME", platform) || path.join(homedir(), ".codex");
+    const session = { home, thread: mapper.thread, since: startedAt, codeClosed };
+    const lookup = codexRefused(session, tool, count).then((refused) => {
+      lookups.delete(lookup);
+      if (breach) return;
+      if (!refused) return stop(why);
+      if (lookups.size) return;
+      const waiting = held;
+      held = [];
+      for (const line of waiting) pass(line);
+    });
+    lookups.add(lookup);
+    return true;
+  };
   (lines as unknown as EventEmitter).on("line", (line: string) => {
     if (breach) return;
     if (input.chat) {
       try {
-        breach = codexChatBreach(JSON.parse(line) as Record<string, unknown>, !input.spoken);
+        const ev = JSON.parse(line) as Record<string, unknown>;
+        codeClosed ||= saysCodeClosed(ev);
+        const why = codexChatBreach(ev, !input.spoken);
+        if (why && !neverRan(ev, why)) return stop(why);
       } catch {
-        breach = null;
-      }
-      if (breach) {
-        killTree(child, "SIGKILL");
-        return;
+        // Not an event.
       }
     }
-    for (const event of mapper.line(line)) opts.emit(event);
-    if (mapper.thread) opts.threads.set(threadKey, mapper.thread);
+    if (lookups.size) held.push(line);
+    else pass(line);
   });
   child.stdin?.on("error", () => {});
   const fresh = thread ? undefined : input.promptFresh;
@@ -1293,6 +1372,7 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
   opts.signal.removeEventListener("abort", abort);
   if (killTimer) clearTimeout(killTimer);
   lines.close();
+  await Promise.all(lookups);
 
   let last: string | undefined;
   try {
@@ -1313,19 +1393,25 @@ async function runCodexExec(input: CodexTurnInput, opts: CodexTurnOptions, versi
     (exit.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT" || (windows && exit.code === 9009);
   if (missing) return fail("codex_missing", "Codex is not installed on this computer.");
   if (exit.error) return fail("codex_failed", exit.error.message);
+  if (exit.code !== 0 && thread && !mapper.thread && CODEX_THREAD_HELD.test(stderr) && Date.now() < giveUpAt) {
+    await sleep(CODEX_THREAD_HELD_EVERY_MS);
+    return runCodexExec(input, opts, version, giveUpAt);
+  }
   const refused = exit.code !== 0 && !mapper.thread ? codexRefusal(stderr) : null;
   if (refused) {
     const said = opts.redact ? opts.redact(refused) : refused;
     return fail("codex_failed", `Codex at ${launch.file} (${version}) said: ${said}. Update the Codex at that path.`);
   }
-  for (const event of mapper.finish({
+  const events = mapper.finish({
     exitCode: exit.code,
     lastFile: last,
     sessionId: input.sessionId,
     stderr: stderr.trim(),
-  })) {
-    opts.emit(event);
-  }
+  });
+  // A code call with no end was never checked: the turn doesn't pass for done. A turn that failed says why it did.
+  const unchecked = openCodeCalls.values().next().value;
+  if (unchecked && events.at(-1)?.type === "done") return fail("tools_not_locked", unchecked);
+  for (const event of events) opts.emit(event);
 }
 
 /** What the runner's `brain.turn` handler hands the Codex branch. */

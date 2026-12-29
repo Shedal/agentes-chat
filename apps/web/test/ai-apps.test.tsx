@@ -223,7 +223,7 @@ describe("apps in words", () => {
     const row = (action: string, details: Record<string, unknown>) =>
       ({ action, details, actor: { type: "person", id: "u", name: "Ana" }, target: {} }) as unknown as AuditRow;
     expect(auditPhrase(t, row("apps.connected", { app: "Claude" }))).toBe("Conectou o Claude");
-    expect(auditPhrase(t, row("apps.scopes_changed", { app: "Claude" }))).toBe("Deixou o Claude mandar tarefas");
+    expect(auditPhrase(t, row("apps.scopes_changed", { app: "Claude" }))).toBe("Deu mais acesso ao Claude");
     expect(auditPhrase(t, row("apps.message_sent", { client: "Cursor" }))).toBe("Mandou uma mensagem pelo Cursor");
     expect(auditPhrase(t, row("apps.token_revoked", { app: "Blender" }))).toBe("Revogou o token pessoal Blender");
     expect(signInFor("/autorizar?req=abc")).toEqual({ authorize: "app" });
@@ -330,8 +330,8 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
       "https://chatgpt.com/plugins",
     );
     const chatgpt = screen().getByRole("dialog").textContent ?? "";
-    expect(chatgpt).toContain("Clique em + e depois em Add custom MCP server.");
-    expect(chatgpt).toContain("Marque “I understand and want to continue” e clique em Create as a plugin.");
+    expect(chatgpt).toContain("Aperte + e depois Add custom MCP server.");
+    expect(chatgpt).toContain("Marque “I understand and want to continue” e aperte Create as a plugin.");
     expect(chatgpt).not.toContain("Ainda não testamos");
     await click(dialog().getByRole("button", { name: "Voltar para os apps" }));
 
@@ -373,7 +373,7 @@ describe("Configurações › Apps de IA (ADR 0119)", () => {
       "Visual Studio": SIGN_IN,
       Continue: TOKEN,
       "Copilot CLI": FIRST,
-      "Outro app": "Ele abre esta página para você entrar.",
+      "Outro app": "Ele abre uma página para você entrar.",
     };
     const names = [...document.querySelectorAll(".apps-client__name")].map((n) => n.textContent ?? "");
     expect(names).toEqual(Object.keys(auth));

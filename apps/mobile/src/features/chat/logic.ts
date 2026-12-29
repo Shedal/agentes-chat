@@ -14,9 +14,16 @@ import type {
   TypingWho,
   WorkView,
 } from "@agenteschat/client";
-import { codingAcknowledged, codingTaskId, codingUpdateLabel } from "@agenteschat/client";
+import { codingAcknowledged, codingTaskId, codingUpdateLabel, withChanged, withoutMessage } from "@agenteschat/client";
 import { actionCardOf, agentProposalOf, costlyProposalOf } from "@agenteschat/client/lib/action-cards";
-import { type ActivityEntry, barEntries, type barWords, markedPieces, markInk } from "@agenteschat/client/lib/activity";
+import {
+  type ActivityEntry,
+  barEntries,
+  type barWords,
+  markedPieces,
+  markInk,
+  turnAtWork,
+} from "@agenteschat/client/lib/activity";
 import { splitChannelRefs } from "@agenteschat/client/lib/channel-refs";
 import { type RunPosition, runPosition } from "@agenteschat/client/lib/chat";
 import { CHAT_RHYTHM, type ChatStyle, type ChatTextSize, type ChatTone } from "@agenteschat/client/lib/chat-look";
@@ -50,7 +57,7 @@ import { secretRequestOf } from "@agenteschat/client/lib/secret-requests";
 import { shownReceipts } from "@agenteschat/client/lib/shown-receipts";
 import type { TableColumnKind } from "@agenteschat/client/lib/table";
 import type { TalkNotice } from "@agenteschat/client/lib/talk-line";
-import { byTime, placedAt } from "@agenteschat/client/lib/timeline";
+import { byTime, placedAt, upsertMessage } from "@agenteschat/client/lib/timeline";
 import { usagePauseCardOf } from "@agenteschat/client/lib/usage-pause";
 import { sameByline } from "@agenteschat/client/lib/via";
 import { voiceOf } from "@agenteschat/client/lib/voice";
@@ -89,11 +96,11 @@ export const PAGE_FACE = 28;
 /** From the line that names the speaker to their words. */
 export const PAGE_UNDER_NAME = space[2];
 /**
- * How far down the face and the name's line start on that line, so they share one middle whatever the text size: the
+ * How far down the face and the name's line (`nameLine`, as drawn) start on that line, so they share one middle: the
  * smaller of the two stands in, and what wraps under the name never moves it off the face.
  */
-export function pageHeadOf(nameLine: number, fontScale: number): { face: number; words: number } {
-  const over = (PAGE_FACE - nameLine * Math.min(fontScale, CHAT_TEXT_MAX_SCALE)) / 2;
+export function pageHeadOf(nameLine: number): { face: number; words: number } {
+  const over = (PAGE_FACE - nameLine) / 2;
   return { face: Math.max(0, -over), words: Math.max(0, over) };
 }
 /** Where my own bubble may start on a page: it takes three quarters across, so mine never reads as a column of theirs. */
@@ -464,7 +471,8 @@ export interface PageAsk {
   latest: readonly Message[] | undefined;
 }
 
-const later = (a: string | undefined, b: string | undefined) => (a === undefined || (b !== undefined && b > a) ? b : a);
+export const later = (a: string | undefined, b: string | undefined) =>
+  a === undefined || (b !== undefined && b > a) ? b : a;
 
 /** Where a latest page starts: its first message the server wrote (not my copies on their way). */
 export const latestStartOf = (latest: readonly Message[] | undefined) => latest?.find((m) => !m.local)?.createdAt;
@@ -473,12 +481,20 @@ export const latestStartOf = (latest: readonly Message[] | undefined) => latest?
  * The rows as the list shows them with the latest page, decided against that page as it is now (a saved copy gives
  * way to the server's page; a page read whole, back after a while, starts later): up to its first message, joined to
  * it, while it starts within them; alone (`gap`) while it starts after them, newer pages coming as the person scrolls
- * down.
+ * down. `left`: whether a message was deleted here (`leftPlace`), which a page asked for before that, or the latest
+ * page it was the first of (`latestReplaced`), still holds.
  */
-export function olderView(older: Older, latestStart: string | undefined): { gap: boolean; above: Message[] } {
+export function olderView(
+  older: Older,
+  latestStart: string | undefined,
+  left: (id: string) => boolean = () => false,
+): { gap: boolean; above: Message[] } {
+  const rows = older.rows.some((m) => !m.deleted && left(m.id))
+    ? older.rows.filter((m) => m.deleted || !left(m.id))
+    : older.rows;
   const gap = older.to !== undefined && latestStart !== undefined && older.to < latestStart;
-  if (gap || latestStart === undefined) return { gap, above: older.rows };
-  return { gap, above: older.rows.filter((m) => m.createdAt < latestStart) };
+  if (gap || latestStart === undefined) return { gap, above: rows };
+  return { gap, above: rows.filter((m) => m.createdAt < latestStart) };
 }
 
 /**
@@ -498,7 +514,8 @@ export function latestKept(older: Older, latest: readonly Message[] | undefined)
 }
 
 /**
- * The latest page replaced by one that starts later (read whole after a long message, a thread move or a while away):
+ * The latest page replaced by one that starts later (read whole after a long message, a thread move or a while away, or
+ * its first message deleted):
  * rows joined to it keep what it showed, so the newest messages the person saw stay, joined to the new page. Only
  * messages never shown can leave the rows apart. With no rows there is nothing to join.
  */
@@ -515,17 +532,60 @@ export function latestReplaced(
 
 /**
  * Where scrolling up reads from: before the first row shown. Nothing while the conversation's start shows: reached, or
- * a latest page shorter than a page (`page`) alone, which is all there is or a saved copy's newest messages. The
- * server's full page reads on once it is in, so a copy's short page is never taken for the start.
+ * a latest page that never was a whole one (`full`) alone, which is all there is or a saved copy's newest messages. The
+ * server's full page reads on once it is in, so a copy's short page is never taken for the start, and it stays one when
+ * a row of it is deleted: only reading above it tells what is there.
  */
 export function olderBefore(
   older: Older,
   above: readonly Message[],
   latest: readonly Message[] | undefined,
-  page: number,
+  full: boolean,
 ): string | undefined {
-  if (older.done || (above.length === 0 && (latest?.length ?? 0) < page)) return undefined;
+  if (older.done || (above.length === 0 && !full)) return undefined;
   return (above[0] ?? latest?.[0])?.createdAt;
+}
+
+/** The rows without a deleted message, its place kept when others reply to it (`withoutMessage`). */
+export function olderWithout(older: Older, gone: Parameters<typeof withoutMessage>[1], gap: boolean): Older {
+  const rows = withoutMessage(older.rows, gone);
+  const now = rows === older.rows ? older : { ...older, rows };
+  return gone.tombstone ? olderChanged(now, gone.tombstone, gap) : now;
+}
+
+/**
+ * What a message says now, where the rows hold it. One back from a delete, or the place it keeps, goes where it was if
+ * they reach it; the answer to an edit of mine never brings one back (`back`, as `withChanged`'s).
+ */
+export function olderChanged(older: Older, message: Message, gap: boolean, back = true): Older {
+  const changed = withChanged(older.rows, message, back);
+  const [first, last] = [changed[0], changed.at(-1)];
+  const reached =
+    back &&
+    !message.threadId &&
+    first !== undefined &&
+    last !== undefined &&
+    (older.done || first.createdAt < message.createdAt) &&
+    (!gap || message.createdAt < last.createdAt);
+  const rows = reached && !changed.some((m) => m.id === message.id) ? upsertMessage(changed, message) : changed;
+  return rows === older.rows ? older : { ...older, rows };
+}
+
+/**
+ * The rows read again once events may have been missed: each says what the server says now, and one it no longer has
+ * leaves. `asked`: the messages held as the read was asked for. One that isn't among them came or changed live since,
+ * later than what the read says.
+ */
+export function olderReread(
+  older: Older,
+  { epoch, asked, read }: { epoch: number; asked: readonly Message[]; read: readonly Message[] },
+): Older {
+  if (older.epoch !== epoch) return older;
+  const was = new Set(asked);
+  const ids = new Set(asked.map((m) => m.id));
+  const still = new Set(older.rows.flatMap((m) => (was.has(m) ? [m.id] : [])));
+  const now = read.filter((m) => m.createdAt <= (older.to ?? m.createdAt) && (still.has(m.id) || !ids.has(m.id)));
+  return { ...older, rows: mergeTimeline([...now, ...older.rows.filter((m) => !was.has(m))], []) };
 }
 
 /** The page around a message: whole, in place of the rows there were. */
@@ -914,12 +974,17 @@ export function questionOf(meta: Message["meta"]): AgentQuestion | null {
 }
 
 /**
- * An Open card or a rule card says it all itself, as on the web (an Open card with no line of its own leads with its
- * message's words): its message's text is the fallback for pushes.
+ * An Open card, a rule card or Lodi's week says it all itself, as on the web (an Open card with no line of its own and
+ * the week lead with the message's words): its message's text is the fallback for pushes.
  */
 function cardSaysItAll(meta: Message["meta"]): boolean {
   const card = actionCardOf(meta);
-  return card?.kind === "agent_package" || card?.kind === "open_page" || card?.kind === "rule_choice";
+  return (
+    card?.kind === "agent_package" ||
+    card?.kind === "open_page" ||
+    card?.kind === "rule_choice" ||
+    card?.kind === "team_week"
+  );
 }
 
 /** A card posted while the agent works never keeps the run's tools. It stands alone only without words or media. */
@@ -997,7 +1062,7 @@ export function lineStops(entries: ActivityEntry[], runs: LiveRun[], canStop: (r
 export function awayRun(entries: ActivityEntry[], runs: LiveRun[]): LiveRun | undefined {
   const agents = entries.filter((e) => e.type === "agent");
   const solo = agents.length === 1 ? agents[0] : undefined;
-  return solo ? runs.find((r) => r.agentId === solo.id) : undefined;
+  return solo ? turnAtWork(runs, solo.id) : undefined;
 }
 
 /**
@@ -1181,15 +1246,11 @@ export const bubbleInk = (tone: ChatTone, colors: Pick<AppColors, "onAction">) =
  * color) its words and icons take that color, as a mention's and code's do, and its underline that color at half, as
  * the web's: the page's ink vanished there.
  */
-export function pillLook(
-  bubbles: boolean,
-  colors: Pick<AppColors, "ink" | "muted" | "faint" | "sunken">,
-  ink?: string,
-) {
+export function pillLook(bubble: boolean, colors: Pick<AppColors, "ink" | "muted" | "faint" | "sunken">, ink?: string) {
   const line = ink ? `${ink}80` : colors.faint;
   return {
-    pill: { backgroundColor: bubbles ? "transparent" : colors.sunken, color: ink ?? colors.ink },
-    words: bubbles ? { textDecorationLine: "underline" as const, textDecorationColor: line } : null,
+    pill: { backgroundColor: bubble ? "transparent" : colors.sunken, color: ink ?? colors.ink },
+    words: bubble ? { textDecorationLine: "underline" as const, textDecorationColor: line } : null,
     icon: ink ?? colors.muted,
   };
 }
@@ -1197,9 +1258,13 @@ export function pillLook(
 /**
  * A message's, a file's or an id's pill in a message's words: the page's ink on the sunken plate, and over a solid
  * bubble of mine (`ink`) the bubble's words' color on a plate of it, as a mention's (the web's `.channel-ref` there).
+ * In any other bubble (`bubble`) the plate is code's: the sunken one is the page's, near black over a bubble in the dark
+ * theme and the gray bubble's own color in the light one.
  */
-export const refLook = (colors: Pick<AppColors, "ink" | "sunken">, ink?: string) =>
-  ink ? { backgroundColor: `${ink}26`, color: ink } : { backgroundColor: colors.sunken, color: colors.ink };
+export const refLook = (colors: Pick<AppColors, "ink" | "sunken" | "plate">, ink?: string, bubble = false) =>
+  ink
+    ? { backgroundColor: `${ink}26`, color: ink }
+    : { backgroundColor: bubble ? colors.plate : colors.sunken, color: colors.ink };
 
 /** A DM names the person or agent in the header. A second agent helping there needs its own byline. */
 export const showBubbleAuthor = (names: boolean, helping: boolean) => names || helping;
@@ -1412,6 +1477,7 @@ export function readMessageAsOne(m: Message, hasFooter: boolean, hasWork: boolea
     hasFooter ||
     hasWork ||
     m.longWork ||
+    m.editedAt ||
     m.actions?.length ||
     m.mentionedAgentIds.length ||
     m.liveRef ||
@@ -1499,9 +1565,14 @@ export function threadFaces<T extends { type: string; id: string | null }>(parti
 
 // ── Markdown (what agents write) ─────────────────────────────────────────────
 
+export type Emphasis = "bold" | "italic" | "boldItalic";
+type WordsKind = "text" | Emphasis;
 export type Inline =
-  | { kind: "text" | "bold" | "italic" | "code" | "mention"; text: string }
-  | { kind: "link"; text: string; href: string }
+  | { kind: WordsKind | "mention"; text: string }
+  /** `mark`: the emphasis it stands in. */
+  | { kind: "code"; text: string; mark?: Emphasis }
+  /** `words`: its text with its marks (words and code only), when it has any. */
+  | { kind: "link"; text: string; href: string; words?: Inline[] }
   /** A phone number in the words (`splitPhones`): a tap calls it. */
   | { kind: "phone"; text: string; tel: string }
   /** An internal id (`splitIdRefs`, `code` when alone in a code span): the pill of what it names, or its text as written. */
@@ -1512,7 +1583,8 @@ export type Block =
   | { kind: "paragraph"; inline: Inline[] }
   | { kind: "heading"; inline: Inline[] }
   | { kind: "bullet"; inline: Inline[]; ordinal: string | null; depth?: number }
-  | { kind: "quote"; inline: Inline[] }
+  /** `text`: a quote's own lines, without their marks (`passageOf`). */
+  | { kind: "quote"; inline: Inline[]; text?: string }
   | { kind: "code"; lang: string; text: string }
   | { kind: "table"; header: Inline[][]; rows: Inline[][][]; align: TableAlign[] }
   /** Closed until tapped (the shared `detailsAt`, ADR 0147): `body` is Markdown of its own. */
@@ -1730,9 +1802,12 @@ export function agentsByHandleIn<A extends MentionAgent>(agentById: ReadonlyMap<
 const HAS_QUOTE = /["“]/;
 const HAS_DIGIT = /\d/;
 const TRIM_URL_PUNCT = /[.,;:!?'"]/;
-const MARKED_URL_SPLIT = /(\bhttps?:\/\/[^\s<>`]+)/;
+// `*` and `_` open italic where they do on the web (`INLINE` in @agenteschat/ui/markdown): `2*3*4` stays as typed.
+// A link's words are bounded so that a run of "[" nothing closes doesn't read the rest of the text from each one.
 const INLINE_RE =
-  /(`[^`\n]+`)|(!?\[([^\]]*)\]\(([^)\s]*)\))|(\bhttps?:\/\/[^\s<>`]+)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(\b_[^_\n]+_\b)/g;
+  /(`[^`\n]+`)|(!?\[([^\]]{0,1000})\]\(([^)\s]*)\))|(\bhttps?:\/\/[^\s<>`]+)|(\*\*[^*\n]+\*\*)|((?<![\w*])\*(?!\s)[^*\n]+\*(?![\w*]))|(\b_(?!\s)[^_\n]+_\b)/g;
+/** A link's words that carry a mark of their own. */
+const LABEL_TRIGGER = /[`*_]/;
 const INLINE_TRIGGER = /[`[*_]|https?:\/\//;
 const LINE_FENCE_RE = /^\s*```/;
 const FENCE_SPLIT_RE = /```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g;
@@ -1746,7 +1821,7 @@ const QUOTE_RE = /^>\s?(.*)$/;
  * Quotes keep the surrounding emphasis. Read internal ids, `#channel` references and
  * @mentions in the words between them.
  */
-function mentions(text: string, out: Inline[], kind: "text" | "bold" | "italic") {
+function mentions(text: string, out: Inline[], kind: WordsKind) {
   if (!HAS_QUOTE.test(text)) {
     refs(text, out, kind);
     return;
@@ -1759,7 +1834,7 @@ function mentions(text: string, out: Inline[], kind: "text" | "bold" | "italic")
 }
 
 /** Internal ids, then `#channel` references, then @mentions in the words between them. */
-function refs(text: string, out: Inline[], kind: "text" | "bold" | "italic") {
+function refs(text: string, out: Inline[], kind: WordsKind) {
   // Internal UUIDs are always 36+ chars with hyphens; skip scanning short/hyphenless spans.
   if (text.length < 36 || !text.includes("-")) {
     channelRefs(text, out, kind);
@@ -1774,7 +1849,7 @@ function refs(text: string, out: Inline[], kind: "text" | "bold" | "italic") {
   }
 }
 
-function channelRefs(text: string, out: Inline[], kind: "text" | "bold" | "italic") {
+function channelRefs(text: string, out: Inline[], kind: WordsKind) {
   if (!text.includes("#")) {
     atMentions(text, out, kind);
     return;
@@ -1785,7 +1860,7 @@ function channelRefs(text: string, out: Inline[], kind: "text" | "bold" | "itali
   }
 }
 
-function atMentions(text: string, out: Inline[], kind: "text" | "bold" | "italic") {
+function atMentions(text: string, out: Inline[], kind: WordsKind) {
   if (!text.includes("@")) {
     phones(text, out, kind);
     return;
@@ -1802,7 +1877,7 @@ function atMentions(text: string, out: Inline[], kind: "text" | "bold" | "italic
 }
 
 /** Plain words, their phone numbers apart (`splitPhones`). */
-function phones(text: string, out: Inline[], kind: "text" | "bold" | "italic") {
+function phones(text: string, out: Inline[], kind: WordsKind) {
   if (text.length < 8 || !HAS_DIGIT.test(text)) {
     if (text) out.push({ kind, text });
     return;
@@ -1825,61 +1900,84 @@ function trimUrl(url: string) {
   return url.slice(0, end);
 }
 
-/** Words under a mark, with their bare addresses still links (`**https://…**`), as on the web. */
-function marked(text: string, out: Inline[], kind: "bold" | "italic") {
-  if (!text.includes("://")) {
-    mentions(text, out, kind);
+/** Words of kind `kind` under one more mark. */
+const under = (kind: WordsKind, mark: "bold" | "italic"): Emphasis =>
+  kind === "text" || kind === mark ? mark : "boldItalic";
+
+/** `text`'s marks inside words of kind `kind`. `label`: a link's own words, where nothing else opens. */
+function marks(text: string, out: Inline[], kind: WordsKind, label = false) {
+  const words = (piece: string) => {
+    if (label) out.push({ kind, text: piece });
+    else mentions(piece, out, kind);
+  };
+  if (!INLINE_TRIGGER.test(text)) {
+    words(text);
     return;
   }
-  const parts = text.split(MARKED_URL_SPLIT);
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i] ?? "";
-    const url = i % 2 ? trimUrl(part) : "";
-    if (url) out.push({ kind: "link", text: url, href: url });
-    mentions(part.slice(url.length), out, kind);
+  let last = 0;
+  for (const m of text.matchAll(INLINE_RE)) {
+    const at = m.index ?? 0;
+    let tok = m[0];
+    if (m[5]) tok = trimUrl(tok);
+    if (at > last) words(text.slice(last, at));
+    if (m[1]) {
+      const inner = tok.slice(1, -1);
+      const id = !label && inner.length >= 36 && inner.includes("-") ? loneIdRef(inner) : null;
+      if (id) out.push({ kind: "id", text: inner, id, code: true });
+      else out.push(kind === "text" ? { kind: "code", text: inner } : { kind: "code", text: inner, mark: kind });
+    } else if (m[2]) {
+      // An image shows its words; a link to anything but the web or e-mail is just its words.
+      const own = m[3] ?? "";
+      const href = m[4] ?? "";
+      if (!tok.startsWith("!") && SAFE_HREF.test(href)) out.push(linkOf(own || href, href, kind));
+      else words(own);
+    } else if (m[5]) {
+      if (label) words(tok);
+      else out.push({ kind: "link", text: tok, href: tok });
+    } else if (m[6]) marks(tok.slice(2, -2), out, under(kind, "bold"), label);
+    else marks(tok.slice(1, -1), out, under(kind, "italic"), label);
+    last = at + tok.length;
   }
+  if (last < text.length) words(text.slice(last));
 }
 
-/** Inline marks: `code`, [links](https://…) and bare https:// addresses, **bold**, *italic* / _italic_, @mentions. */
+/** A link written with its own words, which keep their marks and the emphasis the link stands in. */
+function linkOf(label: string, href: string, kind: WordsKind): Inline {
+  // An address as its own words is a pill, with no marks to read in it.
+  if (label === href || (kind === "text" && !LABEL_TRIGGER.test(label))) return { kind: "link", text: label, href };
+  const read: Inline[] = [];
+  marks(label, read, kind, true);
+  const words = joined(read);
+  const text = words.map((w) => w.text).join("");
+  return words.every((w) => w.kind === "text") ? { kind: "link", text, href } : { kind: "link", text, href, words };
+}
+
+/** Neighboring words of one kind as one span, empty ones left out. */
+function joined(spans: Inline[]): Inline[] {
+  if (spans.length <= 1) return spans[0]?.text ? spans : [];
+  const acc: Inline[] = [];
+  for (const span of spans) {
+    const prev = acc[acc.length - 1];
+    if (
+      prev &&
+      prev.kind === span.kind &&
+      (span.kind === "text" || span.kind === "bold" || span.kind === "italic" || span.kind === "boldItalic")
+    )
+      prev.text += span.text;
+    else if (span.text) acc.push(span);
+  }
+  return acc;
+}
+
+/**
+ * Inline marks: `code`, [links](https://…) and bare https:// addresses, **bold**, *italic* / _italic_, @mentions. Bold,
+ * italic and a link's own words hold marks too, as on the web.
+ */
 export function parseInline(text: string): Inline[] {
   if (!text) return [];
   const out: Inline[] = [];
-  if (INLINE_TRIGGER.test(text)) {
-    INLINE_RE.lastIndex = 0;
-    let last = 0;
-    for (const m of text.matchAll(INLINE_RE)) {
-      const at = m.index ?? 0;
-      let tok = m[0];
-      if (m[5]) tok = trimUrl(tok);
-      if (at > last) mentions(text.slice(last, at), out, "text");
-      if (m[1]) {
-        const inner = tok.slice(1, -1);
-        const id = inner.length >= 36 && inner.includes("-") ? loneIdRef(inner) : null;
-        out.push(id ? { kind: "id", text: inner, id, code: true } : { kind: "code", text: inner });
-      } else if (m[2]) {
-        // An image shows its words; a link to anything but the web or e-mail is just its words.
-        const label = m[3] ?? "";
-        const href = m[4] ?? "";
-        if (!tok.startsWith("!") && SAFE_HREF.test(href)) out.push({ kind: "link", text: label || href, href });
-        else mentions(label, out, "text");
-      } else if (m[5]) out.push({ kind: "link", text: tok, href: tok });
-      else if (m[6]) marked(tok.slice(2, -2), out, "bold");
-      else marked(tok.slice(1, -1), out, "italic");
-      last = at + tok.length;
-    }
-    if (last < text.length) mentions(text.slice(last), out, "text");
-  } else {
-    mentions(text, out, "text");
-  }
-  if (out.length <= 1) return out.length === 1 && out[0]?.text ? out : [];
-  const acc: Inline[] = [];
-  for (const tok of out) {
-    const prev = acc[acc.length - 1];
-    if (prev && prev.kind === tok.kind && (tok.kind === "text" || tok.kind === "bold" || tok.kind === "italic"))
-      prev.text += tok.text;
-    else if (tok.text) acc.push(tok);
-  }
-  return acc;
+  marks(text, out, "text");
+  return joined(out);
 }
 
 /**
@@ -1984,7 +2082,7 @@ function textBlocks(chunk: string, out: Block[]) {
   const flush = () => {
     if (quote.length) {
       const quoteText = quote.join("\n").trim();
-      if (quoteText) out.push({ kind: "quote", inline: parseInline(quoteText) });
+      if (quoteText) out.push({ kind: "quote", inline: parseInline(quoteText), text: quoteText });
       quote = [];
     }
     if (para.length) {

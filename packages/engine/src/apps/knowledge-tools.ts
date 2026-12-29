@@ -20,6 +20,7 @@ import { drawBlock, setBlockState } from "../block-state";
 import { revertSkillChange } from "../context/learned-skills";
 import { createFolder, deleteFolder, updateFolder } from "../drive-folders";
 import { TooManyError, ValidationError } from "../errors";
+import { base64Bytes } from "../format";
 import { askAgentAbout } from "../live/ask";
 import { openFileConversation } from "../live/conversation";
 import { createLiveFile } from "../live/create";
@@ -65,6 +66,7 @@ import {
   WIKI_IMPORT_SOURCES,
   type WikiActor,
 } from "../wiki";
+import { refuseConfidentialFile, withoutConfidential } from "./files";
 import type { AppPrincipal } from "./grants";
 import type { AppsToolDeps, RegisterTool } from "./tools";
 import { appWrites, areaInput, asData, confirmed, fieldsOf, givenFields, needArgs, needKey, services } from "./writes";
@@ -247,7 +249,7 @@ export function registerKnowledgeTools(deps: AppsToolDeps, p: AppPrincipal, tool
     {
       scope: "manage",
       title: "Manage the wiki, skills and files",
-      description: `Wiki pages, skills, Drive files, folders and live files, as ${p.personName}. wiki_*: slug (or slugs), with title, folder, on, locked, everyone or role_ids, user_ids, agent_ids, editors, agent_editor_ids. wiki_save_message and wiki_append_message: channel_id, message_id. skill_*: skill, with title, locked, auto_update, agents_improve, url, step. file_*: file_id (or file_ids), with title, text (Markdown) or base64 and mime, folder_id, sharing, access. folder_*: file_id is the folder, name, folder_id its parent. live_*: file_id, with kind, title, version, text, agent. Purges, deletes and wiki_bulk_trash need confirm. Each action's fields go in fields, listed by describe_actions.`,
+      description: `Wiki pages, skills, Drive files, folders and live files, as ${p.personName}. wiki_*: slug (or slugs), with title, folder, on, locked, everyone or role_ids, user_ids, agent_ids, editors, agent_editor_ids. wiki_save_message and wiki_append_message: channel_id, message_id. skill_*: skill, with title, locked, auto_update, agents_improve, url, step. file_*: file_id (or file_ids), with title, text (Markdown) or base64 and mime, folder_id, sharing, access. folder_*: file_id is the folder, name, folder_id its parent. live_*: file_id, with kind, title, folder_id, version, text, agent. Purges, deletes and wiki_bulk_trash need confirm. Each action's fields go in fields, listed by describe_actions.`,
       input: areaInput(ACTIONS),
       readOnly: false,
       destructive: true,
@@ -277,11 +279,11 @@ export function registerKnowledgeTools(deps: AppsToolDeps, p: AppPrincipal, tool
         args.editors === undefined && args.agent_editor_ids === undefined
           ? undefined
           : { editors: args.editors ?? null, agentEditorIds: args.agent_editor_ids ?? null };
-      const upload = () => ({
-        name: args.name ?? args.title ?? "file",
-        bytes: new Uint8Array(Buffer.from(needArgs(args, a, "base64").base64, "base64")),
-        contentType: args.mime ?? null,
-      });
+      const upload = () => {
+        const bytes = base64Bytes(needArgs(args, a, "base64").base64);
+        if (!bytes) throw new ValidationError("base64 isn't base64.");
+        return { name: args.name ?? args.title ?? "file", bytes, contentType: args.mime ?? null };
+      };
       const kind = a.startsWith("wiki_")
         ? "wiki"
         : a.startsWith("skill_")
@@ -292,6 +294,8 @@ export function registerKnowledgeTools(deps: AppsToolDeps, p: AppPrincipal, tool
       return act(
         { scope: "manage", kind, action: a, creates, fields: givenFields(args), key: args.idempotency_key },
         async () => {
+          if (kind === "file")
+            await refuseConfidentialFile(deps, p, ...(args.file_id ? [args.file_id] : []), ...(args.file_ids ?? []));
           switch (a) {
             case "wiki_rename":
               return data(
@@ -551,18 +555,21 @@ export function registerKnowledgeTools(deps: AppsToolDeps, p: AppPrincipal, tool
                   parentId: args.folder_id,
                 }),
               );
-            case "folder_delete":
+            case "folder_delete": {
               confirmed(
                 args,
                 "Deleting a folder moves the files in it to the trash; files you may not delete move up.",
               );
-              return data(await deleteFolder(svc().artifacts(), p.userId, p.orgId, file()));
+              const deleted = await deleteFolder(svc().artifacts(), p.userId, p.orgId, file());
+              return data({ ...deleted, files: await withoutConfidential(deps, p, deleted.files) });
+            }
             case "live_create":
               return fileOut(
                 await createLiveFile(svc().liveDeps(), person, p.orgId, {
                   kind: needArgs(args, a, "kind").kind,
                   title: needArgs(args, a, "title").title,
                   channelId: args.channel_id ?? null,
+                  folderId: args.folder_id ?? null,
                 }),
               );
             case "live_rename":

@@ -54,7 +54,7 @@ same shape.
   right of a conversation (the agent's panel beside its DM, a channel's members column) start closed at every width;
   the person's own toggle is remembered and wins.
 - **Settings:** six sections in one list (Your account, About you, AI and usage, Connectors, Vault, Computers) and
-  the rest under Advanced, collapsed. AI and usage also holds the plan and billing. People joins the list once others are members. Every section still opens by its
+  the rest under Advanced, collapsed. Plan and billing comes after AI and usage where a billing service runs. People joins the list once others are members. Every section still opens by its
   address, from ⌘K and from the right hand's cards.
 - **An agent's page:** its bar is Overview, Instructions, Skills, Memory, "Can use" (its apps and mailboxes), Settings
   (name, look and budget) and Advanced, with no "More". Advanced holds the rest, whole: Activity, Files and Usage a
@@ -89,7 +89,8 @@ same shape.
 
 - A new agent answers only its owner unless an audience is given (`createAgent`): someone who joins later is not
   answered, nor shown its details, by every agent made while the person was alone. Agents already there keep theirs,
-  and the right hand still answers everyone.
+  and the right hand still answers everyone. *Amended 2026-12-25:* a team's workspace does the same (ADR 0085, addendum
+  "a new agent starts private").
 - The right hand's proposals speak of the person's agents: each agent it proposes lives in its DM with the person,
   where its routines report, so `propose_team` and `propose_agent` leave the channel out unless the person asked for a
   group conversation. In a team's workspace each agent of `propose_team` still names its channel.

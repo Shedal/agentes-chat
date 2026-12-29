@@ -6,11 +6,11 @@ import {
   matchCuts,
   periodTitle,
   tokensIn,
-  type UsageBy,
   type UsageCut,
   type UsageCuts,
+  type UsageWay,
 } from "@agenteschat/client/lib/usage-parts";
-import { Button, Dialog, DialogSearchList, ProviderLogo } from "@agenteschat/ui";
+import { Button, Dialog, DialogSearchList, Meter, ProviderLogo, RoleMark } from "@agenteschat/ui";
 import { type CSSProperties, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -20,9 +20,17 @@ import type { CutTones } from "./use-cut-tones";
 
 const LIST_TITLE = {
   agents: "usageOverview.byAgent",
+  departments: "team.chart.bySector",
   models: "usageOverview.byModel",
   accounts: "usageOverview.byAccount",
-} as const satisfies Record<UsageBy, string>;
+} as const satisfies Record<UsageWay, string>;
+
+const SEARCH = {
+  agents: "agentPicker.search",
+  departments: "filters.search",
+  models: "models.search",
+  accounts: "models.search",
+} as const satisfies Record<UsageWay, string>;
 
 /** A model's raw id past these letters takes its row's width on a phone, its numbers under it. */
 const RAW_LONG = 24;
@@ -95,19 +103,22 @@ export function CutList({
   );
 }
 
-function CutWords({ cut: c, by, tone, money }: { cut: UsageCut; by: UsageBy; tone?: string; money?: boolean }) {
+function CutWords({ cut: c, by, tone, money }: { cut: UsageCut; by: UsageWay; tone?: string; money?: boolean }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
   const other = c.key === "other";
   const limit = c.source ? accountLimit(t, locale, c.source) : null;
   const raw = by === "models" && !/\s/.test(c.name);
-  // An agent's face is its colour; anything else says its own.
+  // An agent's face and a department's mark are their colour; anything else says its own.
+  const coloured = by === "agents" || by === "departments";
   const swatch = tone && <i className="uso-cut__tone" style={{ background: tone }} aria-hidden="true" />;
   return (
     <>
       <span className="uso-cut__lead">
         {other ? (
-          by === "agents" && swatch
+          coloured && swatch
+        ) : c.mark ? (
+          <RoleMark {...c.mark} size={24} />
         ) : by === "agents" ? (
           <AgentAvatar agentId={c.key} name={c.name} size="sm" />
         ) : c.source ? (
@@ -128,9 +139,17 @@ function CutWords({ cut: c, by, tone, money }: { cut: UsageCut; by: UsageBy; ton
         </span>
       )}
       <small className="uso-cut__share tabular">
-        {by !== "agents" && swatch}
+        {!coloured && swatch}
         {money ? partLine(locale, c, c.share > 0 ? c.tokens / c.share : 0) : formatPercent(locale, c.share * 100)}
       </small>
+      {c.budget && (
+        <span className="uso-budget">
+          <small className="tabular">{c.budget.text}</small>
+          <span aria-hidden="true">
+            <Meter size="sm" value={c.budget.percent} max={100} label={c.budget.text} marks={[80]} />
+          </span>
+        </span>
+      )}
       {limit && (
         <span className="uso-limit" data-level={limit.level}>
           {limit.left !== null && (
@@ -146,14 +165,14 @@ function CutWords({ cut: c, by, tone, money }: { cut: UsageCut; by: UsageBy; ton
   );
 }
 
-/** Every agent or model of the period, the folded ones too, with what each would cost for who sees money. */
+/** Every agent, department or model of the period, the folded ones too, with what the API keys charged for who sees money. */
 function EveryCut({ view, cuts }: { view: UsageOverview; cuts: UsageCuts }) {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const { rows, searchable } = matchCuts(cuts, query);
   const title = t(LIST_TITLE[cuts.by]);
-  const search = t(cuts.by === "agents" ? "agentPicker.search" : "models.search");
+  const search = t(SEARCH[cuts.by]);
   return (
     <>
       <Button

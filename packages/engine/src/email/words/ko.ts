@@ -83,6 +83,19 @@ export const words: EmailWords = {
     next: "아는 사람이라면 새 초대를 보내세요.",
     button: "새 초대 보내기",
     why: (org) => `이 초대를 만들었거나 ${org}의 멤버를 관리하고 있어서 이 메일을 보내 드렸어요.`,
+    full: {
+      seats: {
+        headline: "자리를 기다리는 사람이 있어요",
+        body: (email) => [{ b: email }, " 님이 워크스페이스 초대를 열었지만 남은 자리가 없어요."],
+        next: "워크스페이스 관리자가 자리를 추가하면 같은 링크로 참여할 수 있어요.",
+      },
+      link: {
+        headline: "초대 링크가 한도에 도달했어요",
+        body: () => "누군가 워크스페이스 초대 링크를 열었지만, 이미 허용된 인원이 모두 들어왔어요.",
+        next: "한도를 늘리면 같은 링크를 다시 쓸 수 있어요.",
+      },
+      button: "초대 열기",
+    },
     personal: {
       body: (email) =>
         email
@@ -114,6 +127,14 @@ export const words: EmailWords = {
     button: "이메일 확인",
     small: "링크는 48시간 동안 유효해요. 본인이 아니라면 이 메일은 무시하세요.",
     why: "이 주소가 agentes.chat 대기자 명단에 입력되어 이 메일을 보내 드렸어요.",
+  },
+  partnerWaitlist: {
+    subject: "파트너 프로그램 신청이 접수됐어요",
+    preheader: "1기 모집이 시작되면 알려 드릴게요.",
+    headline: "신청이 접수됐어요",
+    body: "agentes.chat 파트너 프로그램 대기자 명단에 올랐어요. 1기 모집은 아직 시작되지 않았고 정해진 날짜도 없어요.",
+    next: "프로필을 검토할게요. 1기 모집이 시작되면 이 주소와 WhatsApp으로 알려 드릴게요.",
+    why: "이 주소가 agentes.chat 파트너 프로그램 신청서에 입력되어 이 메일을 보내 드렸어요. 본인이 아니라면 이 메일은 무시하세요.",
   },
   earlyAccess: {
     subject: "agentes.chat 초대가 도착했어요",

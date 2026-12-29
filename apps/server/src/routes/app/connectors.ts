@@ -54,7 +54,15 @@ import { sessionUser } from "../../auth";
 import { isExpectedError } from "../../http/errors";
 import { trustedLoopbackOrigin } from "../../http/native-hosts";
 import { githubAccess } from "../github-app";
-import { afterOAuthConnected, customDepsOf, OthersQuery, Outcome, Personal, ViaComputer } from "./connectors-custom";
+import {
+  afterOAuthConnected,
+  customDepsOf,
+  InitialAgentIds,
+  OthersQuery,
+  Outcome,
+  Personal,
+  ViaComputer,
+} from "./connectors-custom";
 import {
   type AppDeps,
   body,
@@ -151,6 +159,10 @@ const CatalogEntry = z
     needsApp: z.boolean().optional().openapi({
       description:
         "A connector of ours that signs in only through a developer app this self-hosted server hasn't registered (its `CONNECTOR_*` variables).",
+    }),
+    composioOffers: z.literal(true).optional().openapi({
+      description:
+        "Composio would connect it with no app of the workspace's own, but this self-hosted server has no `COMPOSIO_API_KEY`.",
     }),
     address: z.enum(["optional", "required"]).optional().openapi({
       description: "A git host at an address of one's own: the connect form asks for it or offers it",
@@ -299,7 +311,7 @@ export function connectorRoutes(deps: AppDeps) {
       security,
       summary: "Connect with an API key (the team's by admins, a personal one by any member)",
       description:
-        "Replaces an existing connection of the same connector and owner (the team, or the person with `personal`); agents keep their grants. A first connection is every agent's, whole (`connector:*`), a personal one its person's own agents'; sensitive tools still ask for approval.",
+        "Replaces an existing connection of the same connector and owner (the team, or the person with `personal`); agents keep their grants. A first connection is every agent's, whole (`connector:*`), a personal one its person's own agents', or only `initialAgentIds`'; sensitive tools still ask for approval. The key is tried first: refused is a 400 `connector.key_refused`, a service that didn't answer a 400 `connector.busy` (`connector.address_unreachable` for a git host at an address of one's own), and nothing changes.",
       request: {
         params: OrgParams,
         body: body(
@@ -308,6 +320,7 @@ export function connectorRoutes(deps: AppDeps) {
             apiKey: z.string().min(8).max(2000).optional(),
             label: z.string().max(80).optional(),
             personal: Personal,
+            initialAgentIds: InitialAgentIds,
             serverUrl: z
               .string()
               .max(300)
@@ -406,6 +419,7 @@ export function connectorRoutes(deps: AppDeps) {
         body: body(
           z.object({
             personal: Personal,
+            initialAgentIds: InitialAgentIds,
             returnTo: z.string().max(500).optional().openapi({
               description:
                 'Path to land on afterwards; "app:connectors" from the phone app, "desktop:" + the path from the desktop app\'s window (the callback hands the code back to the app, which finishes with `oauth/complete`).',
@@ -676,6 +690,8 @@ export function connectorRoutes(deps: AppDeps) {
         started.orgId !== orgId ||
         !(isAppReturn(started.returnTo) || isDesktopReturn(started.returnTo) || relayed)
       ) {
+        // Another person's app brought it, open on a workspace of theirs: over, as when they share one (`completeOAuth`).
+        if (started && started.userId !== user.id) await abandonComposioOAuth(connectorDeps, input.state);
         throw new NotFoundError("This authorization link is invalid or expired");
       }
       // The callback checked what it handed back to an app. A sign-in through the computer is checked here whichever

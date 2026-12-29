@@ -1,4 +1,5 @@
 import {
+  agentCallsOn,
   type CallsEngine,
   ConflictError,
   callActivity,
@@ -11,6 +12,8 @@ import {
   callsRinging,
   callToken,
   callTranscript,
+  callUnavailable,
+  closeAgentCall,
   declineCall,
   ForbiddenError,
   getCall,
@@ -36,6 +39,7 @@ import {
 import { createRoute, z } from "@hono/zod-openapi";
 import { apiError, errorResponse } from "../../http/errors";
 import {
+  AgentCallClosed,
   CallAgentInvite,
   CallAgentQuiet,
   CallJoin,
@@ -102,7 +106,13 @@ export function callRoutes(deps: AppDeps) {
   app.use("/calls/ringing", requireSession(deps.auth));
   const engine = (): CallsEngine => {
     const calls = deps.extras?.calls;
-    if (!calls) throw new ConflictError("Calls can't be started in this workspace now", "call.unavailable");
+    if (!calls) throw callUnavailable();
+    return calls;
+  };
+  /** The same, where this workspace has calls now. */
+  const engineOn = async (orgId: string): Promise<CallsEngine> => {
+    const calls = engine();
+    if (!(await callsAvailable(calls, orgId))) throw callUnavailable();
     return calls;
   };
   // A phone app from before the forwarding unit's call client hears of no calls, and is told to update if it asks.
@@ -158,7 +168,7 @@ export function callRoutes(deps: AppDeps) {
       const user = c.get("user");
       if (!(await allowed("read", user.id, READS))) return slow(c);
       const calls = deps.extras?.calls;
-      const none = { available: false, recording: false, guests: false, ownAi: false };
+      const none = { available: false, recording: false, guests: false, ownAi: false, agentCalls: false };
       if (!calls || !joinsCalls(c.req.raw.headers)) return c.json(none, 200);
       // Each app asks this when it opens: a phone updated since it last registered its push rings from now on.
       if (c.req.header(APP_CLIENT_HEADER) === MOBILE_CLIENT) await notePhoneJoinsCalls(deps.db, user.id);
@@ -170,6 +180,7 @@ export function callRoutes(deps: AppDeps) {
           recording: available && (await recordingAvailable(calls)),
           guests: available && (await guestsAvailable(calls)),
           ownAi: available && (await callsOnOwnAi(calls, orgId)),
+          agentCalls: await agentCallsOn(calls, orgId),
         },
         200,
       );
@@ -292,9 +303,11 @@ export function callRoutes(deps: AppDeps) {
         "Only for someone in the call. Each device runs its steps one at a time: `open` (a session, with the first " +
         "tracks), `publish` / `unpublish`, `subscribe` (answers an offer the device answers with `answer`), " +
         "`unsubscribe`, `layer`, `state` (what is on, every 10 s too: it keeps the device in the call), `close`. " +
-        "409 `call.media_gone`: open a new session (with `sessionId`, the one it replaces). 409 `call.media_busy`: a " +
+        "409 `call.media_gone`: its session was lost, or nothing was heard of it for a while: ask for a new token and " +
+        "open a new session (with `sessionId`, the one it replaces). 409 `call.media_busy`: a " +
         "step of this session is still running. 409 `call.media_replaced`: this person's newer device took the call, " +
-        "so this one stops. 409 `call.media_full`: the call can't take more people.",
+        "so this one stops. 403 `call.not_in`: they left, or were taken out, or nothing was heard of it for minutes " +
+        "(`params.dropped`). 409 `call.media_full`: the call can't take more people.",
       request: { params: CallParams, body: body(CallMediaRequest) },
       responses: { 200: json(CallMediaResponse), ...errors, ...tooMany },
     }),
@@ -306,8 +319,40 @@ export function callRoutes(deps: AppDeps) {
     },
   );
 
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/calls/{callId}/leave",
+      tags,
+      security,
+      summary: "Leave the call (it ends with its last person, a direct one when either of its two hangs up)",
+      request: {
+        params: CallParams,
+        query: z.object({
+          ago: z.coerce.number().int().min(0).max(86_400_000).optional().openapi({
+            description:
+              "Told again after no answer: how long ago the first was sent, in milliseconds. A seat taken since stays.",
+          }),
+          failed: z.stringbool().optional().openapi({
+            description:
+              "The app couldn't join or stay connected and gives the seat back. Nobody hung up, so a direct call goes on for who is left in it.",
+          }),
+        }),
+      },
+      responses: { ...noContent, ...errors, ...tooMany },
+    }),
+    async (c) => {
+      const { orgId, callId } = c.req.valid("param");
+      const user = c.get("user");
+      if (!(await allowed("leave", user.id, ACTIONS))) return slow(c);
+      const { ago, failed } = c.req.valid("query");
+      await leaveCall(engine(), user.id, orgId, callId, ago, failed);
+      deps.wakeWorkers?.();
+      return c.body(null, 204);
+    },
+  );
+
   for (const [action, run, limit, summary] of [
-    ["leave", leaveCall, ACTIONS, "Leave the call (it ends with its last person)"],
     ["decline", declineCall, ACTIONS, "Decline a call that rings you"],
     ["activity", callActivity, ACTIVITY, "Say you're still there: you spoke, or pressed Stay"],
   ] as const) {
@@ -331,6 +376,29 @@ export function callRoutes(deps: AppDeps) {
       },
     );
   }
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/organizations/{orgId}/calls/{callId}/agent-call",
+      tags,
+      security,
+      summary: "Don't call me for this: no agent calls you again about what this call was for",
+      description:
+        "For the person an agent called. A new call you ask for still rings. The messages of the call say so in " +
+        "`meta.agentCall`, and `agent_call.updated` tells the other devices.",
+      request: { params: CallParams, body: body(AgentCallClosed) },
+      responses: { ...noContent, ...errors, ...tooMany },
+    }),
+    async (c) => {
+      const { orgId, callId } = c.req.valid("param");
+      const user = c.get("user");
+      if (!(await allowed("agent-call", user.id, ACTIONS))) return slow(c);
+      const { closed } = c.req.valid("json");
+      await closeAgentCall({ db: deps.db, pubsub: deps.adapters.pubsub }, user.id, orgId, callId, closed);
+      return c.body(null, 204);
+    },
+  );
 
   app.openapi(
     createRoute({
@@ -593,7 +661,7 @@ export function callRoutes(deps: AppDeps) {
       const user = c.get("user");
       if (!(await allowed("read", user.id, READS))) return slow(c);
       await requireMember(user.id, orgId);
-      return c.json(await engine().voice.voices(orgId), 200);
+      return c.json(await (await engineOn(orgId)).voice.voices(orgId), 200);
     },
   );
 
@@ -620,7 +688,7 @@ export function callRoutes(deps: AppDeps) {
       const user = c.get("user");
       if (!(await allowed("read", user.id, READS))) return slow(c);
       await requireMember(user.id, orgId);
-      const sample = await engine().voice.preview(orgId, voiceId, lang, pace);
+      const sample = await (await engineOn(orgId)).voice.preview(orgId, voiceId, lang, pace);
       if (!sample) throw new NotFoundError("No such voice", "call.voice_not_found");
       return new Response(sample.body, {
         headers: { "content-type": sample.contentType, "cache-control": "private, max-age=86400" },

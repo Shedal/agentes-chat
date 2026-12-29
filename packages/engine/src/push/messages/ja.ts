@@ -17,6 +17,7 @@ export const strings: Partial<PushStrings> = {
   callIncomingBody: "タップして応答",
   callMissedTitle: (a) => `${a}からの不在着信`,
   callMissedBody: "タップして折り返す",
+  callUrgent: (reason) => `緊急：${reason}`,
   missionStoppedTitle: "ミッションが止まりました",
   routineFailedTitle: "ルーティンが完了しませんでした",
   runFailedTitle: (a) => `${a} が作業を完了できませんでした`,
@@ -31,6 +32,7 @@ export const strings: Partial<PushStrings> = {
   routineStalledBody: (c) => `${c} が戻ると実行されます。`,
   routinesStalledTitle: (n) => `${n}件のルーティンがコンピューターを待っています`,
   routinesStalledBody: (c) => `${c} が戻ると実行されます。`,
+  routinesWaitingPlanTitle: (n) => `${n}件のルーティンがプランのリセットを待っています`,
   routineWaitingPlanTitle: "ルーティンがプランのリセットを待っています",
   routineWaitingPlanBody: "プランがリセットされると実行されます。",
   planResetUnknownTitle: (p) => `${p} から上限のリセット時刻が届いていません`,
@@ -108,13 +110,15 @@ export const strings: Partial<PushStrings> = {
     f ? `${a} があなたの ${d} で ${f} を求めています` : `${a} があなたの ${d} でフォルダを求めています`,
   deviceFolderBody: "そのコンピューターのアプリで許可してください。",
   adminAskTitle: (a, what, l) =>
-    what === "voice"
-      ? `${a} がボイスメッセージをオンにするよう求めています`
-      : what === "channel_agent"
-        ? `${a} が #${l} にエージェントを追加するよう求めています`
-        : what === "create_agents"
-          ? `${a} がエージェントを作成できるよう求めています`
-          : `${a} がルーティン用の ${l} Webhook の設定を求めています`,
+    what === "agent_ai"
+      ? `${a}さんが、今答えられない${l}にAIを用意するよう依頼しています`
+      : what === "voice"
+        ? `${a} がボイスメッセージをオンにするよう求めています`
+        : what === "channel_agent"
+          ? `${a} が #${l} にエージェントを追加するよう求めています`
+          : what === "create_agents"
+            ? `${a} がエージェントを作成できるよう求めています`
+            : `${a} がルーティン用の ${l} Webhook の設定を求めています`,
   deviceWaitingTitle: (p, d) => `${p} のエージェントがあなたの ${d} を待っています`,
   deviceWaitingBody: "戻ったら始まります。",
   teamWeekReady: "チームの1週間のまとめができました",

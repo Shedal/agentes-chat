@@ -12,8 +12,10 @@ export type MeetingPlatform = "meet" | "teams";
 /**
  * `recording`: whether it can film calls (absent: no). `meetings.guest`: the platforms it can seat the right hand on as
  * a guest now (absent: none). `ownAiOrgs`: the workspaces whose agents think on their own AI in calls (absent: none).
+ * `agentCallOrgs`: the ones of those whose agents may call a person (absent: none).
  * `guests`: its agents can forget what they heard (`VoiceAgentNow.fresh`), so someone from outside a direct
- * conversation may be brought into its call (absent: no).
+ * conversation may be brought into its call (absent: no). `rejoins`: with calls off, a call going on still takes people
+ * in (absent: no). `outdated`: calls are off only because this server is older than the service takes (absent: no).
  */
 export type VoiceServiceConfig = {
   calls: "off" | "on";
@@ -21,7 +23,10 @@ export type VoiceServiceConfig = {
   recording?: "on" | "off";
   meetings?: { guest: MeetingPlatform[] };
   ownAiOrgs?: "all" | string[];
+  agentCallOrgs?: "all" | string[];
   guests?: boolean;
+  rejoins?: boolean;
+  outdated?: boolean;
 };
 
 /**
@@ -144,6 +149,8 @@ export type MediaResponse =
 export type MediaInput = {
   identity: string;
   name: string;
+  /** A person's app language, sent with their `open`: they are heard and answered in it. An older service ignores it. */
+  locale?: string;
   publish: { audio: boolean; video: boolean; screen: boolean };
   request: MediaRequest;
 };
@@ -222,6 +229,10 @@ export interface VoiceService {
   config(): Promise<VoiceServiceConfig>;
   /** Opens the call's room; calling it again for the same call is a no-op. */
   createCall(input: { callId: string; orgId: string; kind: "dm" | "channel"; title: string }): Promise<void>;
+  /**
+   * A join to the call's room, which may still be on its way (`createCall` not answered yet). The service opens it, or
+   * answers 404: core then asks for the room again and once more for the join, so that 404 must not end the call.
+   */
   token(
     orgId: string,
     callId: string,
@@ -312,6 +323,8 @@ export function createVoiceService(options: {
   url?: string;
   token?: string;
   fetch?: typeof fetch;
+  /** Told of each request the service didn't answer, or answered with a 5xx, once its tries are over (`status` 0: none). */
+  onFailure?: (failure: { method: string; path: string; status: number; ms: number; error?: string }) => void;
 }): VoiceService | null {
   if (!options.url || !options.token) return null;
   const base = withoutTrailingSlashes(options.url);
@@ -324,6 +337,9 @@ export function createVoiceService(options: {
     const headers: Record<string, string> = { authorization: `Bearer ${token}` };
     if (init.orgId) headers["x-agentes-org"] = init.orgId;
     if (init.body !== undefined) headers["content-type"] = "application/json";
+    const started = Date.now();
+    const failed = (status: number, error?: string) =>
+      options.onFailure?.({ method, path, status, ms: Date.now() - started, ...(error ? { error } : {}) });
     for (let attempt = 0; ; attempt++) {
       let res: Response | null = null;
       try {
@@ -338,12 +354,14 @@ export function createVoiceService(options: {
           await jitter();
           continue;
         }
+        failed(0, (err as Error).message);
         throw new VoiceServiceError(`voice service unreachable: ${(err as Error).message}`, 0);
       }
       if (res.status >= 500 && attempt === 0 && retry) {
         await jitter();
         continue;
       }
+      if (res.status >= 500) failed(res.status);
       return res;
     }
   }

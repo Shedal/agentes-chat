@@ -1,6 +1,8 @@
 import type { ApiClient, MessageCard } from "@agenteschat/client";
+import { emailFolder } from "@agenteschat/client/lib/agent-email";
 import { messagePath } from "@agenteschat/client/lib/message-links";
 import { isSurfaceLinkResult } from "@agenteschat/client/lib/surface-links";
+import { webPathOpens } from "@/lib/store-rules";
 import { liveActivityTargetOf } from "../live-activity/props";
 import { isSafeId } from "../shared/logic";
 import { chatHref, IMPROVEMENTS_HREF, notificationHref } from "./logic";
@@ -20,9 +22,14 @@ import { workspaceOnScreen } from "./on-screen";
 /** Where a web address opens: an app path, the web page in the browser, or null when it isn't the web's. */
 export type AppLink = { href: string } | { web: string } | null;
 
-/** Settings sections the app has, by the web's section id (apps/web/src/pages/settings-sections.ts). */
+/**
+ * Settings sections the app has and the system opens it at, by the web's section id
+ * (apps/web/src/pages/settings-sections.ts). Plan and billing isn't one: the billing service sends the browser back to
+ * its address, which stays the website's.
+ */
 export const SETTINGS_SCREENS: Record<string, string> = {
   account: "/me/account",
+  appearance: "/me/appearance",
   notifications: "/me/notifications",
   links: "/me/linked-accounts",
   apps: "/settings/apps",
@@ -82,6 +89,9 @@ function queryOf(query: string): Record<string, string> {
   return out;
 }
 
+/** The folder an email conversation was opened from, when its link says one. */
+const mailFolder = (q: Record<string, string>) => (emailFolder(q.folder) ? `&folder=${q.folder}` : "");
+
 /** Inside a workspace (`/org/<id>/…`): the app's screen, or null when the app has none. */
 function workspaceScreen(rest: string[], q: Record<string, string>): Record<string, string | null> | string | null {
   const [page = "", id, sub] = rest;
@@ -114,8 +124,9 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
       if (!sub && q.tab === "usage") return `/agent-usage/${id}`;
       // Its email, or one conversation of it (`mail`, ADR 0333).
       if (!sub && q.tab === "email")
-        return isSafeId(q.mail) ? `/agent-email-thread/${id}?thread=${q.mail}` : `/agent-email/${id}`;
-      return sub === "memory" ? `/memory?agent=${id}` : `/agent/${id}`;
+        return isSafeId(q.mail) ? `/agent-email-thread/${id}?thread=${q.mail}${mailFolder(q)}` : `/agent-email/${id}`;
+      if (sub !== "memory") return `/agent/${id}`;
+      return isSafeId(q.item) ? `/memory/${q.item}?agent=${id}` : `/memory?agent=${id}`;
     case "approvals":
       return open ? `/approval/${open}` : "/activity";
     case "notifications":
@@ -155,7 +166,7 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
       // IA e uso, on the tab the link names (Contas without one, as on the web), or a person's own month.
       if (id === "usage") {
         if (isSafeId(q.person)) return `/person-usage/${q.person}`;
-        if (q.tab === "usage") return "/usage";
+        if (q.tab === "usage") return q.by === "departments" ? "/usage?view=departments" : "/usage";
         if (q.tab === "agents" || q.tab === "people") return `/usage?view=${q.tab}`;
       }
       // A join request's Approve/Refuse in its email: that request, on top of the requests (Convites on the web now).
@@ -176,6 +187,10 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
       if (id === "access" && isSafeId(q.agent)) return `/settings/access/${q.agent}`;
       // The app store over Apps (ADR 0016, addendum of 2026-12-13): the phone's own store screen.
       if (id === "connectors" && q.apps === "store") return "/connectors/store";
+      // From inside the app, the app's own page, but on the iPhone. `EXPO_OS` is the build's `Platform.OS`: nothing here
+      // needs React Native.
+      if (id === "billing")
+        return webPathOpens("/settings/billing", process.env.EXPO_OS ?? "") ? "/settings/billing" : null;
       return SETTINGS_SCREENS[id] ?? null;
     default:
       return null;

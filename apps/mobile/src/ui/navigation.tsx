@@ -6,6 +6,7 @@ import {
   type NativeStackNavigationOptions,
   type Theme as NavigationTheme,
   Stack,
+  // biome-ignore lint/style/noRestrictedImports: `LandOn` sends the person on, also as the app starts there
   useFocusEffect,
   useNavigation,
   useRoute,
@@ -14,7 +15,6 @@ import {
   createContext,
   type ReactNode,
   useCallback,
-  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -23,11 +23,20 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, type ScrollEvent, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { isStill, landsOnRoot, overTabs, STILL_PARAM, withConversationUnder } from "@/features/links/landing";
+import { callPageCloses, callPageTakes } from "@/features/calls/page";
+import {
+  isStill,
+  landsOnRoot,
+  overTabs,
+  STILL_PARAM,
+  type StackRoute,
+  withConversationUnder,
+  withScreenUnder,
+} from "@/features/links/landing";
 import { goesTo } from "@/features/links/place-asked";
-import { androidStackProps, needsHeaderBlur, pushAnimation, pushOnce } from "@/lib/nav";
+import { needsHeaderBlur, pushAnimation, pushOnce } from "@/lib/nav";
 import { withAlpha } from "./palette";
 import { useTheme } from "./theme";
 
@@ -40,7 +49,7 @@ import { useTheme } from "./theme";
 const legacyBlur = needsHeaderBlur(Platform.OS, Platform.Version);
 const ANDROID = Platform.OS === "android";
 
-/** One main stack's first tab focus, shared by its screen options and the header's scroll tint. */
+/** Whether the tabs were ever on screen, for the options of what is pushed over them (`androidStackProps`). */
 export const AndroidTabsShown = createContext<{ current: boolean } | null>(null);
 
 /**
@@ -52,10 +61,14 @@ export function barTitleStyle(color: string): NativeStackNavigationOptions["head
   return ANDROID ? { color, fontFamily: "sans-serif", fontWeight: "400", fontSize: 22 } : { color };
 }
 
-/** One of the router's ways to a screen, which says so when the screen is a place (`onPlaceAsked`). */
+/**
+ * One of the router's ways to a screen, which says so when the screen is a place (`onPlaceAsked`). A call asked for
+ * with the call page up shows in that page: there is never a second one.
+ */
 const going =
   <A extends [href: Href, ...rest: unknown[]]>(go: (...args: A) => void) =>
   (...args: A) => {
+    if (callPageTakes(args[0])) return;
     goesTo(args[0] as string | { pathname?: string });
     go(...args);
   };
@@ -272,6 +285,7 @@ export function landOn(href: Href) {
 export function closeToHome(): boolean {
   try {
     if (!router.canDismiss()) return false;
+    callPageCloses();
     router.dismissTo("/");
     return true;
   } catch {
@@ -287,25 +301,41 @@ export function LandOn({ href }: { href: Href }) {
 }
 
 /**
- * A thread's screen puts its conversation under it when it came from anywhere else (`withConversationUnder`), once:
- * the stack is reset with the same routes and that one more, so nothing on screen moves or loads again. `threadId`
- * null (not a thread, or not known yet to be one a conversation holds): nothing yet.
+ * Puts a screen under this one, once `put` gives the stack with it (null: nothing yet, or it is there): the stack is
+ * reset with the same routes and that one more, so nothing on screen moves or loads again.
  */
-export function useConversationUnder(channelId: string, threadId: string | null) {
+function usePutUnder(put: ((routes: readonly StackRoute[], key: string) => object[] | null) | null) {
   const navigation = useNavigation();
   const route = useRoute();
   const done = useRef(false);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as soon as it is a thread
+  const ready = put !== null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as soon as it is known
   useEffect(() => {
-    if (!threadId || done.current) return;
+    if (!put || done.current) return;
     done.current = true;
     const state = navigation.getState();
-    const routes = state && withConversationUnder(state.routes, route.key, channelId, threadId);
+    const routes = state && put(state.routes, route.key);
     if (!routes) return;
     // No `stale: false`: the navigator gives the new route its key and keeps the others as they are.
     navigation.dispatch({ type: "RESET", payload: { index: state.index + 1, routes } });
-  }, [threadId]);
+  }, [ready]);
 }
+
+/**
+ * A thread's screen puts its conversation under it when it came from anywhere else (`withConversationUnder`).
+ * `threadId` null: not a thread, or not known yet to be one a conversation holds.
+ */
+export const useConversationUnder = (channelId: string, threadId: string | null) =>
+  usePutUnder(threadId ? (routes, key) => withConversationUnder(routes, key, channelId, threadId) : null);
+
+/**
+ * A screen opened by a link or a push puts its list under it (`name`, of the same `id`), as if it was opened from
+ * there. `params` null: not known yet which list it belongs to.
+ */
+export const useListUnder = (name: string, params: { id: string; [key: string]: string } | null) =>
+  usePutUnder(
+    params ? (routes, key) => withScreenUnder(routes, key, { name, params }, (below) => below?.id === params.id) : null,
+  );
 
 /**
  * Whether the tabs are right under this screen, so its way back is a list's. Read as the screen opens: what stands under
@@ -362,54 +392,6 @@ export const coverBarOptions: NativeStackNavigationOptions = {
  * effect under it.
  */
 export const chatBarOptions: NativeStackNavigationOptions = Platform.OS === "ios" ? coverBarOptions : {};
-
-/**
- * A pushed screen's opaque bar on Android once its page scrolls under it: the bars' tone (`colors.chrome`, Material 3's
- * container color on scroll), and its resting color again back at the top. Returns the page's scroll view's `onScroll`:
- * nothing on iOS, where the system's bar does this itself, nor with `on` false (a page in a pane, ADR 0212, whose bar
- * is the pane's). The tone goes in the header's native props, which win over the color the screen's `PushedHeader`
- * sets, so a bar whose options change while the page is scrolled (its word that saves turning on) keeps it; a screen of
- * a sheet's navigator has no such bar and is left alone.
- */
-export function useScrolledBar(on = true): ((e: ScrollEvent) => void) | undefined {
-  const navigation = useNavigation();
-  const route = useRoute();
-  const { colors } = useTheme();
-  const tabsShown = useContext(AndroidTabsShown);
-  const scrolled = useRef(false);
-  const tone = colors.chrome;
-  const paint = useCallback(
-    (now: boolean) => {
-      const state = navigation.getState();
-      if (state?.type !== "stack") return;
-      const options: NativeStackNavigationOptions = {
-        // setOptions replaces the whole native props object, including the layer below the page.
-        unstable_nativeProps: androidStackProps(
-          Boolean(tabsShown?.current),
-          state.routes,
-          route,
-          now ? tone : undefined,
-        ),
-      };
-      navigation.setOptions(options);
-    },
-    [navigation, route, tabsShown, tone],
-  );
-  // The theme changing while the page is scrolled: the bar takes the new theme's tone.
-  useEffect(() => {
-    if (scrolled.current) paint(true);
-  }, [paint]);
-  const onScroll = useCallback(
-    (e: ScrollEvent) => {
-      const now = e.nativeEvent.contentOffset.y > 0;
-      if (now === scrolled.current) return;
-      scrolled.current = now;
-      paint(now);
-    },
-    [paint],
-  );
-  return ANDROID && on ? onScroll : undefined;
-}
 
 /** From this navigation inset on, the system's bar is three-button navigation's (48dp), not gesture navigation's handle. */
 const THREE_BUTTON_NAV = 40;

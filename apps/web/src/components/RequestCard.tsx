@@ -1,6 +1,7 @@
 import type { Agent } from "@agenteschat/client";
 import { askKindWords } from "@agenteschat/client/lib/approval-words";
 import { choiceOfKey } from "@agenteschat/client/lib/choices";
+import { plainLine } from "@agenteschat/client/lib/markdown";
 import {
   Button,
   ButtonTint,
@@ -306,7 +307,7 @@ export function RequestCard({
   body,
   actions,
   end,
-  what,
+  what: whatProp,
   onSubmit,
   muted = false,
   locked = false,
@@ -401,6 +402,8 @@ export function RequestCard({
   const look = useContext(MessageLookContext);
   const root = useRef<HTMLDivElement>(null);
   const agentId = agent?.id ?? "";
+  // With no title of its own it is the agent's formatted words: the bar and the stub say them without their marks.
+  const what = heading ? whatProp : plainLine(whatProp);
   const ended = Boolean(over) || Boolean(answer);
   // Nothing waits on the viewer once it is decided.
   const mine = waitsOnMe && !ended;
@@ -953,7 +956,8 @@ export function RequestDone({
 /**
  * A request still waiting, as the same event pill it becomes once decided (`RequestDone`): its words in ink, and
  * - waiting for the viewer (`mine`): the pulsing pixel square (`WaitMark`) and what it asks for as the `primary`
- *   `EventPillAction` ("Connect", "Continue now"), the other actions plain after it;
+ *   `EventPillAction` ("Connect", "Continue now"), the other actions plain after it, a side offer ("Use another AI")
+ *   plain too: the line stays as tall as its words;
  * - waiting for someone else (or for something, a computer): a quiet icon and no primary action.
  * Its words stay one sentence: a why, what a proposal gives or a command go under the frame (`below`), or behind
  * "See details" (`more`). Never a card inside it.
@@ -971,7 +975,7 @@ export function RequestOpen({
   className,
   ...rest
 }: Omit<HTMLAttributes<HTMLDivElement>, "children"> & {
-  /** It waits for the viewer: the pulsing mark, and its main action is `primary`. */
+  /** It waits for the viewer: the pulsing mark, and its main action is `primary` unless it is a side offer. */
   mine: boolean;
   /** The quiet mark while it waits for someone else; `"square"`: the waiting square, still. */
   icon?: IconName | "square";
@@ -1031,7 +1035,9 @@ export function RequestOpen({
 /**
  * A card that says one thing and offers its way out, with no request behind it (a plan to pick, an AI to connect, a
  * screen to open): the request card's surface with a title and its detail behind the ⓘ beside it, or the agent's own
- * words leading it (`lead`), one sentence, and the footer's buttons, the main one first.
+ * words leading it (`lead`), one sentence, and the footer's buttons, the main one first. With one of the three alone
+ * the buttons end its line while they fit beside it, else they go under it (`.rq__line`). With none the card is as wide
+ * as its buttons.
  */
 export function RequestNote({
   title,
@@ -1058,9 +1064,8 @@ export function RequestNote({
   details?: ReactNode;
 }) {
   const { t } = useTranslation();
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: a labelled group inside a message, not a fieldset
-    <div className="rq rq--note ac-msgcard" role="group" aria-label={label}>
+  const words = (
+    <>
       {title && (
         <p className="rq__title">
           <span className="ac-hintline">
@@ -1071,8 +1076,25 @@ export function RequestNote({
       )}
       {lead && <p className="rq__lead">{inlineWords(lead, "rq")}</p>}
       {children && <p className="rq__note">{children}</p>}
-      {details && <div className="rq__details">{details}</div>}
-      {actions && <RequestFoot>{actions}</RequestFoot>}
+    </>
+  );
+  const foot = actions && <RequestFoot>{actions}</RequestFoot>;
+  const oneLine = foot && !details && [title, lead, children].filter(Boolean).length === 1;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a labelled group inside a message, not a fieldset
+    <div className="rq rq--note ac-msgcard" role="group" aria-label={label}>
+      {oneLine ? (
+        <div className="rq__line ac-actline ac-actline--middle">
+          {words}
+          {foot}
+        </div>
+      ) : (
+        <>
+          {words}
+          {details && <div className="rq__details">{details}</div>}
+          {foot}
+        </>
+      )}
     </div>
   );
 }

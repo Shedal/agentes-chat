@@ -64,6 +64,8 @@ describe("loadConfig", () => {
     expect(config.PUBLIC_URL).toBe("http://localhost:3000");
     expect(config.EXTRA_TRUSTED_ORIGINS).toBeUndefined();
     expect(loadConfig(valid).DRIVE_PUBLIC_URL).toBeUndefined();
+    expect(loadConfig(valid).CONTENT_REPORT_EMAIL).toBeUndefined();
+    expect(() => loadConfig({ ...valid, CONTENT_REPORT_EMAIL: "nobody" })).toThrow(/CONTENT_REPORT_EMAIL/);
     for (const url of [
       "https://example.com/app",
       "https://name@example.com",
@@ -229,7 +231,9 @@ describe("loadConfig", () => {
       webhookSecret: "test-secret-not-real",
       domain: "agents.example.com",
       onlyOrgs: null,
+      newAddresses: true,
       ownDomainOrgs: [],
+      signatureOrgs: [],
     });
     expect(redactConfig(on).AGENT_MAIL_API_KEY).toBe("********");
     expect(redactConfig(on).AGENT_MAIL_WEBHOOK_SECRET).toBe("********");
@@ -245,10 +249,15 @@ describe("loadConfig", () => {
     const some = loadConfig({ ...valid, ...mail, AGENT_MAIL_ONLY_ORGS: ` ${one.toUpperCase()}, ${two} ` });
     expect(agentMailOf(some)?.onlyOrgs).toEqual([one, two]);
     expect(() => loadConfig({ ...valid, ...mail, AGENT_MAIL_ONLY_ORGS: "acme" })).toThrow(/AGENT_MAIL_ONLY_ORGS/);
+    expect(agentMailOf(loadConfig({ ...valid, ...mail, AGENT_MAIL_NEW_ADDRESSES: "off" }))?.newAddresses).toBe(false);
     const own = (list: string) => loadConfig({ ...valid, ...mail, AGENT_MAIL_OWN_DOMAIN_ORGS: list });
     expect(agentMailOf(own(` ${one.toUpperCase()}, ${two} `))?.ownDomainOrgs).toEqual([one, two]);
     expect(agentMailOf(own("*"))?.ownDomainOrgs).toBeNull();
     expect(() => own("acme")).toThrow(/AGENT_MAIL_OWN_DOMAIN_ORGS/);
+    const signs = (list: string) => loadConfig({ ...valid, ...mail, AGENT_MAIL_SIGNATURE_ORGS: list });
+    expect(agentMailOf(signs(one))?.signatureOrgs).toEqual([one]);
+    expect(agentMailOf(signs("*"))?.signatureOrgs).toBeNull();
+    expect(() => signs("acme")).toThrow(/AGENT_MAIL_SIGNATURE_ORGS/);
     // Alone it turns nothing on, and it is no half of a set.
     expect(agentMailOf(loadConfig({ ...valid, AGENT_MAIL_ONLY_ORGS: one }))).toBeNull();
   });
@@ -271,6 +280,14 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...valid, ...voice, OPERATOR_API_TOKEN: voice.VOICE_BRIDGE_TOKEN })).toThrow(
       /VOICE_BRIDGE_TOKEN must differ from OPERATOR_API_TOKEN/,
     );
+  });
+
+  test("agentes.chat's voice service: its own address by default, over https alone, and off when set empty", () => {
+    expect(loadConfig(valid).CALLS_SERVICE_URL).toBe("https://calls.agentes.chat");
+    expect(loadConfig({ ...valid, CALLS_SERVICE_URL: "" }).CALLS_SERVICE_URL).toBe("");
+    expect(() => loadConfig({ ...valid, CALLS_SERVICE_URL: "http://calls.example.com" })).toThrow("CALLS_SERVICE_URL");
+    // Anywhere else empty still means the default.
+    expect(loadConfig({ ...valid, PUSH_SENDER: "" }).PUSH_SENDER).toBe("auto");
   });
 
   test("calls' reply model: all four settings or none, its prices two numbers", () => {

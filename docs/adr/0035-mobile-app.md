@@ -1,6 +1,6 @@
 # 0035. Mobile app: Expo + React Native with shared logic
 
-- Status: Accepted. Amended 2026-10-30 by ADR 0088 (§5: deleting an account takes proof that it's you and reads a preflight first, the web deletes accounts too, and the account's own workspaces close for 7 days), and 2026-10-31 by ADR 0088 (§5: the proof is a code emailed to the person)
+- Status: Accepted. Amended 2026-10-30 by ADR 0088 (§5: deleting an account takes proof that it's you and reads a preflight first, the web deletes accounts too, and the account's own workspaces close for 7 days), and 2026-10-31 by ADR 0088 (§5: the proof is a code emailed to the person), and 2026-12-27 by ADR 0339 (the look: one for both systems, where the addenda from 2026-11-17 on drew each system's own; what they say of the system's switches, alerts, menus, scrolling, icons and way back stays)
 - Date: 2026-10-17
 - Extends: ADR 0007 (keys never reach clients), the in-app notifications (`packages/engine/src/notifications.ts`)
 
@@ -659,7 +659,8 @@ places under it as icons alone. Here that field is the search.
 - **The field** is Liquid Glass on iOS 26, the rows passing behind its upper edge, and elsewhere the message field's own
   fill, edge and shadow. At its end stands the face of who is at work, in the aura that says so (it opens that work, or
   the task manager when there are several), then "+", the one mark in the ink. The "+" does what the place in front
-  makes: a file in the Drive, an agent in Agentes, the app's "New" in the others.
+  makes: a file in the Drive, an agent in Agentes, the app's "New" in the others. Since ADR 0339 §3 what there is to
+  choose from opens in the field's own glass, where it was a sheet.
 - **The search opens where the thumb is.** A tap on the field opens it over whatever place is in front: the field rides
   the keyboard point for point and the page comes in as it goes. The place under it is never drawn again, and is there
   as it was when the search closes. The "+" turns into the one ×: it empties the words while they are being typed, and
@@ -816,3 +817,23 @@ Code: `src/features/launch/{LaunchSplash.tsx,Opening.tsx,logic.ts,fold.ts}`, `sr
 `src/ui/{PullDown.tsx,pull-down.ts,pull-stage.ts,list-events.ts,LargeTitleScreen.tsx}`, `modules/app-perf`; tests
 `apps/mobile/test/pixel-sky.test.ts`, `pull-down.test.tsx`, `features/{launch,pull-agent,pull}.test.ts`,
 `features/launch-splash.test.tsx`.
+
+## Addendum (2026-12-29): a screen on its way out keeps the bar it had on Android
+
+Leaving a form with something written in it, by Save or by Discard, closed the app on Android: "The specified child
+already has a parent" once more, this time from the bar (`ScreenStackHeaderConfig.onUpdate`). Such a form holds itself
+(`useHoldScreen`), and the navigator gives a held screen's bar one prop of its own (`disableBackButtonMenu`, which only
+the iPhone reads). Letting the screen go changes it one commit before the pop, and one frame mounts both. Since the
+addendum of 2026-12-22 on Android's way into a screen, what leaves is held right before that mount, and so is what
+stands in its bar: the changed bar then took its views out and put them back, which Android refuses of a view held for
+an exit.
+
+- **A screen on its way out keeps the bar it had**, and so does every bar of a stack inside it. Our react-native-screens
+  patch skips the change, as react-native-screens#3777 proposes. The screen under it sets its own.
+- **Proof on the emulator.** `app/preview/pop` also leaves a held screen with something of ours in its bar, 12 times in
+  each theme. The app of before closed at the first of them in both, and the patched one gets to "pop-end".
+
+Web: its bars are the page's own.
+
+Code: `patches/react-native-screens`, `src/features/shared/hold-screen.ts`, `app/preview/pop`,
+`src/features/preview/pop.ts`.

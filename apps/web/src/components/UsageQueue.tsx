@@ -21,6 +21,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { AiWayOutButton } from "@/components/AiWayOut";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { OpensAgent } from "@/components/OpensAgent";
 import { useOrg } from "@/components/org-context";
@@ -173,6 +174,11 @@ export function UsageQueueDialog({
           <LoadingList count={3} />
         )}
       </DialogBody>
+      {queue && !queue.mayStopAll && queue.reason === "plan" && tab === "queued" && waiting > 0 && (
+        <DialogFooter>
+          <AiWayOutButton agentId={agentId} size="md" />
+        </DialogFooter>
+      )}
       {queue?.mayStopAll && tab === "queued" && waiting > 0 && (
         <DialogFooter
           bar
@@ -258,7 +264,11 @@ function WaitingRows({ queue, now, onLeave }: { queue: UsageQueue; now: number; 
                 {row.state === "answering" ? (
                   <span className="uq__now">{t("usageQueue.answering")}</span>
                 ) : row.mayStop ? (
-                  <DontRunButton runId={row.runId} may />
+                  <DontRunButton
+                    runId={row.runId}
+                    may
+                    routine={row.kind === "routine" ? { title: row.title, agentId: queue.agentId } : undefined}
+                  />
                 ) : null}
               </span>
             </li>

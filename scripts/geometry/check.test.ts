@@ -225,6 +225,10 @@ describe("geometry check", () => {
     expect(fixture).toContain("good-menuitem--foot");
     // A chip field grown to a second line of tokens is still the stack's height on its first.
     expect(fixture).toContain("good-fieldwidth--grown");
+    // A field that grows with its words is no measure of the others.
+    expect(fixture).toContain("good-fieldwidth--grows");
+    // A picture picker's tiles have their pictures' shape, in a form's stack and with an icon in one's place.
+    for (const twin of ["good-fieldwidth--tiles", "good-square--tile"]) expect(fixture).toContain(twin);
     for (const rule of SELF_TESTED) {
       expect(fixture).toContain(`bad-${rule}`);
       expect(fixture).toContain(`good-${rule}`);

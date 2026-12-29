@@ -3,21 +3,22 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { LearnedSkill, PlanUsage, Run } from "@agenteschat/client";
+import { ApiError, type LearnedSkill, type PlanUsage, type Run } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import {
   agentSearch,
   changedKeys,
   channelsAfter,
+  dropFields,
   isRoutineRun,
   lineChanges,
-  revertKey,
   runMatches,
   type Saved,
 } from "@/lib/agent-edit";
 import { ADA_ID, createFakeApi, ENG_ID, GENERAL_ID, LODI_ID, NOW, ORG_ID, seedState, withRightHand } from "./fake-api";
+import { giveAdaApps } from "./fakes/agent-apps";
 import { hintOf, shownText } from "./hint";
-import { renderApp, screen, settle } from "./render";
+import { addAgentApp, agentAppRow, openAgentApp, renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -318,8 +319,8 @@ describe("agent page: its usage (ADR 0063)", () => {
       "97% na conta que os seus agentes dividem",
       "2,6% pela API",
     ]);
-    // Of Ada's $62 in the overview, $0.80 was paid separately by API key.
-    expect(month.textContent).toContain("Pelo preço da API, seria ≈ US$\u00a061,20.");
+    // The plan has no price; what the API key charged is with its account, below.
+    expect(month.textContent).not.toContain("US$");
     expect(within(month).getByRole("img", { name: /^Tokens por dia em / })).toBeTruthy();
     const now = screen().getByRole("region", { name: "Agora" });
     expect(now.textContent).toContain("A conta que os seus agentes dividem");
@@ -335,7 +336,7 @@ describe("agent page: its usage (ADR 0063)", () => {
     // It informs: changing the account is "Quem pensa"'s. Its one button is the ⓘ.
     expect(within(now).getAllByRole("button")).toEqual([hintOf("Agora", now).button]);
     const sources = screen().getByRole("region", { name: "Por conta, este mês" });
-    expect(sources.textContent).toContain("≈ US$\u00a061,20 pelo preço da API");
+    expect(sources.textContent).toContain("97% do mês");
     expect(sources.textContent).toContain("US$\u00a00,80 pagos");
   });
 
@@ -452,50 +453,174 @@ describe("agent page: quick edits on the overview", () => {
     return state;
   };
 
-  test("Aplicativos: a level changes right there, saved at once, and the toast's Desfazer puts it back", async () => {
+  const level = (name: string) => agentAppRow(name)?.querySelector(".ac-setrow__value")?.textContent;
+
+  test("Aplicativos: the Apps tab's own rows, in its order, then the built-in tools", async () => {
+    const api = createFakeApi(seedState());
+    await giveAdaApps(api, "normal");
+    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api });
+    await settle(10);
+    const rows = () =>
+      [...screen().getByRole("region", { name: "Aplicativos" }).querySelectorAll(".ac-setrow--mark")].map(
+        (r) => r.textContent,
+      );
+    const overview = rows();
+    expect(within(screen().getByRole("region", { name: "Aplicativos" })).queryByRole("radiogroup")).toBeNull();
+    await openTab(/^Aplicativos/);
+    await settle(4);
+    expect(rows().length).toBeGreaterThan(4);
+    expect(overview).toEqual([...rows(), agentAppRow("Ferramentas nativas")?.textContent ?? ""]);
+  });
+
+  test("Aplicativos: a level picked in the app's dialog is saved at once, Desfazer takes it back, Pronto only closes", async () => {
     const state = await withGitHub();
-    const apps = screen().getByRole("region", { name: "Aplicativos" });
-    const github = () => within(apps).getByRole("radiogroup", { name: "Nível em GitHub" });
-    expect(chosen(github())).toBe("Ler e escrever");
-    await click(within(github()).getByRole("radio", { name: "Ler" }));
+    expect(level("GitHub")).toBe("Ler e escrever");
+    const dialog = await openAgentApp("GitHub");
+    await click(within(dialog).getByRole("radio", { name: "Ler" }));
     await settle(6);
-    // Saved at once, outside the save bar.
+    expect(writes(state)).toHaveLength(1);
+    expect(screen().getByRole("status").textContent).toContain("Ada agora só lê em GitHub.");
+    await click(within(dialog).getByRole("button", { name: "Pronto" }));
+    // Nothing of it is left waiting behind the dialog, on either tab.
     expect(writes(state)).toHaveLength(1);
     expect(saveBar()).toBeNull();
-    expect(chosen(github())).toBe("Ler");
-    expect(document.body.textContent).toContain("Ada agora só lê em GitHub.");
+    expect(level("GitHub")).toBe("Ler");
+    await openTab(/^Aplicativos/);
+    expect(level("GitHub")).toBe("Ler");
+    // The toast outlives the dialog: its Desfazer puts the level back.
     await click(screen().getByRole("button", { name: "Desfazer" }));
     await settle(6);
     expect(writes(state)).toHaveLength(2);
-    const undone = writes(state)[1]?.args[2] as { connectors: Record<string, boolean> } | undefined;
-    expect(undone?.connectors).toEqual({ "conn-gh": true });
-    expect(chosen(github())).toBe("Ler e escrever");
+    expect(level("GitHub")).toBe("Ler e escrever");
   });
 
-  test("GitHub says under its name which repositories it reaches, and nothing once taken off", async () => {
+  test("a level the server refuses goes back to the one it had, and says so", async () => {
     const state = seedState();
-    state.agentRepos = { [ADA_ID]: ["acme/web", "acme/api"] };
-    await withGitHub(state);
-    const apps = screen().getByRole("region", { name: "Aplicativos" });
-    const github = () => within(apps).getByRole("radiogroup", { name: "Nível em GitHub" });
-    const facts = () => github().closest(".level-row")?.querySelector(".ac-mediarow__meta")?.textContent ?? null;
-    expect(facts()).toBe("2 repositórios");
-    await click(within(github()).getByRole("radio", { name: "Sem acesso" }));
+    const api = createFakeApi(state);
+    await api.access.set(ORG_ID, ADA_ID, {
+      all: false,
+      connectors: { "conn-gh": true },
+      scopes: [],
+      tools: { allow: [], deny: [] },
+    });
+    api.access.set = async () => {
+      throw new ApiError(403, "forbidden", "No");
+    };
+    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api });
+    await settle(8);
+    const dialog = await openAgentApp("GitHub");
+    await click(within(dialog).getByRole("radio", { name: "Sem acesso" }));
     await settle(6);
-    expect(facts()).toBeNull();
+    expect(within(dialog).getByRole("radio", { name: "Ler e escrever" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen().queryByRole("button", { name: "Desfazer" })).toBeNull();
+    expect(screen().getByRole("alert")).toBeTruthy();
   });
 
-  test("an app taken off stays in the list at Sem acesso until the page is left", async () => {
+  test("an app whose tools were picked one by one reads Personalizado, and its dialog has the four choices", async () => {
+    const api = createFakeApi(seedState());
+    await api.access.set(ORG_ID, ADA_ID, {
+      all: false,
+      connectors: { "conn-gh": true },
+      scopes: [],
+      tools: { allow: [], deny: [{ connectionId: "conn-gh", name: "github_merge_pull_request" }] },
+    });
+    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api });
+    await settle(8);
+    expect(level("GitHub")).toBe("Personalizado");
+    const github = await openAgentApp("GitHub");
+    expect(
+      within(github)
+        .getAllByRole("radio")
+        .map((r) => r.textContent),
+    ).toEqual(["Sem acesso", "Ler", "Ler e escrever", "Personalizado"]);
+  });
+
+  test("GitHub's repositories are chosen without leaving the overview", async () => {
     await withGitHub();
-    const apps = screen().getByRole("region", { name: "Aplicativos" });
-    await click(
-      within(within(apps).getByRole("radiogroup", { name: "Nível em GitHub" })).getByRole("radio", {
-        name: "Sem acesso",
-      }),
-    );
+    const github = await openAgentApp("GitHub");
+    await click(within(github).getAllByRole("button", { name: "Escolher" })[0] as HTMLElement);
+    await settle(4);
+    expect(screen().getAllByRole("dialog", { hidden: true })).toHaveLength(2);
+    expect(document.querySelector(".agp-overview")).toBeTruthy();
+  });
+
+  test("an app taken off leaves the list at once, its dialog still open on it to give it back", async () => {
+    await withGitHub();
+    const dialog = await openAgentApp("GitHub");
+    await click(within(dialog).getByRole("radio", { name: "Sem acesso" }));
     await settle(6);
-    expect(chosen(within(apps).getByRole("radiogroup", { name: "Nível em GitHub" }))).toBe("Sem acesso");
-    expect(document.body.textContent).toContain("Ada não usa mais GitHub.");
+    expect(agentAppRow("GitHub")).toBeNull();
+    await click(within(dialog).getByRole("radio", { name: "Ler" }));
+    await settle(6);
+    expect(level("GitHub")).toBe("Ler");
+  });
+
+  test.each(["?tab=access", "?tab=overview"])("managing apps from %s filters until cleared", async (tab) => {
+    const state = seedState();
+    const github = state.connections[0];
+    if (!github) throw new Error("missing GitHub fixture");
+    state.connections.push({
+      ...github,
+      id: "conn-sentry",
+      connector: "sentry",
+      label: "Sentry",
+    });
+    const api = createFakeApi(state);
+    await api.access.set(ORG_ID, ADA_ID, {
+      all: false,
+      connectors: { "conn-gh": true },
+      scopes: [],
+      tools: { allow: [], deny: [] },
+    });
+    const { router } = await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}${tab}`, { api });
+    await settle(8);
+    const apps = screen().getByRole("region", { name: "Aplicativos" });
+    const add = within(apps).getByRole("button", { name: "Adicionar app" });
+    await act(async () => fireEvent.pointerDown(add, { button: 0, ctrlKey: false }));
+    await settle(2);
+    await click(within(screen().getByRole("menu")).getByRole("menuitem", { name: /Adicionar app/ }));
+    expect(screen().getByRole("heading", { name: "Loja de apps" })).toBeTruthy();
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/agents/${ADA_ID}`);
+    await click(screen().getByRole("link", { name: "Gerenciar aplicativos" }));
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/connectors`);
+    const clear = screen().getByRole("button", { name: "Limpar Ada" });
+    expect(screen().getByRole("button", { name: /^GitHub/ })).toBeTruthy();
+    expect(Boolean(screen().queryByRole("button", { name: /^Sentry/ }))).toBe(false);
+
+    await click(screen().getByRole("button", { name: /^GitHub/ }));
+    const githubDialog = screen().getByRole("dialog", { name: "GitHub MCP" });
+    await click(within(githubDialog).getByRole("button", { name: "Fechar" }));
+    expect(Boolean(screen().queryByRole("button", { name: /^Sentry/ }))).toBe(false);
+    await click(clear);
+    expect(screen().queryByRole("button", { name: "Limpar Ada" })).toBeNull();
+    expect(screen().getByRole("button", { name: /^GitHub/ })).toBeTruthy();
+    expect(screen().getByRole("button", { name: /^Sentry/ })).toBeTruthy();
+  });
+
+  test("managing apps from an empty agent opens a scoped list that can be cleared", async () => {
+    await go("?tab=access", seedState({ connections: [] }));
+    const apps = screen().getByRole("region", { name: "Aplicativos" });
+    await click(within(apps).getByRole("link", { name: "Adicionar app" }));
+    await click(screen().getByRole("link", { name: "Gerenciar aplicativos" }));
+    await click(screen().getByRole("button", { name: "Limpar Ada" }));
+    expect(Boolean(screen().queryByRole("button", { name: "Limpar Ada" }))).toBe(false);
+  });
+
+  test("coding app review opens the intended service and keeps the agent scope", async () => {
+    const api = createFakeApi(seedState());
+    const loadCoding = api.code.agentCoding;
+    api.code.agentCoding = async (...args) => ({
+      ...(await loadCoding(...args)),
+      connections: [{ id: "conn-gh", label: "GitHub" }],
+    });
+    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=settings&sec=computer`, { api });
+    await settle(8);
+    await click(screen().getByRole("button", { name: /^App de programação/ }));
+    const coding = screen().getByRole("dialog", { name: "App de programação" });
+    await click(within(coding).getByRole("link", { name: "Revisar acesso" }));
+    const github = screen().getByRole("dialog", { name: "GitHub MCP" });
+    await click(within(github).getByRole("button", { name: "Fechar" }));
+    expect(screen().getByRole("button", { name: "Limpar Ada" })).toBeTruthy();
   });
 
   test("no app yet: one way in, Adicionar app, with the workspace's apps and then the store", async () => {
@@ -510,34 +635,32 @@ describe("agent page: quick edits on the overview", () => {
     expect(menu.textContent).toContain("No workspace");
     const items = within(menu).getAllByRole("menuitem");
     expect(items.at(-1)?.textContent).toContain("Adicionar app");
-    // Given at once at its first level: reading.
+    // It starts at its first level, reading, with its dialog open on it.
     await click(within(menu).getByRole("menuitem", { name: "GitHub" }));
     await settle(6);
-    expect(writes(state)).toHaveLength(1);
-    expect(chosen(within(apps).getByRole("radiogroup", { name: "Nível em GitHub" }))).toBe("Ler");
+    await click(within(screen().getByRole("dialog", { name: "GitHub" })).getByRole("button", { name: "Pronto" }));
+    expect(level("GitHub")).toBe("Ler");
     // With an app in the list, Adicionar app is the card's quiet action.
     expect(within(apps).getByRole("button", { name: "Adicionar app" }).closest(".ac-card__action")).toBeTruthy();
+    expect(writes(state)).toHaveLength(1);
+    expect(saveBar()).toBeNull();
   });
 
-  test("Nativos: one level per area in a dialog, saved together with Salvar, and Desfazer", async () => {
+  test("Nativos: one level per area in a dialog, each saved at once, and Desfazer", async () => {
     const { state } = await go();
-    const apps = screen().getByRole("region", { name: "Aplicativos" });
-    expect(apps.textContent).toMatch(/Nativos do agentes\d+ de \d+ ligados?/);
-    await click(within(apps).getByRole("button", { name: "Mudar" }));
-    const dialog = screen().getByRole("dialog", { name: "Nativos do agentes" });
-    expect(within(dialog).getByRole("button", { name: "Salvar" }).hasAttribute("disabled")).toBe(true);
+    expect(agentAppRow("Ferramentas nativas")?.textContent).toMatch(/^Ferramentas nativas\d+ de \d+ ligados?$/);
+    const dialog = await openAgentApp("Ferramentas nativas");
     const drive = within(dialog).getByRole("radiogroup", { name: "Nível em Drive" });
     const other = within(drive)
       .getAllByRole("radio")
       .find((r) => r.getAttribute("aria-checked") !== "true") as HTMLElement;
     await click(other);
-    // Nothing is saved before Salvar.
-    expect(writes(state)).toHaveLength(0);
-    await click(within(dialog).getByRole("button", { name: "Salvar" }));
     await settle(6);
     expect(writes(state)).toHaveLength(1);
-    expect(screen().queryByRole("dialog", { name: "Nativos do agentes" })).toBeNull();
-    expect(document.body.textContent).toContain("Nativos da Ada salvos.");
+    expect(other.getAttribute("aria-checked")).toBe("true");
+    expect(document.body.textContent).toMatch(/Ada em Drive: /);
+    await click(within(dialog).getByRole("button", { name: "Pronto" }));
+    expect(screen().queryByRole("dialog", { name: "Ferramentas nativas" })).toBeNull();
     await click(screen().getByRole("button", { name: "Desfazer" }));
     await settle(6);
     expect(writes(state)).toHaveLength(2);
@@ -613,9 +736,7 @@ describe("agent page: quick edits on the overview", () => {
     });
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api });
     await settle(8);
-    const apps = screen().getByRole("region", { name: "Aplicativos" });
-    for (const name of ["GitHub", ...names])
-      expect(chosen(within(apps).getByRole("radiogroup", { name: `Nível em ${name}` }))).toBe("Ler e escrever");
+    for (const name of ["GitHub", ...names]) expect(level(name)).toBe("Ler e escrever");
     expect(screen().getByRole("region", { name: "O que a Ada Beatriz Albuquerque Nogueira faz" })).toBeTruthy();
     expect(
       screen().getByRole("region", { name: "Com quem a Ada Beatriz Albuquerque Nogueira trabalha" }).textContent,
@@ -625,9 +746,12 @@ describe("agent page: quick edits on the overview", () => {
   test("a member reads every level: no choices, no Adicionar app, no Editar", async () => {
     await withGitHub(asMember());
     const apps = screen().getByRole("region", { name: "Aplicativos" });
-    expect(within(apps).queryByRole("radiogroup")).toBeNull();
     expect(within(apps).queryByRole("button", { name: "Adicionar app" })).toBeNull();
-    expect(apps.textContent).toContain("Ler e escrever");
+    expect(level("GitHub")).toBe("Ler e escrever");
+    const github = await openAgentApp("GitHub");
+    expect(within(github).queryByRole("radiogroup")).toBeNull();
+    expect(github.textContent).toContain("Ler e escrever");
+    await click(within(github).getByRole("button", { name: "Pronto" }));
     const work = screen().getByRole("region", { name: "Como a Ada trabalha" });
     expect(within(work).queryByRole("radiogroup")).toBeNull();
     expect(work.textContent).toContain("Só o arriscado");
@@ -781,6 +905,9 @@ describe("agent page: who edits what", () => {
     await openTab(/^Aplicativos/);
     expect(screen().queryByRole("radiogroup", { name: "Nível em GitHub" })).toBeNull();
     expect(document.body.textContent).toContain("Só admins dão ou tiram acessos e repositórios.");
+    await openTab(/^Visão geral/);
+    const apps = screen().getByRole("region", { name: "Aplicativos" });
+    expect(apps.querySelector(".ac-card__action")?.textContent).toBe("Só admins mudam");
     await click(within(saveBar() as HTMLElement).getByRole("button", { name: /^Salvar/ }));
     await settle(6);
     expect(updates(state)).toEqual([
@@ -863,32 +990,29 @@ describe("agent page: inline editing and the save bar", () => {
     expect(saveBar()).toBeNull();
   });
 
-  test("Salvar: one PATCH, one access write for every level, the channels kept, then a toast", async () => {
+  test("Salvar: one PATCH, the channels kept, then a toast; an app's level never waits in the bar", async () => {
     const { state } = await go("?tab=access");
-    const github = screen().getByRole("radiogroup", { name: "Nível em GitHub" });
+    // An app added starts at "Ler", with its dialog open on it.
+    const github = await addAgentApp("GitHub");
+    expect(within(github).getByRole("radio", { name: "Ler" }).getAttribute("aria-checked")).toBe("true");
     await click(within(github).getByRole("radio", { name: "Ler e escrever" }));
-    const row = github.closest("li") as HTMLElement;
-    expect(within(row).getByRole("button", { name: /^Desfazer/ })).toBeTruthy();
-    expect(row.textContent).toContain("Antes: Sem acesso");
-    // The skills' own level is here with every other area; the Skills tab holds the skills.
-    const skills = screen().getByRole("radiogroup", { name: "Nível em Skills" });
-    const other = within(skills)
-      .getAllByRole("radio")
-      .find((r) => r.getAttribute("aria-checked") !== "true") as HTMLElement;
-    await click(other);
+    await click(within(github).getByRole("button", { name: "Pronto" }));
+    expect(agentAppRow("GitHub")?.querySelector(".ac-setrow__value")?.textContent).toBe("Ler e escrever");
+    expect(saveBar()).toBeNull();
     await openTab(/^Configurações/);
     await click(screen().getByRole("button", { name: "Orçamento" }));
     await type(screen().getByRole("textbox", { name: /^Orçamento mensal/ }), "55,5");
     const sections = within(screen().getByRole("navigation", { name: "Seções das configurações" }));
     await click(sections.getByRole("button", { name: "Canais" }));
     await click(screen().getByRole("checkbox", { name: "#general" }));
-    expect(saveBar()?.textContent).toContain("4 alterações");
+    expect(saveBar()?.textContent).toContain("2 alterações");
     await click(within(saveBar() as HTMLElement).getByRole("button", { name: /^Salvar/ }));
     await settle(8);
     expect(updates(state)).toEqual([{ monthlyBudgetUsd: 55.5 }]);
     const writes = state.calls.filter((c) => c.method === "access.set");
-    expect(writes).toHaveLength(1);
-    expect((writes[0]?.args[2] as { connectors: Record<string, boolean> } | undefined)?.connectors).toEqual({
+    // Reading as it was given, then writing.
+    expect(writes).toHaveLength(2);
+    expect((writes[1]?.args[2] as { connectors: Record<string, boolean> } | undefined)?.connectors).toEqual({
       "conn-gh": true,
     });
     expect(state.calls.find((c) => c.method === "agents.setChannels")?.args[2]).toEqual([
@@ -910,6 +1034,7 @@ describe("agent page: inline editing and the save bar", () => {
     });
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=access`, { api });
     await settle(8);
+    await openAgentApp("Ferramentas nativas");
     await click(screen().getByRole("button", { name: "Sobre Drive" }));
     expect(document.body.textContent).toContain("Lê, cria, edita, organiza e apaga arquivos do Drive.");
   });
@@ -941,12 +1066,9 @@ describe("agent page: inline editing and the save bar", () => {
     state.calls.length = 0;
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=access`, { api });
     await settle(8);
-    const level = (name: string) =>
-      within(screen().getByRole("radiogroup", { name: `Nível em ${name}` }))
-        .getAllByRole("radio")
-        .find((r) => r.getAttribute("aria-checked") === "true")?.textContent;
-    expect([level("GitHub"), level("Suporte")]).toEqual(["Sem acesso", "Ler"]);
-    // One quiet action over the list, in the card's head, with the rows' own words.
+    const level = (name: string) => agentAppRow(name)?.querySelector(".ac-setrow__value")?.textContent;
+    expect([level("GitHub"), level("Suporte")]).toEqual([undefined, "Ler"]);
+    // One quiet action over the list, in the card's head, with the rows' own words; the apps not used yet come with it.
     const all = screen().getByRole("button", { name: "Mudar todos" });
     expect(all.closest(".ac-card__action")).toBeTruthy();
     await act(async () => fireEvent.pointerDown(all, { button: 0, ctrlKey: false }));
@@ -959,14 +1081,34 @@ describe("agent page: inline editing and the save bar", () => {
     ).toEqual(["Sem acesso", "Ler", "Ler e escrever"]);
     await click(within(menu).getByRole("menuitem", { name: "Ler e escrever" }));
     expect([level("GitHub"), level("Suporte")]).toEqual(["Ler e escrever", "Ler e escrever"]);
-    expect(saveBar()?.textContent).toContain("2 alterações");
-    await click(within(saveBar() as HTMLElement).getByRole("button", { name: /^Salvar/ }));
     await settle(8);
+    expect(saveBar()).toBeNull();
+    expect(screen().getByRole("status").textContent).toContain("Ada agora lê e escreve em GitHub e Suporte.");
     const writes = state.calls.filter((c) => c.method === "access.set");
     expect(writes).toHaveLength(1);
     const input = writes[0]?.args[2] as { connectors: Record<string, boolean>; scopes: { scope: string }[] };
     expect(input.connectors).toEqual({ "conn-gh": true, [server]: true });
     expect(input.scopes.map((g) => g.scope)).toEqual(["memory:write"]);
+  });
+
+  test("Conectores: an agent that uses no app yet gets every one at once too", async () => {
+    const api = createFakeApi(seedState());
+    await giveAdaApps(api, "none");
+    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=access`, { api });
+    await settle(8);
+    expect(agentAppRow("Slack")).toBeNull();
+    expect(screen().getAllByRole("button", { name: "Adicionar app" })).toHaveLength(1);
+    const all = screen().getByRole("button", { name: "Mudar todos" });
+    await act(async () => fireEvent.pointerDown(all, { button: 0, ctrlKey: false }));
+    await settle(2);
+    await click(screen().getByRole("menuitem", { name: "Ler" }));
+    for (const name of ["GitHub", "Slack", "Linear", "Notion"])
+      expect(agentAppRow(name)?.querySelector(".ac-setrow__value")?.textContent).toBe("Ler");
+    await settle(6);
+    expect(saveBar()).toBeNull();
+    await click(screen().getByRole("button", { name: "Desfazer" }));
+    await settle(6);
+    expect(agentAppRow("Slack")).toBeNull();
   });
 
   test("Conectores: two accounts of one service are two rows, each by its name and with its own level", async () => {
@@ -999,10 +1141,7 @@ describe("agent page: inline editing and the save bar", () => {
     });
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=access`, { api });
     await settle(8);
-    const level = (name: string) =>
-      within(screen().getByRole("radiogroup", { name: `Nível em ${name}` }))
-        .getAllByRole("radio")
-        .find((r) => r.getAttribute("aria-checked") === "true")?.textContent;
+    const level = (name: string) => agentAppRow(name)?.querySelector(".ac-setrow__value")?.textContent;
     expect([level("Zapier"), level("Zapier 2")]).toEqual(["Ler e escrever", "Ler"]);
   });
 
@@ -1363,6 +1502,76 @@ describe("agent page: activity", () => {
     expect(runs.textContent).not.toContain("- Verificado");
   });
 
+  test("a run opens on its recorded steps, each on what its tool was given and answered; a private one doesn't", async () => {
+    const at = NOW.toISOString();
+    const state = seedState();
+    state.runs = [
+      extra({ id: "run-s", what: "corrige o login", finishedAt: at }),
+      extra({ id: "run-p", what: "", private: true, finishedAt: at }),
+    ];
+    const step = (seq: number, kind: string, data: Record<string, unknown>) => ({ seq, kind, data, createdAt: at });
+    state.runSteps = {
+      "run-s": [
+        step(1, "tool_call", { toolUseId: "a", name: "write_file", input: { path: "login.ts", content: "ok = 1;" } }),
+        step(2, "tool_result", { toolUseId: "a", name: "write_file", isError: false, content: "Wrote login.ts." }),
+        step(3, "tool_call", { toolUseId: "b", name: "read_file", input: { path: "gone.ts" } }),
+        step(4, "tool_result", { toolUseId: "b", name: "read_file", isError: true, content: "gone.ts not found" }),
+      ],
+    };
+    await go("?tab=activity", state);
+    const runs = screen().getByRole("region", { name: "Execuções" });
+    // Two runs, one of them private: one fold.
+    const fold = within(runs).getByText("Ver passos").closest("details") as HTMLDetailsElement;
+    expect(fold.textContent).not.toContain("login.ts");
+    await act(async () => {
+      fold.open = true;
+      fireEvent(fold, new Event("toggle"));
+    });
+    await settle(4);
+    for (const line of within(fold).getAllByRole("button", { expanded: false })) await click(line);
+    expect(fold.textContent).toContain("+ ok = 1;");
+    expect(fold.textContent).toContain("Wrote login.ts.");
+    expect(fold.textContent).toContain("gone.ts not found");
+  });
+
+  test("a run of 200 calls opens on its last 20, the earlier ones 20 at a time, and folds back to them", async () => {
+    const at = NOW.toISOString();
+    const state = seedState();
+    state.runs = [extra({ id: "run-l", what: "revisa a wiki", finishedAt: at })];
+    state.runSteps = {
+      "run-l": Array.from({ length: 200 }, (_, i) => {
+        const call = { toolUseId: `call-${i}`, name: "read_file" };
+        return [
+          { seq: i * 2, kind: "tool_call", data: { ...call, input: { path: `page-${i}.md` } }, createdAt: at },
+          { seq: i * 2 + 1, kind: "tool_result", data: { ...call, content: `answer ${i}.` }, createdAt: at },
+        ];
+      }).flat(),
+    };
+    await go("?tab=activity", state);
+    const fold = screen().getByText("Ver passos").closest("details") as HTMLDetailsElement;
+    await act(async () => {
+      fold.open = true;
+      fireEvent(fold, new Event("toggle"));
+    });
+    await settle(4);
+    const lines = () => within(fold).getAllByRole("button", { expanded: false });
+    expect(lines()).toHaveLength(20);
+    await click(lines()[19] as HTMLElement);
+    expect(fold.textContent).toContain("answer 199.");
+    await click(lines()[0] as HTMLElement);
+    expect(fold.textContent).toContain("answer 180.");
+    expect(within(fold).queryByRole("button", { name: "Mostrar menos" })).toBeNull();
+    // Nine times 20 are the other 180: nothing earlier is left to ask for.
+    for (let i = 0; i < 9; i++) await click(within(fold).getByRole("button", { name: "Mostrar os 20 anteriores" }));
+    expect(within(fold).queryByRole("button", { name: /anterior/ })).toBeNull();
+    await click(lines()[0] as HTMLElement);
+    expect(fold.textContent).toContain("answer 0.");
+    await click(within(fold).getByRole("button", { name: "Mostrar menos" }));
+    expect(document.activeElement?.textContent).toContain("Usou 200 ferramentas");
+    expect(fold.textContent).not.toContain("answer 0.");
+    expect(fold.textContent).toContain("answer 199.");
+  });
+
   test("by day, with tokens; filters for failures and waiting; search", async () => {
     const state = seedState();
     state.runs.push(
@@ -1431,6 +1640,7 @@ describe("agent page: Run code on a computer brain (ADR 0252 addendum)", () => {
     };
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}?tab=access`, { api });
     await settle(8);
+    await openAgentApp("Ferramentas nativas");
   };
 
   test("an agent that thinks with a coding CLI says what turning Run code off does; a model agent doesn't", async () => {
@@ -1490,19 +1700,19 @@ describe("agent page rules", () => {
 
   test("only real differences count; undo removes one", () => {
     expect(changedKeys(saved, { name: "Ada", budget: "" })).toEqual([]);
-    const edits = { name: "Ada L", levels: { "connector:gh": "write" as const, "area:skills": "read" as const } };
+    const edits = { name: "Ada L" };
     // A new name moves the @ too (`handleAfterRename`).
-    expect(changedKeys(saved, edits).map((c) => c.key)).toEqual(["name", "handle", "levels:connector:gh"]);
-    expect(changedKeys(saved, revertKey(edits, "levels:connector:gh")).map((c) => c.key)).toEqual(["name", "handle"]);
-    expect(changedKeys(saved, { budget: "40" }).map((c) => c.key)).toEqual(["budget"]);
+    expect(changedKeys(saved, edits)).toEqual(["name", "handle"]);
+    expect(changedKeys(saved, dropFields(edits, ["name"]))).toEqual([]);
+    expect(changedKeys(saved, { budget: "40" })).toEqual(["budget"]);
     // "Who can edit": whom it names counts; the second choice with nobody picked names nobody, as the first.
     const someone = { editors: { mode: "people" as const, userIds: ["u2"], roleIds: [] } };
-    expect(changedKeys(saved, someone).map((c) => c.key)).toEqual(["editors"]);
-    expect(changedKeys(saved, revertKey(someone, "editors"))).toEqual([]);
+    expect(changedKeys(saved, someone)).toEqual(["editors"]);
+    expect(changedKeys(saved, dropFields(someone, ["editors"]))).toEqual([]);
     expect(changedKeys(saved, { editors: { mode: "people", userIds: [], roleIds: [] } })).toEqual([]);
     // Nothing saved to compare with (the page still loading it): no change.
     expect(changedKeys({ ...saved, editors: undefined }, someone)).toEqual([]);
-    expect(changedKeys(saved, { audience: { mode: "people", userIds: [] } }).map((c) => c.key)).toEqual(["audience"]);
+    expect(changedKeys(saved, { audience: { mode: "people", userIds: [] } })).toEqual(["audience"]);
   });
 
   test("channels: the PUT keeps DMs, private channels and auto-reply", () => {
@@ -1527,6 +1737,9 @@ describe("agent page rules", () => {
     const run = { status: "failed", what: "x" } as Run;
     expect(runMatches(run, "failed", "", { where: "#eng", routine: false })).toBe(true);
     expect(runMatches(run, "routines", "", { where: "#eng", routine: false })).toBe(false);
+    const asking = { ...run, status: "waiting_input" };
+    expect(runMatches(asking, "waiting", "", { where: "#eng", routine: false })).toBe(true);
+    expect(runMatches({ ...asking, paused: true }, "waiting", "", { where: "#eng", routine: false })).toBe(false);
     expect(runMatches(run, "all", "eng", { where: "#eng", routine: false })).toBe(true);
     expect(lineChanges("a\nb", "a\nc\nb")).toEqual({ changed: 0, added: 1, removed: 0 });
     // An edited line is one changed line, not one added and one removed.

@@ -72,6 +72,17 @@ export const cardRefusal = (error: unknown) =>
     ? new ValidationError(error.message, "card.not_applicable", error.params)
     : error;
 
+/** It was here and is gone for good (HTTP 410). */
+export class GoneError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+    this.name = "GoneError";
+  }
+}
+
 /** Too many of something for now (HTTP 429). */
 export class TooManyError extends Error {
   constructor(
@@ -109,7 +120,7 @@ export class BudgetExceededError extends Error {
     /** Only other calls' reservations left no room: spend is under budget and there is room again soon. */
     public readonly byReservations = false,
   ) {
-    super("This agent has used its monthly budget");
+    super("This agent has used their monthly budget");
     this.name = "BudgetExceededError";
   }
 }

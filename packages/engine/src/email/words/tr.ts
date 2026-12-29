@@ -92,6 +92,19 @@ export const words: EmailWords = {
     button: "Yeni davet gönder",
     why: (org) =>
       `Bu e-postayı, bu daveti siz oluşturduğunuz ya da ${org} çalışma alanının üyelerini yönettiğiniz için aldınız.`,
+    full: {
+      seats: {
+        headline: "Biri yer bekliyor",
+        body: (email) => [{ b: email }, " çalışma alanınızın davetini açtı ama boş yer yok."],
+        next: "Çalışma alanını yöneten kişi bir yer ekleyebilir, ardından aynı bağlantı çalışır.",
+      },
+      link: {
+        headline: "Bir davet bağlantısı sınırına ulaştı",
+        body: () => "Biri çalışma alanınızın davet bağlantısını açtı ama bağlantı izin verilen herkesi zaten aldı.",
+        next: "Sınırı yükseltin, aynı bağlantı yeniden çalışsın.",
+      },
+      button: "Davetleri aç",
+    },
     personal: {
       body: (email) =>
         email
@@ -124,6 +137,14 @@ export const words: EmailWords = {
     button: "E-postamı onayla",
     small: "Bağlantı 48 saat geçerli. Siz değilseniz bu e-postayı yok sayın.",
     why: "Bu e-postayı, bu adres agentes.chat bekleme listesine yazıldığı için aldınız.",
+  },
+  partnerWaitlist: {
+    subject: "İş Ortaklığı Programı başvurunuzu aldık",
+    preheader: "İlk dönem açıldığında size haber vereceğiz.",
+    headline: "Başvurunuzu aldık",
+    body: "agentes.chat İş Ortaklığı Programı bekleme listesindesiniz. İlk dönem henüz açılmadı ve belli bir tarihi yok.",
+    next: "Profilinizi inceleyeceğiz. İlk dönem açıldığında size bu adrese yazarak ve WhatsApp ile haber vereceğiz.",
+    why: "Bu e-postayı, bu adres bir agentes.chat İş Ortaklığı Programı başvurusuna yazıldığı için aldınız. Siz değilseniz bu e-postayı yok sayın.",
   },
   earlyAccess: {
     subject: "agentes.chat davetiniz geldi",

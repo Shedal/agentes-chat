@@ -4,6 +4,8 @@ import {
   apiBudgets,
   manyUsageRows,
   usageAtTheLimit,
+  usageByDepartment,
+  usageDepartmentBudgets,
   usageFirstDay,
   usageNone,
   usageRunsOut,
@@ -38,7 +40,7 @@ export const Usage: StoryObj = { ...settingsScreen(URL_OF), tags: ["long-text"] 
 /** The same section for a member with no extra permissions. */
 export const Member: StoryObj = settingsScreen(URL_OF, { state: asMember });
 
-/** The ways to look, by place: agents, models, accounts. Found by where they are: long-text stories play in German too. */
+/** The ways to look, by place: agents, departments where there are any, models, accounts. Found by where they are: long-text stories play in German too. */
 const lookBy = async (at: 1 | 2 | 3) => {
   await onPage(".uso-cuts");
   await userEvent.click(await onPage(`.uso-by [role="radio"]:nth-of-type(${at})`));
@@ -49,6 +51,22 @@ export const Summaries: StoryObj = {
   ...settingsScreen(URL_OF, { state: manyUsageRows }),
   tags: ["long-text", "mid-width"],
 };
+
+/** The same period by department, for a workspace that has them: each in its own colour, the agents in none last. */
+export const ByDepartment: StoryObj = {
+  ...settingsScreen(URL_OF, { state: usageByDepartment, play: () => lookBy(2) }),
+  tags: ["long-text", "mid-width"],
+};
+
+/** Departments with a monthly budget: what is left of one, and one over it. */
+export const DepartmentBudgets: StoryObj = {
+  ...settingsScreen(`${URL_OF}&by=departments`, { state: usageDepartmentBudgets }),
+  tags: ["long-text", "mid-width"],
+};
+/** The same for a member: the share of each budget, no amount. */
+export const DepartmentBudgetsAsMember: StoryObj = settingsScreen(`${URL_OF}&by=departments`, {
+  state: (s) => asMember(usageDepartmentBudgets(s)),
+});
 
 /** The same period by model: tones of one ink, never a colour an agent has. */
 export const ByModel: StoryObj = {

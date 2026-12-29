@@ -1,30 +1,31 @@
 import { type PubSub, redactCommon } from "@agenteschat/adapters";
-import { and, type Database, eq, inArray, isNotNull, isNull, or, schema } from "@agenteschat/db";
+import { and, type Database, eq, inArray, isNotNull, isNull, or, schema, sql } from "@agenteschat/db";
 import {
+  CODING_MODES,
   type CodingAppId,
+  type CodingMode,
   codingApps,
+  codingModeApplied,
   isCodingApp,
   isDirectCodingApp,
   isPairedCodingApp,
   reportsSteps,
+  takesCodingMode,
 } from "@agenteschat/providers/coding";
 import { getAgent, requireAgentManager } from "../agents";
 import { recordAudit } from "../audit";
 import { CONFIDENTIAL_META_KEY } from "../confidential";
 import { connectorKeyOf } from "../connector-usage";
-import {
-  type ConnectorDeps,
-  connectionHeaders,
-  noteRefusedSignIn,
-  toolPrefixOfConnection,
-} from "../connectors/connections";
-import { customScope, isCustom, type ToolAccess } from "../connectors/custom";
+import { type ConnectorDeps, toolPrefixOfConnection, withConnectionHeaders } from "../connectors/connections";
+import { customScope, isCustom, loadCustom, serverView, type ToolAccess } from "../connectors/custom";
 import { connectOverHttp, exposedToolName } from "../connectors/mcp";
+import { connectionFor } from "../connectors/personal";
+import { signedInBySql } from "../connectors/signed-in-by";
 import { activeConnection, activeService } from "../connectors/transport";
 import { ForbiddenError, ValidationError } from "../errors";
 import type { GitHubAppAccess } from "../git/github-call";
 import type { MachineCaller } from "../machine-hub";
-import { ownTyped } from "../message-origin";
+import { ownBody, ownTyped } from "../message-origin";
 import { getMessage } from "../messages";
 import { codeRunning } from "../sandbox";
 import { assertCanWork } from "../standing";
@@ -171,7 +172,7 @@ export async function codingOptions(deps: CodingDeps, ctx: ToolContext, userId: 
     request.authorUserId === userId &&
     !request.deletedAt &&
     ownTyped(request)
-      ? requestedApp([request.body])
+      ? requestedApp([ownBody(request)])
       : undefined;
   const candidates = connections.flatMap(({ id, label, providers }) =>
     providers.map((provider) => ({ provider, targetId: id, label })),
@@ -209,7 +210,7 @@ export interface CodingAccess {
   provider: CodingProvider;
   projectImport?: ProjectImport;
   /** Optional read grant. Only used after a definite refusal for lack of a default. */
-  listModels?: (search?: string) => Promise<string[]>;
+  listModels?: (search?: string, mode?: CodingMode) => Promise<string[]>;
   mcp?: { prefix: string; key: string; adapter: McpCodingAdapter };
   /** A write that goes through the gateway must carry the same approval as the underlying action. */
   asks: (op: "start" | "send" | "stop") => boolean;
@@ -279,12 +280,11 @@ export async function resolveCoding(deps: CodingDeps, dest: Destination, userId:
 
 /** Calls the connection's server with its own sign-in. Whoever may call what is decided before this. */
 function codingMcpCall(
-  { db, connectors }: CodingDeps,
+  { connectors }: CodingDeps,
   connection: typeof connectorConnections.$inferSelect,
 ): CodingMcpCall {
-  return async (name, args) => {
-    try {
-      const headers = await connectionHeaders(connectors, connection);
+  return (name, args) =>
+    withConnectionHeaders(connectors, connection, async (headers) => {
       const session = await (connectors.connect ?? connectOverHttp)(connection, headers);
       try {
         const result = await session.callTool(name, args);
@@ -299,11 +299,7 @@ function codingMcpCall(
       } finally {
         await session.close().catch(() => {});
       }
-    } catch (error) {
-      await noteRefusedSignIn(db, connection, error);
-      throw error;
-    }
-  };
+    });
 }
 
 const sessionAdapters = codingLaunchTools.flatMap(({ provider, name }) => {
@@ -331,7 +327,7 @@ export async function ownSessionSources(
     .where(
       and(
         activeService(orgId),
-        eq(connectorConnections.createdByUserId, userId),
+        eq(sql`coalesce(${signedInBySql}, ${connectorConnections.createdByUserId})`, userId),
         // Theirs alone, or the team's that they signed in to.
         or(isNull(connectorConnections.ownerUserId), eq(connectorConnections.ownerUserId, userId)),
         eq(connectorConnections.status, "active"),
@@ -460,4 +456,71 @@ export async function setCodingDestination(
     });
   });
   return codingSettings(deps.db, actorId, orgId, agentId);
+}
+
+/**
+ * The mode a new session launches with (ADR 0320, addendum of 2026-12-26): its connection's, narrowed to `ask` for an
+ * agent whose approvals level is `always`. An app that takes no mode, or a connection gone since, launches as `ask`.
+ */
+export async function launchCodingMode(
+  db: Database,
+  task: Pick<CodingTask, "orgId" | "agentId" | "provider" | "targetId">,
+): Promise<CodingMode> {
+  if (!isCodingApp(task.provider) || !takesCodingMode(task.provider)) return "ask";
+  const [[connection], agent] = await Promise.all([
+    db
+      .select({ mode: connectorConnections.codingMode })
+      .from(connectorConnections)
+      .where(and(eq(connectorConnections.orgId, task.orgId), eq(connectorConnections.id, task.targetId))),
+    getAgent(db, task.orgId, task.agentId),
+  ]);
+  if (!connection || !agent) return "ask";
+  return codingModeApplied(connection.mode, agent.approvalsLevel);
+}
+
+/**
+ * How much a coding app does on its own in the sessions agents start through this connection (ADR 0320, addendum of
+ * 2026-12-26). Only who may change the connection sets it, only on a connection whose server launches coding work,
+ * one explicit choice at a time, and the audit log keeps each change. It grants no tool: the launch's grants and
+ * approvals are read as before, and an agent that always asks launches as `ask` whatever this says.
+ */
+export async function setConnectionCodingMode(
+  db: Database,
+  actorId: string,
+  orgId: string,
+  id: string,
+  mode: CodingMode,
+) {
+  await connectionFor(db, actorId, orgId, id, "change");
+  if (!CODING_MODES.includes(mode)) throw new ValidationError(`mode must be one of: ${CODING_MODES.join(", ")}`);
+  const c = await loadCustom(db, orgId, id);
+  const [launches] = await db
+    .select({ id: customTools.id })
+    .from(customTools)
+    .where(
+      and(
+        eq(customTools.connectionId, c.id),
+        inArray(
+          customTools.name,
+          codingLaunchTools.map((tool) => tool.name),
+        ),
+      ),
+    )
+    .limit(1);
+  if (!launches) throw new ValidationError("This connection doesn't start coding work");
+  if (c.codingMode !== mode)
+    await db.transaction(async (tx) => {
+      await tx
+        .update(connectorConnections)
+        .set({ codingMode: mode, updatedAt: new Date() })
+        .where(eq(connectorConnections.id, c.id));
+      await recordAudit(tx, {
+        orgId,
+        actor: { type: "person", id: actorId },
+        action: "coding.mode_changed",
+        target: { type: "connector_connection", id: c.id },
+        details: { from: c.codingMode, to: mode },
+      });
+    });
+  return serverView(db, orgId, id);
 }

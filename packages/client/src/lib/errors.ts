@@ -58,6 +58,8 @@ const KNOWN = {
   "plan_move.same": "errors.planMove.same",
   "plan_move.target_has_plan": "errors.planMove.targetHasPlan",
   "plan_move.target_deleting": "errors.planMove.targetDeleting",
+  "ai.sharing": "errors.aiSharing",
+  "dm.unavailable": "errors.dmUnavailable",
   // Calls with agents (ADR 0298).
   "call.ended": "errors.call.ended",
   "call.unavailable": "errors.call.unavailable",
@@ -66,6 +68,7 @@ const KNOWN = {
   "call.agent_not_here": "errors.call.agentNotHere",
   "call.agent_not_member": "errors.call.agentNotMember",
   "call.agent_not_in_call": "errors.said.gone",
+  "call.sharing_held": "errors.call.sharingHeld",
   "call.remove_forbidden": "errors.call.removeForbidden",
   "call.remove_self": "errors.call.removeSelf",
   "call.mute_forbidden": "errors.call.muteForbidden",
@@ -190,6 +193,7 @@ const KNOWN = {
   "artifact.sharing_too_many": "errors.artifact.sharingTooMany",
   "artifact.not_in_drive": "errors.artifact.notInDrive",
   "drive.folder_into_itself": "errors.drive.folderIntoItself",
+  "drive.zip_too_big": "errors.drive.zipTooBig",
   "drive.link_changed": "publicLink.review",
   "drive.link_unavailable": "publicLink.unavailable",
   "agent_package.changed": "agentPackage.changed",
@@ -372,6 +376,7 @@ const KNOWN = {
   "run.continue_forbidden": "errors.run.continueForbidden",
   "run.cancel_forbidden": "errors.run.cancelForbidden",
   "run.answer_forbidden": "errors.run.answerForbidden",
+  "run.retry_may_charge": "errors.run.retryMayCharge",
   "run.not_restartable": "errors.run.notRestartable",
   "run.not_restartable_voice": "errors.run.notRestartableVoice",
   "routine.too_frequent": "errors.routine.tooFrequent",
@@ -432,6 +437,8 @@ const KNOWN = {
   "connector.headers_too_many": "errors.connector.headersTooMany",
   "connector.headers_with_sign_in": "errors.connector.headersWithSignIn",
   "connector.headers_unreadable": "errors.connector.headersUnreadable",
+  "connector.key_refused": "errors.connector.keyRefused",
+  "connector.busy": "errors.connector.keyUnchecked",
   "connector.no_oauth": "errors.connector.noOAuth",
   "connector.oauth_discovery": "errors.connector.oauthDiscovery",
   "connector.oauth_client_in_use": "errors.connector.ownClientInUse",
@@ -573,6 +580,14 @@ const KNOWN = {
   // GIFs and stickers (ADR 0091): off in the workspace (or no GIF search on this server), a GIF gone, or the GIF
   // search not answering.
   "message.reply_not_found": "errors.replyGone",
+  // Editing, deleting and bringing back a message (ADR 0336).
+  "message.not_editable": "errors.said.messageFixed",
+  "message.not_deletable": "errors.said.messageFixed",
+  "message.waiting": "errors.said.messageWaiting",
+  "message.erased": "errors.said.tooLateUndo",
+  "message.forward_not_found": "errors.forwardGone",
+  "message.forward_confidential": "errors.forwardConfidential",
+  "message.forward_nothing": "errors.forwardNothing",
   "message.media_off": "errors.media.off",
   "message.media_not_found": "errors.media.notFound",
   "gifs.off": "errors.media.gifsOff",
@@ -615,6 +630,9 @@ const KNOWN = {
   "vault.key_name_invalid": "errors.vault.keyNameInvalid",
   "vault.key_name_reserved": "errors.vault.keyNameReserved",
   "vault.key_name_taken": "errors.vault.keyNameTaken",
+  "vault.certificate_password_name": "errors.vault.certificatePasswordName",
+  "vault.certificate_type": "errors.vault.certificateType",
+  "vault.certificate_too_large": "errors.vault.certificateTooLarge",
   "vault.contact_empty": "errors.vault.contactEmpty",
   "vault.team_needs_permission": "errors.vault.teamNeedsPermission",
   "vault.external_read_only": "errors.vault.externalReadOnly",
@@ -721,6 +739,8 @@ const KNOWN = {
   // A card for several items, sent as one by an app that predates them.
   "secret.several": "errors.said.changed",
   "mission.plan_conflict": "errors.said.changed",
+  // An Undo of this client's own: the list was changed since by someone else.
+  "repositories.changed": "errors.said.changed",
   "run.state_changed": "errors.said.changed",
   "action.changed_since": "errors.said.tooLateUndo",
   "action.expired": "errors.said.tooLateUndo",
@@ -754,6 +774,17 @@ const KNOWN = {
   "agent_mail.off": "errors.said.offHere",
   "agent_mail.rule": "errors.said.validEmail",
   "agent_mail.thread_not_found": "chat.consultPanel.missing",
+  "agent_mail.still_held": "errors.agentEmail.stillHeld",
+  "agent_mail.release_off": "errors.agentEmail.releaseOff",
+  "agent_mail.held_gone": "errors.agentEmail.heldGone",
+  "agent_mail.file_gone": "errors.agentEmail.fileGone",
+  "agent_mail.file_held": "errors.agentEmail.fileHeld",
+  "agent_mail.file_virus": "errors.agentEmail.fileVirus",
+  "agent_mail.file_too_large": "errors.agentEmail.fileTooLarge",
+  "agent_mail.service_down": "errors.agentEmail.serviceDown",
+  "agent_mail.signature_unchecked": "errors.agentEmail.signatureUnchecked",
+  "agent_mail.signature_locked": "errors.agentEmail.signatureLocked",
+  "agent_mail.signature_picture_gone": "errors.said.gone",
   // The workspace's own domain for its agents' email (ADR 0333).
   "agent_mail.no_domain": "errors.said.gone",
   "agent_mail.domain_invalid": "errors.emailDomain.invalid",
@@ -821,6 +852,7 @@ const KNOWN = {
   "maestri.unsupported": "coding.maestriUnsupported",
   "maestri.unavailable": "coding.maestriUnavailable",
   "maestri.failed": "coding.maestriFailed",
+  "coding.t3_above_access": "coding.t3AboveAccess",
   "url.not_found": "errors.said.hostNotFound",
   "database.too_long": "errors.said.tooLong",
   "device.description_too_long": "errors.said.tooLong",
@@ -849,6 +881,8 @@ const KNOWN = {
   "account.begin_failed": "errors.said.accountStart",
   "account.in_use": "errors.said.accountInUse",
   "ai.still_missing": "errors.said.noAiYet",
+  "summary.no_model": "errors.said.noSummaryAi",
+  "summary.nothing": "errors.said.nothingToSumUp",
   "artifact.purged": "errors.said.filePurged",
   "block.secret": "errors.said.looksSecret",
   "block.spec": "errors.said.blockSpec",
@@ -871,6 +905,7 @@ const KNOWN = {
   "channel.roles_max": "errors.said.rolesMax",
   "channel.roles_private": "errors.said.rolesPrivate",
   "channel.roles_unknown": "errors.said.rolesUnknown",
+  "connector.address_unreachable": "errors.said.checkAddress",
   "connector.mcp_status": "errors.said.mcpUnreachable",
   "connector.mcp_unreachable": "errors.said.mcpUnreachable",
   "connector.not_approved": "errors.said.notApproved",
@@ -991,10 +1026,10 @@ export interface RestrictionFacts {
 
 /**
  * A restriction in the person's words, the one place the apps pick it: a workspace on hold, suspended or being
- * deleted and a held agent (the API's `org.paused`, `org.suspended`, `org.deleting` and `agent.paused`, or a run's
- * `run.org_paused`…), a refused workspace (`org.create_refused`) and a blocked account (`ACCOUNT_BLOCKED`). On
- * agentes.chat Cloud the line of its kind, with the Terms section and how to contest it. Elsewhere the words it always
- * had. Null for any other code.
+ * deleted, all its agents paused by an admin and a held agent (the API's `org.paused`, `org.suspended`, `org.deleting`,
+ * `org.agents_paused` and `agent.paused`, or a run's `run.org_paused`…), a refused workspace (`org.create_refused`), a
+ * blocked account (`ACCOUNT_BLOCKED`) and a file's ended public link (`drive.link_ended`). On agentes.chat Cloud the line
+ * of its kind, with the Terms section and how to contest it. Elsewhere the words it always had. Null for any other code.
  */
 export function restrictionLine(
   t: TFunction,
@@ -1019,6 +1054,9 @@ export function restrictionLine(
         return t("standing.cloud.review", email);
       return reason ? contested(t("standing.onHold", { reason })) : t("standing.paused");
     }
+    // The workspace's own switch, never the operator's: nothing to contest.
+    case "org.agents_paused":
+      return t("standing.agentsPaused");
     case "org.suspended":
       return reason ? contested(t("standing.suspendedFor", { reason })) : t("standing.suspended");
     case "org.deleting":
@@ -1027,6 +1065,8 @@ export function restrictionLine(
       if (cloud && kind === "network") return t("standing.cloud.agentNetwork", email);
       if (cloud && kind === "operator") return t("standing.cloud.agentOperator", email);
       return t("standing.agentPaused");
+    case "drive.link_ended":
+      return reason ? contested(t("publicLink.ended", { reason })) : t("publicLink.unavailable");
     case "org.create_refused":
       return cloud ? t("standing.cloud.createRefused", email) : t("standing.createRefused");
     case ACCOUNT_BLOCKED:
@@ -1222,6 +1262,9 @@ export const deviceFailure = (error: unknown) =>
   !networkThrow(error) &&
   !(error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError"));
 
+const isSignatureRefusal = (reason: string): reason is "money" | "poses" | "link" | "unsafe" =>
+  ["money", "poses", "link", "unsafe"].includes(reason);
+
 /**
  * A known server code in the person's language, and any other limit (a 429, or `rate_limited`) as "too many tries",
  * since the server says those in English. Null for anything else (the caller keeps its own words). `locale`
@@ -1268,6 +1311,11 @@ export function knownErrorText(t: TFunction, error: unknown, locale = "en"): str
     const name = typeof error.params?.agentName === "string" ? error.params.agentName : "";
     return wait ? widgetWaitText(t, locale, wait, name) : t("widgets.wait.planUnknown", { name });
   }
+  // What a signature under an agent's emails was refused for; a reason this build doesn't know: it isn't safe.
+  if (error.code === "agent_mail.signature_refused") {
+    const reason = String(error.params?.reason);
+    return t(`errors.agentEmail.signature.${isSignatureRefusal(reason) ? reason : "unsafe"}`);
+  }
   // The server's limit, in the unit it reads best in ("10 GB").
   if (error.code === "artifact.file_too_large") {
     const maxMb = error.params?.maxMb;
@@ -1309,8 +1357,27 @@ export const hasWordsFor = (code: string) => Object.hasOwn(KNOWN, code);
 /** The server knows no session for this request (401): only signing in again helps. */
 export const sessionEnded = (error: unknown) => error instanceof ApiError && error.status === 401;
 
+/** Tasks a press continues in several calls, the server refusing one after `done` of its `total` went on: `cause` says why. */
+export class PartlyContinued extends Error {
+  constructor(
+    readonly done: number,
+    readonly total: number,
+    cause: unknown,
+  ) {
+    super(`${done} of ${total} tasks went on`, { cause });
+    this.name = "PartlyContinued";
+  }
+}
+
+/** How many went on, without why the others didn't (`errorText` says both). */
+export const partlyContinuedText = (t: TFunction, { done, total }: PartlyContinued) =>
+  t("errors.partlyContinued", { done, total });
+
 /** What the request named isn't there anymore (deleted, archived, or never this person's to see): trying again won't help. */
 export const isGone = (error: unknown) => error instanceof ApiError && (error.status === 404 || error.status === 410);
+
+/** The person may not see or do it (403): an answer, not a failure, so trying again won't help either. */
+export const isRefused = (error: unknown) => error instanceof ApiError && error.status === 403;
 
 /**
  * `knownErrorText` for the person an invitation is for: a full workspace says whom to tell, never its numbers,
@@ -1567,6 +1634,8 @@ export function vaultConnectRefusal(t: TFunction, kind: string, error: unknown, 
  * `maxMb`: the most the caller's request may carry, said when the server or a proxy before it refuses its size.
  */
 export function errorText(t: TFunction, error: unknown, locale?: string, { maxMb }: { maxMb?: number } = {}): string {
+  if (error instanceof PartlyContinued)
+    return t("common.joinSentences", { a: partlyContinuedText(t, error), b: errorText(t, error.cause, locale) });
   if (error instanceof ApiError) {
     const known = knownErrorText(t, error, locale);
     if (known) return known;
@@ -1591,6 +1660,9 @@ const KEY_FAILURES = new Set([
   "run.provider_invalid_key",
   "run.provider_no_access",
 ]);
+
+/** The key the agent thinks with is missing, refused or out of credit. */
+export const isKeyFailure = (code: string) => KEY_FAILURES.has(code);
 
 /**
  * A reply whose agent opened a picture or PDF its AI reads as text only through its connection (`meta.filesTextOnly`):

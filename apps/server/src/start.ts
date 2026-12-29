@@ -91,16 +91,20 @@ import {
   hasFontFiles,
   isAgentesCloud,
   isBlockedAddress,
+  isLockTimeout,
   laneLimits,
+  listHosts,
   loadManagedCaptchaPolicy,
   memoryBudget,
   meterComposio,
   moveIssueComments,
   noticeLendingComputers,
   poolNeededFor,
+  postCardsHeldHere,
   publicHostAddress,
   publicHttpsFetch,
   queueEmbeddingBackfill,
+  recordOldForwards,
   relayCredentials,
   resolveHostDns,
   retireHostTokens,
@@ -143,6 +147,7 @@ import { buildEngine } from "./engine";
 import { watchEventLoopLag } from "./event-loop-lag";
 import { startFreezeWatch } from "./freeze-watch";
 import { trustPeer } from "./http/client-ip";
+import { isContentHost } from "./http/content-host";
 import { checkHumanCheckAtBoot, createHumanCheck } from "./http/human-check";
 import { loopbackCookies, withLoopbackCookies } from "./http/loopback-cookies";
 import { nativeHostGuard } from "./http/native-hosts";
@@ -160,6 +165,7 @@ import { takeRouteTimes } from "./route-times";
 import type { AppDeps } from "./routes/app/context";
 import { workerHealth } from "./routes/health";
 import { reportRunProfile } from "./run-reports";
+import { serverCallsOf } from "./server-calls";
 import { startTelemetry } from "./telemetry";
 import { releaseOf, version } from "./version";
 import { type BootTask, startWorkers } from "./workers";
@@ -332,6 +338,7 @@ async function boot(
   // say on the key wrappers; the GIF provider asks it on every call.
   let gifKey: GifKey | null = null;
   const agentMail = agentMailOf(config);
+  const serverCalls = serverCallsOf(config, { db: database.db, keyWrappers, log });
   const defaults: Adapters = {
     search: createPostgresSearchResolver(database.db),
     // PGlite (native mode) is one process: nothing to tell other replicas. A break in delivery stops every app's live
@@ -406,8 +413,14 @@ async function boot(
     ),
     // Product analytics' collector (ADR 0274): the apps' events and the workspaces' own, only with `ANALYTICS_API_URL`.
     productAnalytics: createProductAnalyticsSender(productAnalyticsOf(config)),
-    // Calls with agents (ADR 0298), only with `VOICE_SERVICE_URL` and its token.
-    voice: createVoiceService({ url: config.VOICE_SERVICE_URL, token: config.VOICE_SERVICE_TOKEN }),
+    // Calls with agents (ADR 0298): the voice service of `VOICE_SERVICE_URL` with its token, else agentes.chat's.
+    voice:
+      serverCalls?.voice ??
+      createVoiceService({
+        url: config.VOICE_SERVICE_URL,
+        token: config.VOICE_SERVICE_TOKEN,
+        onFailure: (failure) => log.warn("voice service didn't answer", failure),
+      }),
   };
   // Product analytics is optional (ADR 0274 §5): a value it can't use is named here, never a refusal to start.
   const unusedAnalytics = unusedAnalyticsSettings(process.env, config);
@@ -521,10 +534,14 @@ async function boot(
   // Each workspace key's own model list (openai, anthropic, gemini, deepseek, moonshot), read at most hourly per key.
   enableModelListing({ keyWrappers: () => [adapters.keyWrapper], fetch, endpointFetch });
   applyBootSwitches(config);
-  setAgentMailServer(adapters.agentMail ?? null, agentMail?.onlyOrgs, {
+  const ownDomains = {
     orgs: agentMail?.ownDomainOrgs ?? [],
     appHost: new URL(config.PUBLIC_URL).hostname,
     dns: createDomainDns(isBlockedAddress),
+  };
+  setAgentMailServer(adapters.agentMail ?? null, agentMail?.onlyOrgs, ownDomains, agentMail?.newAddresses, {
+    orgs: agentMail?.signatureOrgs ?? [],
+    blobs: adapters.platformBlobs,
   });
   enableAccountContacts(config.PUBLIC_URL, adapters.email);
   // Product analytics: queued only with a collector to send it to.
@@ -553,6 +570,10 @@ async function boot(
   if (missing.length > 0) {
     log.warn("emails' pictures not found: they won't show", { dir: join(webDir, "email"), missing });
   }
+  if (config.DRIVE_PUBLIC_URL)
+    for (const { host } of await listHosts(database.db))
+      if (isContentHost(config, new Request(`https://${host}/`)))
+        log.warn("this registered host no longer opens: it is under DRIVE_PUBLIC_URL's address", { host });
   // Websites' icons (ADR 0278 §9): one memory for the routes, the messages and the daily look.
   const siteIcons = createSiteIcons({ db: database.db, log });
   await loadManagedCaptchaPolicy(database.db, config.CAPTCHA_BLOCKED_DOMAINS);
@@ -581,6 +602,7 @@ async function boot(
     emailArt,
     log,
     errors,
+    serverCalls: serverCalls?.calls,
   });
   // The saved Jev key, before anything calls Jev (vision reads it synchronously); the saved GitHub App likewise.
   await engine.jevKey.ready();
@@ -689,6 +711,20 @@ async function boot(
       run: async () => {
         const renamed = await friendlyMachineNames(database.db, adapters.pubsub);
         if (renamed > 0) log.info("computers named after their model and owner", { renamed });
+      },
+    },
+    // Messages forwarded before `message_forwards` follow the delete of their original too (ADR 0336). By then no
+    // process from before it forwards any.
+    {
+      name: "message-forwards",
+      once: true,
+      run: async () => {
+        const recorded = await recordOldForwards({
+          db: database.db,
+          pubsub: adapters.pubsub,
+          artifacts: engine.artifacts,
+        });
+        if (recorded > 0) log.info("forwarded messages tied to their originals", { recorded });
       },
     },
     // Search's stored folded words for rows from before migration 0443, then the index they replace dropped. Last: on a
@@ -814,8 +850,10 @@ async function boot(
         ping: database.ping,
         sockets: () => realtime.sockets(),
         limits: {
-          eventLoopMs: config.LOAD_SHED_EVENT_LOOP_MS,
-          dbWaitMs: config.LOAD_SHED_DB_WAIT_MS,
+          // The built-in desktop database (PGlite) runs on this same thread with a single local user: turning away
+          // reads and sockets during its own spikes only makes loading messages and switching accounts stall.
+          eventLoopMs: database.client ? config.LOAD_SHED_EVENT_LOOP_MS : 0,
+          dbWaitMs: database.client ? config.LOAD_SHED_DB_WAIT_MS : 0,
           sockets: config.LOAD_SHED_MAX_SOCKETS,
         },
         log,
@@ -837,6 +875,7 @@ async function boot(
       browserLive: engine.browserLive,
       streams: engine.streams,
       talker: engine.talker,
+      warmWhileTyping: engine.warmWhileTyping,
       router: engine.router,
       jevKey: engine.jevKey,
       gifKey: gifKey ?? undefined,
@@ -845,6 +884,7 @@ async function boot(
       speechLocal: engine.speechLocal,
       voice: engine.voice,
       calls: engine.calls,
+      serverCalls: serverCalls?.calls,
       gitProxy: engine.gitProxy,
       pushRelaySender: relayServeSender(direct),
       live: engine.live,
@@ -859,6 +899,8 @@ async function boot(
     modules,
     draining: () => stopping,
     overloaded,
+    // One a connection: the pool stays busy, and a write, a computer's link or a job waits for a query or two at most.
+    readsAtOnce: database.client ? config.DATABASE_POOL_MAX : undefined,
     moduleContext: ctx,
     services,
     log,
@@ -895,7 +937,9 @@ async function boot(
   // Native mode (ADR 0265 §5): its own names only, the loopback origin served as itself, and that origin's sign-in
   // cookies named per port, for WebSocket upgrades and data sockets too.
   const addresses = { port: config.PORT, publicUrl: config.PUBLIC_URL };
-  const ownHostAnswer = ownHostsOnly ? nativeHostGuard(addresses) : () => null;
+  const ownHostAnswer = ownHostsOnly
+    ? nativeHostGuard({ ...addresses, contentHost: (req) => isContentHost(config, req) })
+    : () => null;
   const serveApp = (req: Request, srv: Bun.Server<SocketData>) => realtime.fetch(req, srv, (r) => app.fetch(r));
   const serveHere = ownHostsOnly ? withLoopbackCookies(loopbackCookies(addresses), serveApp) : serveApp;
   // A worker answers its health check alone: the image's check reads it, and a deploy waits for it.
@@ -978,6 +1022,7 @@ async function boot(
         calls: engine.calls,
         jev: engine.jevKey,
       });
+  const callLinks = engine.calls && (await serverCalls?.answer(engine.calls));
   if (operator && config.OPERATOR_API_TOKEN) {
     log.info("operator API listening", { url: `http://${config.HOST}:${operator.port}${OPERATOR_API_PREFIX}` });
   }
@@ -1011,10 +1056,17 @@ async function boot(
     processHealth.stop();
     void server?.stop();
     void operator?.stop();
+    const drainMs =
+      config.SHUTDOWN_RUN_DRAIN_MS ?? (config.INSTALL_MODE === "desktop" ? DESKTOP_RUN_DRAIN_MS : RUN_DRAIN_MS);
     // One by one, so no computer is away for more than its own dial. The runs go on meanwhile, so this comes out of
-    // their time to finish below.
+    // their time to finish below. People's apps go one by one too, over all of that time: an older one reads what is on
+    // its screen again, and all of them at once would fill the next process's database pool.
     const handingFrom = Date.now();
-    if (handOverMs > 0) await engine.machineHub.handOverLinks(handOverMs);
+    const appsGone = handOverMs > 0 ? realtime.leaveOneByOne(drainMs) : undefined;
+    if (handOverMs > 0) {
+      await engine.machineHub.handOverLinks(handOverMs);
+      realtime.closeWatching();
+    }
     const handedMs = Date.now() - handingFrom;
     // Runners reconnect to the next instance, and people's desktops and terminals open again there.
     await engine.machineHub.stop();
@@ -1022,16 +1074,12 @@ async function boot(
     // People's live files open again on the next instance; what their apps sent that isn't stored yet goes again from
     // their state vectors there. The documents stay here for the agents' tools in the runs still finishing.
     liveSockets.stop();
-    // Another process has the computers and serves people now; its pub/sub brings them the runs finishing here.
-    if (handOverMs > 0) realtime.closeForRestart();
     // Runs in progress get up to 20 s to finish (`SHUTDOWN_RUN_DRAIN_MS`); the rest are checkpointed and resume on the next instance. The other
     // jobs running here get as long, 5 s at least, then go back to the queue, due at once, instead of waiting out
     // their lease. A task's call cut by the stop is sent again to the next instance, which answers it from what is
     // stored: the calls still running here get as long too, 5 s at least, to store their answers. The runs that just let
     // go get up to 2 s more for their jobs to be written back (`HAND_BACK_MS`). All at once, so the whole stop fits the
     // container's stop grace (40 s in docker-compose.yml).
-    const drainMs =
-      config.SHUTDOWN_RUN_DRAIN_MS ?? (config.INSTALL_MODE === "desktop" ? DESKTOP_RUN_DRAIN_MS : RUN_DRAIN_MS);
     const runs = drainLocalRuns(Math.max(0, drainMs - handedMs));
     const [interrupted, handed] = await Promise.all([
       runs,
@@ -1042,7 +1090,10 @@ async function boot(
         return 0;
       }),
       engine.machineHub.drain(MCP_DRAIN_MS),
+      appsGone,
     ]);
+    // After the last run and call that could hold one, and after the turns that ended here posted theirs.
+    await postCardsHeldHere();
     if (interrupted.length > 0) log.info("runs handed back for the next instance", { runs: interrupted });
     if (handed > 0) log.info("jobs handed back for the next instance", { jobs: handed });
     // What live files hold that isn't stored yet is stored, now that no run here changes them (ADR 0196 §4).
@@ -1050,6 +1101,7 @@ async function boot(
     // Browser tabs, left open so they saw those runs finish, reconnect to the next instance.
     // Their close frames get a moment to leave before the forced stop cuts the sockets.
     if (realtime.closeForRestart() > 0) await Bun.sleep(100);
+    callLinks?.stop();
     await server?.stop(true);
     for (const module of modules) await module.onStop?.();
     await adapters.pubsub.close?.();
@@ -1093,7 +1145,9 @@ export async function prepareDatabase(database: DatabaseHandle, log: Logger, mig
   if (migrate) {
     log.info("applying database migrations");
     try {
-      await database.migrate();
+      await database.migrate((blockedBy) =>
+        log.warn("a migration waited too long for a lock: rolled back, tried again shortly", { blockedBy }),
+      );
     } catch (error) {
       if (error instanceof MigrationMismatchError) {
         // Never re-run or skip a changed migration against a real database.
@@ -1104,6 +1158,10 @@ export async function prepareDatabase(database: DatabaseHandle, log: Logger, mig
         await log.flush(EXIT_FLUSH_MS);
         process.exit(MIGRATION_MISMATCH_EXIT);
       }
+      if (isLockTimeout(error))
+        log.error(
+          "gave up waiting for a lock on the database: nothing was lost, run it again once what holds it has ended",
+        );
       throw error;
     }
   }

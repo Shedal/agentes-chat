@@ -1,5 +1,5 @@
 import type { CatchUpClosed, Message } from "@agenteschat/client";
-import { keys, useApi, useUsageQueue } from "@agenteschat/client";
+import { keys, useApi, useRetryUsageQueue, useUsageQueue } from "@agenteschat/client";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
 import { managesAgent } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
@@ -17,15 +17,18 @@ import {
   usagePauseText,
   usageWaitFix,
   usageWaitTitle,
+  waitsOnAi,
 } from "@agenteschat/client/lib/usage-pause";
 import { EventPillAction, Locked, MenuItem, useNow } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ButtonHTMLAttributes, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useAiWayOut, WayOutPill } from "@/components/AiWayOut";
 import { useConnectAi } from "@/components/connect-ai-context";
 import { useOrg } from "@/components/org-context";
 import { RequestDone, RequestOpen } from "@/components/RequestCard";
+import { useStopRoutine } from "@/components/StopRoutineDialog";
 import { SeeUsageQueue, UsageQueueDialog } from "@/components/UsageQueue";
 import { useWhoThinks } from "@/components/who-thinks-context";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -84,34 +87,42 @@ export function DontRunButton({
   may,
   count = 1,
   state,
+  routine,
 }: {
   runId: string | null;
   may: boolean;
   count?: number;
   /** A card that locks its other buttons on it keeps the state itself. */
   state?: ReturnType<typeof useDontRun>;
+  /** The run is this routine's: it asks first, as every stop of one does. */
+  routine?: { title: string | null; agentId: string };
 }) {
   const { t } = useTranslation();
   const own = useDontRun(runId);
   const dontRun = state ?? own;
+  const { askStop, dialog } = useStopRoutine();
   if (!runId) return null;
   return (
-    <TextAction
-      pending={dontRun.pending}
-      disabled={!may}
-      title={t(may ? "usageCard.dontRunHint" : "usageCard.dontRunForbidden")}
-      onClick={dontRun.run}
-    >
-      {count > 1 ? t("usageCard.dontRunThese", { count }) : t("usageCard.dontRun")}
-    </TextAction>
+    <>
+      <TextAction
+        pending={dontRun.pending}
+        disabled={!may}
+        title={t(may ? "usageCard.dontRunHint" : "usageCard.dontRunForbidden")}
+        onClick={routine ? () => askStop({ ...routine, atLimit: true, onStop: dontRun.run }) : dontRun.run}
+      >
+        {count > 1 ? t("usageCard.dontRunThese", { count }) : t("usageCard.dontRun")}
+      </TextAction>
+      {dialog}
+    </>
   );
 }
 
 /**
  * Under an agent's "I'll answer when the plan resets", one waiting pill: the waiting square and who waits until when
- * ("Ada volta às 9:00"), everything else behind its ⋯: the way out for whoever may take it (`usageWaitFix`: another
- * account of its AI or another AI it has, another model, a higher budget), "Ver fila" and "Não rodar". When the plan was last read shows on
- * hover.
+ * ("Ada volta às 9:00") with the one way out in sight: "Usar outra IA" at a plan's limit (`useAiWayOut`), another model
+ * at a model's own, a higher budget (`usageWaitFix`), or "Pedir a João" for whoever may not change its AI. The rest is
+ * behind its ⋯: "Tentar agora" at a plan's limit, one more AI, "Ver fila" and "Não rodar". When the plan was last read
+ * shows on hover.
  */
 export function UsageWaitCancel({ message, wait }: { message: Message; wait: UsageWait }) {
   const { t, i18n } = useTranslation();
@@ -125,8 +136,20 @@ export function UsageWaitCancel({ message, wait }: { message: Message; wait: Usa
   const fix = usageWaitFix(message.meta, { admin, owner: owns });
   const may = mayContinueUsage(wait, me.user.id, owns ? me.user.id : null, admin);
   const dontRun = useDontRun(wait.runId);
+  const toast = useToast();
+  const retry = useRetryUsageQueue(org.id, agentId);
+  // Refused again it looks as before, so the toast says the press was heard; not tried at all, the error says why.
+  const tryNow = async () => {
+    try {
+      const { resumed } = await retry.mutateAsync();
+      if (resumed > 0) toast.show(t("usageCard.trying"));
+    } catch (error) {
+      toast.show(errorText(t, error), "error");
+    }
+  };
   const now = useNow(60_000);
-  const queue = useUsageQueue(org.id, agentId, planLimitNote(message.meta));
+  const atPlanLimit = planLimitNote(message.meta);
+  const queue = useUsageQueue(org.id, agentId, atPlanLimit);
   const [queueOpen, setQueueOpen] = useState(false);
   const connect = useConnectAi();
   const thinks = useWhoThinks();
@@ -143,36 +166,52 @@ export function UsageWaitCancel({ message, wait }: { message: Message; wait: Usa
   const brain = agent?.brain;
   const plan = !brain?.provider && (brain?.kind === "claude_code" || brain?.kind === "codex") ? brain.kind : null;
   const addAi = connect && agent && !isRightHand(agent);
-  const onFix = !fix
-    ? null
-    : fix === "addAccount"
-      ? addAi
-        ? () => connect.open({ account: true, agentIds: [agentId], ...(plan ? { start: planOfKind(plan) } : {}) })
-        : null
-      : fix === "changeModel"
-        ? () => thinks?.open(agentId)
-        : () =>
-            void navigate({
-              to: "/org/$orgId/agents/$agentId",
-              params: { orgId: org.id, agentId },
-              search: { tab: "settings", sec: "budget" },
-            });
+  const out = useAiWayOut(agentId);
+  const own = (label: string, run: () => void) => ({ label, run, to: "useAnother" as const, busy: false, off: false });
+  const way =
+    fix === "changeModel" && thinks
+      ? own(t("usageCard.changeModel"), () => thinks.open(agentId))
+      : fix === "raiseBudget"
+        ? own(
+            t("usageCard.raiseBudget"),
+            () =>
+              void navigate({
+                to: "/org/$orgId/agents/$agentId",
+                params: { orgId: org.id, agentId },
+                search: { tab: "settings", sec: "budget" },
+              }),
+          )
+        : waitsOnAi(message.meta)
+          ? out
+          : null;
+  const busy = retry.isPending || dontRun.pending;
   return (
     <>
       <RequestOpen
-        mine={!!onFix}
+        mine={!!way && way.to !== "ask"}
         icon="square"
         label={sentence}
         title={usageCheckedText(t, message.meta, queue.data?.checkedAt, now) ?? undefined}
+        action={way && <WayOutPill way={way} disabled={busy} />}
         menu={
           <>
-            {fix && onFix && <MenuItem onSelect={onFix}>{t(`usageCard.${fix}`)}</MenuItem>}
-            {fix === "addAccount" && thinks && (
-              <MenuItem onSelect={() => thinks.open(agentId)}>{t("usageCard.chooseBrain")}</MenuItem>
+            {may && atPlanLimit && (
+              <MenuItem disabled={busy} onSelect={() => void tryNow()}>
+                {t("usageCard.tryNow")}
+              </MenuItem>
+            )}
+            {fix === "addAccount" && addAi && way?.to !== "connect" && (
+              <MenuItem
+                onSelect={() =>
+                  connect.open({ account: true, agentIds: [agentId], ...(plan ? { start: planOfKind(plan) } : {}) })
+                }
+              >
+                {t("usageCard.addAccount")}
+              </MenuItem>
             )}
             {agentId && <MenuItem onSelect={() => setQueueOpen(true)}>{t("queue.see")}</MenuItem>}
             {may && wait.runId && (
-              <MenuItem disabled={dontRun.pending} onSelect={() => void dontRun.run()}>
+              <MenuItem disabled={busy} onSelect={() => void dontRun.run()}>
                 {wait.count > 1 ? t("usageCard.dontRunThese", { count: wait.count }) : t("usageCard.dontRun")}
               </MenuItem>
             )}
@@ -247,7 +286,8 @@ export function UsageWaitClosed({ message, wait }: { message: Message; wait: Usa
 /**
  * Long work paused near its plan's or budget's limit (ADR 0118), in place of its text, as a waiting pill: when it
  * picks up by itself under it, and "Continue now" (primary) for the person behind the work, the agent's owner and
- * admins, "Don't run it" behind its ⋯. Anyone else sees "Continue now" greyed, with who may press it. Continued, resumed, ended or
+ * admins, another AI at a plan's limit (`useAiWayOut`) and "Don't run it" behind its ⋯. Anyone else has "Ask Ana" for
+ * another AI, or, at a budget's limit, "Continue now" greyed with who may press it. Continued, resumed, ended or
  * canceled, it turns into a decided pill saying so.
  */
 export function UsagePauseCardView({ message, card }: { message: Message; card: UsagePauseCard }) {
@@ -258,6 +298,8 @@ export function UsagePauseCardView({ message, card }: { message: Message; card: 
   const toast = useToast();
   const [pending, setPending] = useState(false);
   const dontRun = useDontRun(card.runId);
+  const out = useAiWayOut(card.agentId);
+  const way = card.source === "plan" ? out : null;
   const agent = dir.agentById.get(card.agentId);
   const name = agent?.name ?? t("channel.unknownAgent");
   const { title, line } = usagePauseText(t, i18n.language, card, name);
@@ -265,6 +307,7 @@ export function UsagePauseCardView({ message, card }: { message: Message; card: 
   const may = mayContinueUsage(card, me.user.id, owns ? me.user.id : null, managesAgent(agent));
   const by = card.continuedByUserId;
   const time = card.continuedAt ? clockAt(i18n.language, card.continuedAt) : "";
+  const busy = pending || dontRun.pending;
   const go = async () => {
     setPending(true);
     try {
@@ -295,30 +338,43 @@ export function UsagePauseCardView({ message, card }: { message: Message; card: 
       icon="pause"
       label={title}
       action={
-        <Locked when={pending || dontRun.pending}>
-          <EventPillAction
-            primary={may}
-            disabled={!may}
-            title={
-              may ? t(card.source === "budget" ? "usageCard.hintBudget" : "usageCard.hint") : t("usageCard.forbidden")
-            }
-            onClick={go}
-          >
-            {t("usageCard.continue")}
-          </EventPillAction>
-        </Locked>
+        !may && way ? (
+          <WayOutPill way={way} />
+        ) : (
+          <Locked when={busy}>
+            <EventPillAction
+              primary={may}
+              disabled={!may}
+              title={
+                may ? t(card.source === "budget" ? "usageCard.hintBudget" : "usageCard.hint") : t("usageCard.forbidden")
+              }
+              onClick={go}
+            >
+              {t("usageCard.continue")}
+            </EventPillAction>
+          </Locked>
+        )
       }
       menu={
-        may && card.runId ? (
-          <MenuItem disabled={pending || dontRun.pending} onSelect={() => void dontRun.run()}>
-            {t("usageCard.dontRun")}
-          </MenuItem>
+        may && (way || card.runId) ? (
+          <>
+            {way && (
+              <MenuItem disabled={busy || way.off} onSelect={way.run}>
+                {way.label}
+              </MenuItem>
+            )}
+            {card.runId && (
+              <MenuItem disabled={busy} onSelect={() => void dontRun.run()}>
+                {t("usageCard.dontRun")}
+              </MenuItem>
+            )}
+          </>
         ) : undefined
       }
       below={
         <>
           <span>{line}</span>
-          {!may && <span>{t("usageCard.forbidden")}</span>}
+          {!may && !way && <span>{t("usageCard.forbidden")}</span>}
         </>
       }
     >

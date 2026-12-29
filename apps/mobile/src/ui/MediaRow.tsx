@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { MEDIA_ROW, type MediaRowSize, mediaRowAxis } from "./media-row";
+import { Disclosure } from "./RowMarks";
 import { Text, type TextTone, textLineOf } from "./Text";
-import { useFontScale } from "./text-scale";
+import { useRowType } from "./text-scale";
 import { weights } from "./type-scale";
 
 export interface MediaRowProps {
@@ -13,6 +14,8 @@ export interface MediaRowProps {
   meta?: string;
   /** At the end of the name's line: a time, a count, an icon's control. A labelled action goes under, never beside. */
   end?: ReactNode;
+  /** It opens a screen: a › at the end of the name's line, at any size of letters. */
+  chevron?: boolean;
   /** Under the name's line, at the row's full width, 8 apart; `dense`: 4, for lines of small text. */
   children?: ReactNode;
   dense?: boolean;
@@ -23,9 +26,10 @@ export interface MediaRowProps {
 }
 
 /** A face, the name and what it is on one line, and the rest under them at full width (the web's MediaRow). */
-export function MediaRow({ face, name, meta, end, children, size = "card", quiet, dense }: MediaRowProps) {
+export function MediaRow({ face, name, meta, end, chevron, children, size = "card", quiet, dense }: MediaRowProps) {
   const { face: side, gap } = MEDIA_ROW[size];
-  const axis = mediaRowAxis(side, textLineOf("subhead", useFontScale()));
+  const { fontScale, fullWidth } = useRowType();
+  const axis = mediaRowAxis(side, textLineOf("subhead", fontScale));
   return (
     <View style={dense ? styles.dense : styles.row}>
       <View style={[styles.head, { gap }]}>
@@ -40,8 +44,15 @@ export function MediaRow({ face, name, meta, end, children, size = "card", quiet
             </Text>
           ) : null}
         </Text>
-        {end ? <View style={[styles.end, { height: side + 2 * axis.face }]}>{end}</View> : null}
+        {end && !fullWidth ? <View style={[styles.end, { height: side + 2 * axis.face }]}>{end}</View> : null}
+        {chevron ? (
+          <View style={[styles.end, { height: side + 2 * axis.face }]}>
+            <Disclosure />
+          </View>
+        ) : null}
       </View>
+      {/* The largest letters leave the name no width beside it. */}
+      {fullWidth ? end : null}
       {children}
     </View>
   );

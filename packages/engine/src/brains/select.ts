@@ -108,19 +108,34 @@ export const runBrainOf = (run: { brain?: string | null }, agent?: { brain?: str
  */
 const CLI_VERSION_SQL = "[0-9]+(?:\\.[0-9]+)+(?:[-+][0-9A-Za-z.]+)?";
 
+/** `agent_runs.cli`'s name for the CLI of a computer brain. */
+const cliNameOf = (kind: BrainKind) => (kind === "claude_code" ? "claude" : kind);
+
 /**
  * Stores the brain a run thinks with now (`agent_runs.brain`), and for a computer brain on `machineId` its CLI and the
  * version that computer last reported (`agent_runs.cli`, `<cli> <version>`, null when it said none): the failures by
  * CLI version (`operatorCliRuns`).
  */
 export async function recordRunBrain(db: Executor, runId: string, kind: BrainKind, machineId?: string) {
-  const name = kind === "model" ? null : kind === "claude_code" ? "claude" : kind;
+  const name = kind === "model" ? null : cliNameOf(kind);
   const cli =
     name && machineId
       ? sql`(select ${name}::text || ' ' || substring(${schema.machines.executors} -> ${name}::text ->> 'version' from ${CLI_VERSION_SQL}::text)
           from ${schema.machines} where ${schema.machines.id} = ${machineId})`
       : null;
   await db.update(schema.agentRuns).set({ brain: kind, cli }).where(eq(schema.agentRuns.id, runId));
+}
+
+/**
+ * The version a turn's own CLI said it is (`BrainTurnTimings.cli`), over the computer's: a process kept from before a
+ * CLI moved, or a sign-in several agents share, may run another than the computer's list says.
+ */
+export async function recordRunCli(db: Executor, runId: string, kind: BrainKind, version: string) {
+  const cli = `${cliNameOf(kind)} ${version}`;
+  await db
+    .update(schema.agentRuns)
+    .set({ cli })
+    .where(and(eq(schema.agentRuns.id, runId), sql`${schema.agentRuns.cli} is distinct from ${cli}`));
 }
 
 /**
@@ -205,6 +220,16 @@ export const paidUsageOpen = (kind: BrainKind, usage: PlanUsage | null | undefin
 /** A ChatGPT plan's reading from a runner that doesn't say its credits, on a sign-in whose owner turned them on. */
 export const creditsUnknown = (kind: BrainKind, usage: PlanUsage | null | undefined) =>
   kind === "codex" && usage?.creditsOn === true && usage.credits === undefined;
+
+/**
+ * Whether a turn a person asks for now may be sent past a reading that says the plan is full: its maker may charge the
+ * plan's owner for it, so only for an agent that may spend that (`mayPay`), or where the reading says there is nothing
+ * to spend. Only a ChatGPT plan's says it: Claude's leaves extra usage out both when it is off and when it wasn't read,
+ * and a window near its cap is still charged. OpenAI spends credits by itself, so with their switch off here (`creditsOn`)
+ * no agent may spend them, its owner's included.
+ */
+export const mayAskPlanAgain = (kind: BrainKind, usage: PlanUsage | null | undefined, mayPay: boolean) =>
+  kind === "codex" ? usage?.credits?.left === false || (mayPay && usage?.creditsOn === true) : mayPay;
 
 /** A turn on this sign-in was refused for its limit, seen by this process, and that still holds. */
 export function planRefusedHere(machineId: string, kind: BrainKind, accountId?: string, now = Date.now()) {
@@ -482,6 +507,8 @@ export function computerBrainUnavailable(
   model?: string,
   /** The turn may spend what the plan's owner pays past its windows (`paysExtraUsage`). */
   mayPay = false,
+  /** A person asked it to try again now (`resumePlanWaits`): the plan itself says whether it still has no room. */
+  askedNow = false,
 ): BrainUnavailability | null {
   if (kind === "model") return null;
   const name = BRAIN_NAMES[kind];
@@ -504,7 +531,10 @@ export function computerBrainUnavailable(
     };
   }
   const goesOn = mayPay && paidUsageOpen(kind, usage, now);
-  const limited = planLimitNow(limitKey(machineId, kind, account?.id), usage, now, goesOn);
+  const limited =
+    askedNow && mayAskPlanAgain(kind, usage, mayPay)
+      ? null
+      : planLimitNow(limitKey(machineId, kind, account?.id), usage, now, goesOn);
   if (limited) {
     return {
       code: "plan_limit",
@@ -648,7 +678,7 @@ export const NO_INTERNET_CODES: ReadonlySet<string> = new Set(["lent_offline", "
 
 /**
  * Unavailable codes that mean the computer brain has nothing to think with (no computer, its command-line
- * tool missing or signed out), not "later": nothing signals a sign-in, so a wait for them would never end.
+ * tool missing or signed out), not "later": it may never be fixed, so a wait for it might never end.
  */
 export const NO_AI_CODES: ReadonlySet<string> = new Set([
   "no_computer",
@@ -661,6 +691,18 @@ export const NO_AI_CODES: ReadonlySet<string> = new Set([
   "grok_missing",
   "antigravity_missing",
   "devin_missing",
+]);
+
+/**
+ * What a run waits on while its computer is there and only its AI can't run: no reconnect ends it, so a turn through on
+ * the same sign-in there, or that sign-in made again, does (`resumeRunsWaitingForMachine`'s `ai`).
+ */
+export const AI_WAIT_CODES: ReadonlySet<string> = new Set([
+  ...NO_AI_CODES,
+  "codex_too_old",
+  "cli_outdated",
+  "plan_not_owner",
+  "tools_not_locked",
 ]);
 
 /** What an agent reads (the run's step, the line's English body) when its computer has no internet. */
@@ -718,6 +760,8 @@ export interface BrainPlan {
   account?: BrainAccount;
   /** How hard the computer brain thinks; absent: the CLI's default. */
   effort?: BrainEffort;
+  /** It acts first, with no thinking before its calls (`autoApplied`, only from "Automático"): read by `actsFirst`. */
+  thinking?: "between_tools";
   /** What the runner last said about the plan it thinks with (`storedPlanUsage`). */
   usage?: PlanUsage;
   /** A mission's main session goes on although the agent's `promptKey` changed since its last run there. */
@@ -1098,8 +1142,12 @@ export async function resolveBrain(
      * hand's person, and whom any other agent's plan must take (`replyRefusal`). Absent: read from the run.
      */
     person?: string | null;
+    /** The key was refused in this run already (`standInRefused`): it never stands in for the right hand's plan. */
+    noKey?: boolean;
     /** A routine's own model (ADR 0331): `given` has it, and the right hand's is read again from its person's AI. */
     routineModel?: RoutineModel | null;
+    /** `computerBrainUnavailable`'s. */
+    askedNow?: boolean;
   } = {},
 ): Promise<BrainPlan> {
   const mission: MissionTurn | null = await missionTurnFor(deps.db, run).catch(() => null);
@@ -1156,6 +1204,7 @@ export async function resolveBrain(
           // "Automático" runs another model where the one it maps to is held (`autoPlanModel`).
           isAutoModel(runs) ? autoPlanModel(account?.provider, runs, usage) : runs,
           (await import("../usage-pause")).paysExtraUsage(agent, person),
+          options.askedNow,
         )) ??
     // Its computer's agents have no internet now (a lent one carries nothing, or ours reconnects): its CLI can't reach
     // its AI. A cut only its own CLI failing tells (`own`) isn't known before a turn.
@@ -1191,7 +1240,8 @@ export async function resolveBrain(
       ).plan,
     );
   if (unavailable && isRightHand(agent) && !mission && !options.thinker && !backSoon && !movesOn) {
-    let standIn = await rightHandStandIn(deps, agent, person, unavailable.code).catch(() => null);
+    const at: { scope?: ModelScope } = { scope: (unavailable as BrainUnavailability).scope };
+    let standIn = await rightHandStandIn(deps, agent, person, unavailable.code, at).catch(() => null);
     if (standIn?.brainAccountId) {
       const thinker: Agent = {
         ...agent,
@@ -1207,9 +1257,11 @@ export async function resolveBrain(
       const there = await resolveBrain(deps, given, run, conversation, { ...options, thinker });
       if (!there.unavailable) return { ...there, standIn };
       // That plan can't think either (a runner too old there, say): only the key is left.
-      standIn = await rightHandStandIn(deps, agent, person, unavailable.code, { keyOnly: true }).catch(() => null);
+      standIn = await rightHandStandIn(deps, agent, person, unavailable.code, { ...at, keyOnly: true }).catch(
+        () => null,
+      );
     }
-    if (standIn?.brain === "model") return { kind: "model", standIn };
+    if (standIn?.brain === "model" && !options.noKey) return { kind: "model", standIn };
   }
   // A mission's main session stays (its decisions, inbox and items point at it): `settingsChanged` brings the edit.
   const settingsChanged =

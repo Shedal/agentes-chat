@@ -277,11 +277,12 @@ describe("My Home as a mural (ADR 0135)", () => {
     await click(within(card).getByRole("button", { name: "Permitir" }));
     const dialog = await screen().findByRole("dialog", { name: "Deixar Ada usar isto sem perguntar?" });
     const text = dialog.textContent ?? "";
-    // Each tool with its app, what it covers, where to undo it; only the one not proven a read is cautioned.
+    // Each tool with its app, what it covers; only the one not proven a read is cautioned.
     expect(text).toContain("“Run report” em Acme CRM");
     expect(text).toContain("Acme CRM não marca isto como só leitura");
     expect(text).toContain("projeto acme");
-    expect(text).toContain("na página da Ada");
+    // Allowing keeps the rule alone: it says nothing of requests already waiting.
+    expect(text).not.toContain("já esperam");
     expect(text).not.toContain("Banco não marca");
     // Nothing is allowed before the person says so.
     await click(within(dialog).getByRole("button", { name: "Cancelar" }));
@@ -348,7 +349,7 @@ describe("My Home as a mural (ADR 0135)", () => {
     expect(last(slow.state, "dashboards.refreshWidget")).toEqual([ORG_ID, slow.builds.id]);
   });
 
-  test("a widget whose agent has no AI says why with Conectar (or who can), and builds with no click once it has one", async () => {
+  test("a widget whose agent has no AI says why with Conectar (or whom to ask), and builds with no click once it has one", async () => {
     const waitingFor = (ai: "ready" | "no_ai", detail: string | null = null) => {
       const s = setup();
       const visits = s.fake.addWidget(s.home.id, {
@@ -385,7 +386,7 @@ describe("My Home as a mural (ADR 0135)", () => {
     expect(mural()).toBeTruthy();
     cleanup();
 
-    // Someone who may not connect Ada's AI reads the real cause and who can, in place of a Conectar.
+    // Someone who may not connect Ada's AI reads the real cause and asks who can, in place of a Conectar.
     const member = waitingFor("no_ai", "not_signed_in");
     const mine = member.s.state.me?.organizations[0];
     if (mine) mine.role = "member";
@@ -393,9 +394,7 @@ describe("My Home as a mural (ADR 0135)", () => {
     const locked = widget("Visitas");
     expect(said(locked).line).toBe(NEEDS_AI);
     expect(said(locked).why).toContain("A sessão do plano de Ada acabou.");
-    expect(said(locked).why).toContain(
-      "Quem conecta a IA de Ada: um admin, com uma chave de API, ou João, com o próprio plano.",
-    );
+    expect(within(locked).getByRole("button", { name: "Pedir a João" })).toBeTruthy();
     expect(within(locked).queryByRole("button", { name: "Conectar uma IA" })).toBeNull();
     cleanup();
 
@@ -443,7 +442,7 @@ describe("My Home as a mural (ADR 0135)", () => {
     expect(calls(state, "dashboards.refreshWidget").map((c) => c.args)).toEqual([[ORG_ID, visits.id, true]]);
   });
 
-  test("the right hand's widget on a plan that serves only its owner: Conectar opens on a key, a member reads who can", async () => {
+  test("the right hand's widget on a plan that serves only its owner: Conectar opens on a key, a member asks who can", async () => {
     const onPlan = () => {
       const s = setup(withRightHand(seedState(), { ownerUserId: "u-joao" }));
       const recap = s.fake.addWidget(s.home.id, {
@@ -476,16 +475,14 @@ describe("My Home as a mural (ADR 0135)", () => {
     ).toBeTruthy();
     cleanup();
 
-    // A member's own plan answers only their chats with it, so no Conectar: who can, in its place.
+    // A member's own plan answers only their chats with it, so no Conectar: whom to ask, in its place.
     const member = onPlan();
     const mine = member.state.me?.organizations[0];
     if (mine) mine.role = "member";
     await open(`/org/${ORG_ID}/home`, member);
     const locked = widget("Resumo");
     expect(within(locked).queryByRole("button", { name: "Conectar uma IA" })).toBeNull();
-    expect(said(locked).why).toContain(
-      "Quem conecta a IA de Lodi: um admin, com uma chave de API, ou João, com o próprio plano.",
-    );
+    expect(within(locked).getByRole("button", { name: "Pedir a João" })).toBeTruthy();
   });
 
   test("a refresh that waits says what for and stands still; Update now on it says why it can't go sooner", async () => {

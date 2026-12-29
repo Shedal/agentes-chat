@@ -545,6 +545,35 @@ describe("Settings › Devices", () => {
     expect(facts[3]?.[1]).not.toContain("present");
   });
 
+  test("someone else's computer: whose it is and its state, with no Details and no version of its phones", async () => {
+    // As the server sends it to a member who neither owns it nor configures the workspace.
+    const asMember = (devices: NonNullable<ReturnType<typeof fakeDevicesOf.get>>) => {
+      const list = acmeDevices();
+      const imac = list.devices.find((d) => d.id === IMAC);
+      if (!imac) throw new Error("fixture");
+      Object.assign(imac, {
+        ...{ hostname: "", arch: "", cpus: null, memoryGb: null, model: null, toolchains: {}, lastSeenAt: null },
+        status: { kind: "offline", lastSeenAt: null },
+        mayManage: false,
+      });
+      for (const p of imac.phones) Object.assign(p, { model: "", osVersion: "", lastSeenAt: null, mayManage: false });
+      devices.set(list);
+    };
+    await open(`/org/${ORG_ID}/settings/devices/${IMAC}`, asMember);
+    const card = screen().getByRole("heading", { name: "Ana's iMac" }).closest(".ac-card") as HTMLElement;
+    expect(within(card).getByText("Ana Costa")).toBeTruthy();
+    expect(within(card).getByText("Offline")).toBeTruthy();
+    expect(within(card).queryByText("Details")).toBeNull();
+    expect(card.querySelector(".dv-facts")).toBeNull();
+    expect(document.querySelector(".dv-row--phone .dv-row__kind")?.textContent).toMatch(/^iOS · USB/);
+    cleanup();
+    await open(`/org/${ORG_ID}/settings/devices/phones/p-ana-iphone`, asMember);
+    expect([...document.querySelectorAll(".dv-facts > div")].map((f) => f.textContent)).toEqual([
+      "SystemiOS",
+      "ConnectionUSB",
+    ]);
+  });
+
   test("a computer's page from an older runner: the system's family, and the processor as its threads", async () => {
     await open(`/org/${ORG_ID}/settings/devices/${MAC}`);
     const card = screen().getByRole("heading", { name: "Sam's MacBook Pro" }).closest(".ac-card") as HTMLElement;
@@ -583,7 +612,7 @@ describe("Settings › Devices", () => {
     await show(`/org/${ORG_ID}/settings/devices/${MAC}`);
     const card = screen().getByRole("heading", { name: "Sam's MacBook Pro" }).closest(".ac-card") as HTMLElement;
     expect(card.querySelector(".dv-permission")?.textContent).toBe(
-      "1 agent can't run anything on Sam's MacBook ProTheir commands, tasks and browser don't start there. Restart the computer and, if it goes on, update agentes.chat on it.What it said: Failed to listen at ::1",
+      "1 agent can't run anything on Sam's MacBook ProTheir commands, tasks and browser don't start there. Restart the computer and, if it keeps happening, update agentes.chat on it.What it said: Failed to listen at ::1",
     );
     expect(within(card).getByText("Needs you")).toBeTruthy();
     cleanup();
@@ -898,7 +927,7 @@ describe("Connect a device", () => {
     await click(within(dialog).getByRole("button", { name: "Done" }));
     expect(stepsOf(dialog)).toEqual(["done folded", "current", "waiting folded", "waiting folded"]);
     // Ticked by hand: opened again from its title, it may be unticked.
-    await click(within(dialog).getByRole("button", { name: "Turn on Developer options" }));
+    await click(within(dialog).getByRole("button", { name: "Turn on Developer options (done)" }));
     expect(stepsOf(dialog)).toEqual(["done", "current folded", "waiting folded", "waiting folded"]);
     await click(within(dialog).getByRole("button", { name: "Not done yet" }));
     expect(stepsOf(dialog)).toEqual(["current", "waiting folded", "waiting folded", "waiting folded"]);
@@ -923,7 +952,7 @@ describe("Connect a device", () => {
     await refetch(services);
     // Seen, even before Allow: every step before it ticks by itself, and none may be unticked.
     expect(stepsOf(dialog)).toEqual(["done folded", "done folded", "done folded", "needs"]);
-    await click(within(dialog).getByRole("button", { name: "Turn on Developer options" }));
+    await click(within(dialog).getByRole("button", { name: "Turn on Developer options (done)" }));
     expect(within(dialog).queryByRole("button", { name: "Not done yet" })).toBeNull();
     await click(within(dialog).getByRole("button", { name: "Tap Allow on the phone" }));
     const allow = dialog.querySelector('.dv-step[data-state="needs"]');
@@ -1198,14 +1227,26 @@ describe("Connect a device", () => {
     expect(dialog.querySelector(".ac-setpath")?.textContent).toBe("SettingsPrivacy & SecurityDeveloper Mode");
   });
 
+  test("an iPhone: only a Mac I may manage guides it, or the way to connect one", async () => {
+    await open(`/org/${ORG_ID}/settings/devices`, (devices) => {
+      const list = acmeDevices();
+      for (const d of list.devices) d.mayManage = false;
+      devices.set(list);
+    });
+    await click(screen().getByRole("button", { name: "Connect a device" }));
+    await click(screen().getByRole("button", { name: /iPhone/ }));
+    const dialog = screen().getByRole("dialog", { name: "Connect an iPhone" });
+    expect(within(dialog).getByRole("button", { name: "Connect a computer" })).toBeTruthy();
+    expect(within(dialog).queryByText(/Sam's MacBook Pro/)).toBeNull();
+  });
+
   test("an iPhone: Xcode installed but not in use, fixed by the Mac behind its password, or the Terminal way", async () => {
-    const blocked = (xcodeBlocked: string, manage = true) => {
+    const blocked = (xcodeBlocked: string) => {
       const list = acmeDevices();
       const mac = list.devices.find((d) => d.id === MAC);
       if (!mac) throw new Error("fixture");
       delete mac.toolchains.xcode;
       Object.assign(mac.toolchains, { xcodeBlocked });
-      mac.mayManage = manage;
       mac.phones = mac.phones.filter((p) => p.id !== IPHONE);
       return list;
     };
@@ -1277,15 +1318,6 @@ describe("Connect a device", () => {
     await refetch(app.services);
     expect(step()?.textContent).toContain("Update the agentes.chat app on Sam's MacBook Pro to fix it with one click.");
     expect(step()?.querySelector(".machine-command")).toBeTruthy();
-    expect(inStep().queryByRole("button", { name: "Fix it for me" })).toBeNull();
-
-    // Someone who doesn't manage the Mac: the cause and the command, no button.
-    app.devices.setXcodeFix({ fix: null });
-    app.devices.set(blocked("license", false));
-    await refetch(app.services);
-    expect(step()?.textContent).toContain(
-      "Xcode on Sam's MacBook Pro waits for its license to be accepted. Run this in Terminal",
-    );
     expect(inStep().queryByRole("button", { name: "Fix it for me" })).toBeNull();
   });
 
@@ -1488,7 +1520,7 @@ describe("iPhones over Wi-Fi", () => {
     const step = () => dialog().querySelector('.dv-step[data-state="current"], .dv-step[data-state="needs"]');
     expect(step()?.textContent).toContain("iPhone connected");
     const offer = within(step() as HTMLElement).getByRole("list", {
-      name: "iPhones on the Wi-Fi of Sam's MacBook Pro",
+      name: "iPhones on Sam's MacBook Pro's Wi-Fi",
     });
     expect(offer.textContent).toContain("Also on this Mac's Wi-Fi: Ana's iPhone 14");
     // Never used before it's picked: nothing asks the Mac to.
@@ -1973,6 +2005,38 @@ describe("A device's page", () => {
     expect(internet.getAttribute("aria-checked")).toBe("false");
     expect(internet.hasAttribute("disabled")).toBe(true);
     expect(screen().queryByRole("button", { name: "Use this one" })).toBeNull();
+  });
+
+  test("a description changed elsewhere while its field has the caret: the field follows, and leaving it sends nothing", async () => {
+    const { state, devices, services } = await open(`/org/${ORG_ID}/settings/devices/${MAC}`);
+    const field = screen().getByRole<HTMLTextAreaElement>("textbox", { name: "Description" });
+    await act(async () => field.focus());
+    const list = acmeDevices();
+    for (const d of list.devices) if (d.id === MAC) d.description = "Runs the nightly builds";
+    devices.set(list);
+    await refetch(services);
+    expect(field.value).toBe("Runs the nightly builds");
+    await act(async () => field.blur());
+    expect(calls(state, "devices.updateComputer")).toEqual([]);
+  });
+
+  test("a description that failed to save keeps what was typed, and leaving the field sends it again", async () => {
+    const { state, devices } = await open(`/org/${ORG_ID}/settings/devices/${MAC}`);
+    const field = screen().getByRole<HTMLTextAreaElement>("textbox", { name: "Description" });
+    const save = devices.client.updateComputer;
+    devices.client.updateComputer = async () => {
+      throw new Error("no answer");
+    };
+    const typed = "The build Mac for the phone app";
+    await act(async () => fireEvent.change(field, { target: { value: typed } }));
+    await act(async () => fireEvent.blur(field));
+    await settle(4);
+    expect(field.value).toBe(typed);
+    devices.client.updateComputer = save;
+    await act(async () => fireEvent.blur(field));
+    await settle(4);
+    expect(calls(state, "devices.updateComputer").map((c) => c.args)).toEqual([[ORG_ID, MAC, { description: typed }]]);
+    expect(field.value).toBe(typed);
   });
 
   test("an admin turns every computer's help off for the workspace from the devices list", async () => {

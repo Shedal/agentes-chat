@@ -188,6 +188,8 @@ describe("opening a screen", () => {
     // A screen whose name is a verb reads as the screen it opens, never as a click that deletes.
     const button = within(del).getByRole("button", { name: "Abrir “Apagar workspace”" });
     expect(words.indexOf("Abrir “Apagar workspace”")).toBeGreaterThan(why.length - 1);
+    // One action line: the button beside the words while they fit on one line there, else under them.
+    expect(button.closest(".ac-actline")?.firstElementChild?.textContent).toBe(why);
     // An agent's page by its name, in its gender.
     expect(offerIn("m-ada").textContent).toContain("Revise as instruções dela.");
     expect(within(offerIn("m-ada")).getByRole("button", { name: "Abrir a página da Ada" })).toBeTruthy();
@@ -230,20 +232,32 @@ describe("opening a screen", () => {
     expect(screen().getByRole("navigation", { name: "Melhorias" })).toBeTruthy();
   });
 
-  test("with no reason the button says it alone", async () => {
-    const state = withLodiCard(seedState(), {
-      kind: "open_page",
-      forUserId: "u-walter",
-      params: { page: "vault", why: "" },
-    });
-    const card = state.messages.at(-1);
-    if (!card) throw new Error("no card");
-    card.body = "Open vault: ";
-    card.meta = { ...card.meta, bodyCode: "action_open_page" };
-    await go(state);
-    const offer = offerIn("m-card");
-    expect(offer.querySelector(".rq__lead")).toBeNull();
-    expect(within(offer).getByRole("button", { name: "Abrir “Cofre”" })).toBeTruthy();
+  test("with no reason: under the reply that says it, its button alone, with no bar of its own; else the screen's name leads", async () => {
+    for (const reply of ["m-reply", null]) {
+      const state = withLodiCard(seedState(), {
+        kind: "open_page",
+        forUserId: "u-walter",
+        params: { page: "vault", why: "" },
+      });
+      const card = state.messages.at(-1);
+      if (!card) throw new Error("no card");
+      card.body = "Open vault: ";
+      card.meta = { ...card.meta, bodyCode: "action_open_page", ...(reply ? { mediaAfter: reply } : {}) };
+      if (reply)
+        state.messages.push({
+          ...card,
+          id: reply,
+          body: "Os segredos ficam no Cofre.",
+          meta: {},
+          createdAt: new Date(Date.parse(card.createdAt) - 1).toISOString(),
+        });
+      await go(state);
+      const offer = offerIn("m-card");
+      expect(within(offer).getByRole("button", { name: "Abrir “Cofre”" })).toBeTruthy();
+      expect(offer.textContent).toBe(reply ? "Abrir “Cofre”" : "CofreAbrir");
+      expect(document.querySelector('[data-message-id="m-card"] .ac-msg__actions')).toBeNull();
+      cleanup();
+    }
   });
 
   test("why an agent gave no answer: the message's words lead the card, said once", async () => {
@@ -352,6 +366,22 @@ describe("a change in the workspace that names all it does", () => {
     await settle(8);
   };
   const cardGroup = () => screen().getByRole("group", { name: "Mudança no workspace" });
+
+  test("a department shows who leads it, its color and its mark before the tap", async () => {
+    const department: WorkspaceActionCard = {
+      ...invite(),
+      params: {
+        action: "department",
+        input: { op: "create", name: "Suporte", leadUserId: "u-joao", color: "rose", icon: "code" },
+        words: { name: "Suporte", variant: "create", lead: "João", color: "rose", icon: "code" },
+        needs: "manage_agents",
+        why: "",
+      },
+    };
+    await goWith(withLodiCard(seedState(), department), department);
+    expect(cardGroup().querySelector(".rq__wt small")?.textContent).toBe("Responsável: João · Cor: Rosa");
+    expect(cardGroup().querySelector(".rq__logo .ac-rolemark")).not.toBeNull();
+  });
 
   test("an invite reads every address and role before the tap; applied, who was left out and why", async () => {
     const state = withLodiCard(seedState(), invite());

@@ -1,4 +1,4 @@
-import type { AgentMail, DomainDns } from "@agenteschat/adapters";
+import type { AgentMail, BlobStore, DomainDns } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, inArray, isNull, type SQL, schema, sql } from "@agenteschat/db";
 import { mailLocalPart } from "@agenteschat/tokens/names";
 import { type EnqueueInput, enqueue, enqueueBatch } from "../outbox";
@@ -33,15 +33,34 @@ export interface OwnDomains {
   dns: DomainDns;
 }
 
-let running: { mail: AgentMail; onlyOrgs: string[] | null; own: OwnDomains | null } | null = null;
+/** What the agents' signatures need of this server. */
+export interface SignatureServer {
+  /** The workspaces whose agents have them; null: all. */
+  orgs: string[] | null;
+  /** The platform's storage, which keeps their pictures. */
+  blobs: BlobStore;
+}
 
-/** Agents' own email on this server (`AGENT_MAIL_*`), set at boot; no adapter: there is none. */
+let running: {
+  mail: AgentMail;
+  onlyOrgs: string[] | null;
+  own: OwnDomains | null;
+  automatic: boolean;
+  signatures: SignatureServer | null;
+} | null = null;
+
+/**
+ * Agents' own email on this server (`AGENT_MAIL_*`), set at boot; no adapter: there is none. `automatic`: agents get an
+ * address without anyone asking (`givesAddresses`).
+ */
 export function setAgentMailServer(
   mail: AgentMail | null,
   onlyOrgs: string[] | null = null,
   own: OwnDomains | null = null,
+  automatic = true,
+  signatures: SignatureServer | null = null,
 ): void {
-  running = mail && { mail, onlyOrgs, own };
+  running = mail && { mail, onlyOrgs, own, automatic, signatures };
 }
 
 /** The adapter and the only workspaces that have the feature (null: all), whichever one is asked about. */
@@ -50,6 +69,12 @@ export const agentMailServer = () => running;
 /** The email adapter for a workspace's agents; null where the server or the workspace has none. */
 export const agentMailFor = (orgId: string): AgentMail | null =>
   running && (!running.onlyOrgs || running.onlyOrgs.includes(orgId)) ? running.mail : null;
+
+/** Whichever workspaces have signatures now: an email that began with a picture is sent with it. */
+export const signatureServer = () => running?.signatures ?? null;
+
+/** Whether agents get an address by themselves; if not, only one whose email a person turns on does. */
+export const givesAddresses = () => running?.automatic ?? false;
 
 /** Whether a workspace may put its agents' addresses on a domain of its own. */
 export function ownDomainAllowed(orgId: string): boolean {
@@ -246,8 +271,8 @@ export async function settleAddress(
   let next = rows.find(there);
   const isNew = !next;
   if (!next) {
-    const { orgId, agentId, enabled, writers, writerRules } = current;
-    const values = { orgId, agentId, enabled, writers, writerRules, isCurrent: false, updatedAt: at };
+    const { orgId, agentId, enabled, writers, writerRules, signature } = current;
+    const values = { orgId, agentId, enabled, writers, writerRules, signature, isCurrent: false, updatedAt: at };
     next = await addAddress(tx, values, live.handle, target, `${slug}.${mail.domain}`);
     if (enabled) await enqueue(tx, { ...provisionJob(next), runAt: at });
   }
@@ -269,10 +294,11 @@ export async function currentAddress(db: Executor, agentId: string): Promise<Age
 /**
  * A new agent's address, inside the transaction that makes the agent. `wanted`: its creator's choice, else the
  * workspace's. Off is stored too: with no row the backfill would give it one. A failure never costs the agent: the
- * backfill gives it an address later. Except where that would turn on what its creator turned off.
+ * backfill gives it an address later. Except where that would turn on what its creator turned off. While agents get
+ * none by themselves, one nobody chose for is left for the backfill too.
  */
 export async function addressForNewAgent(tx: Database, agent: { id: string; orgId: string }, wanted?: boolean) {
-  if (!agentMailFor(agent.orgId)) return;
+  if (!agentMailFor(agent.orgId) || (wanted === undefined && !givesAddresses())) return;
   try {
     await tx.transaction(async (inner) => {
       await giveAddress(inner, agent, wanted ?? (await newAgentsGetAddress(inner, agent.orgId)));
@@ -347,20 +373,20 @@ export async function setAddressEnabled(
 }
 
 /**
- * Who may write to an agent, on every address it has; what is left out stays. The caller checked who asks and what
- * `writerRules` holds.
+ * Who may write to an agent and what it signs with, on every address it has; what is left out stays. The caller checked
+ * who asks and what `writerRules` and `signature` hold.
  */
-export async function setAddressWriters(
+export async function setAddressSettings(
   db: Database,
   agent: { id: string; orgId: string },
-  { writers, writerRules }: Partial<Pick<AgentAddress, "writers" | "writerRules">>,
+  { writers, writerRules, signature }: Partial<Pick<AgentAddress, "writers" | "writerRules" | "signature">>,
 ): Promise<AgentAddress | null> {
   return db.transaction(async (tx) => {
     // A move under way copies these to an address this update would not see.
     if (!(await liveAgent(tx, agent))) return null;
     const rows = await tx
       .update(agentAddresses)
-      .set({ writers, writerRules, updatedAt: new Date() })
+      .set({ writers, writerRules, signature, updatedAt: new Date() })
       .where(and(eq(agentAddresses.agentId, agent.id), eq(agentAddresses.orgId, agent.orgId)))
       .returning();
     return rows.find((row) => row.isCurrent) ?? null;

@@ -92,6 +92,23 @@ export const words: EmailWords = {
     next: "Si vous attendez cette personne, envoyez-lui une nouvelle invitation.",
     button: "Envoyer une nouvelle invitation",
     why: (org) => `Vous recevez cet e-mail car vous avez créé cette invitation, ou vous gérez les membres de ${org}.`,
+    full: {
+      seats: {
+        headline: "Quelqu’un attend une place",
+        body: (email) => [
+          { b: email },
+          " a ouvert son invitation à votre espace de travail, mais il n’y a plus de place.",
+        ],
+        next: "La personne qui gère l’espace de travail peut ajouter une place, et le même lien fonctionnera.",
+      },
+      link: {
+        headline: "Un lien d’invitation a atteint sa limite",
+        body: () =>
+          "Quelqu’un a ouvert un lien d’invitation à votre espace de travail, mais il a déjà fait entrer toutes les personnes prévues.",
+        next: "Augmentez sa limite et le même lien fonctionnera à nouveau.",
+      },
+      button: "Ouvrir les invitations",
+    },
     personal: {
       body: (email) =>
         email
@@ -124,6 +141,14 @@ export const words: EmailWords = {
     button: "Confirmer mon e-mail",
     small: "Le lien est valable 48 heures. Si ce n’était pas vous, ignorez cet e-mail.",
     why: "Vous recevez cet e-mail car cette adresse a été inscrite sur la liste d’attente d’agentes.chat.",
+  },
+  partnerWaitlist: {
+    subject: "Nous avons bien reçu votre inscription au Programme Partenaires",
+    preheader: "Nous vous préviendrons à l’ouverture de la première promotion.",
+    headline: "Nous avons bien reçu votre inscription",
+    body: "Vous êtes sur la liste d’attente du Programme Partenaires d’agentes.chat. La première promotion n’est pas encore ouverte et aucune date n’est fixée.",
+    next: "Nous allons étudier votre profil. À l’ouverture de la première promotion, nous vous préviendrons à cette adresse et sur WhatsApp.",
+    why: "Vous recevez cet e-mail car cette adresse a été indiquée dans une inscription au Programme Partenaires d’agentes.chat. Si ce n’était pas vous, ignorez cet e-mail.",
   },
   earlyAccess: {
     subject: "Votre invitation à agentes.chat est arrivée",

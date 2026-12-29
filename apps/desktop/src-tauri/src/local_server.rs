@@ -34,7 +34,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-use std::sync::Mutex;
+use std::sync::{Mutex, TryLockError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -47,8 +47,8 @@ const FOLDER: &str = ".agentes";
 const HERE_FILE: &str = "local-server.json";
 /// The ports a new folder may take (apps/server native.ts `NATIVE_PORTS`): not 3000, the Docker install's.
 const PORTS: std::ops::RangeInclusive<u16> = 4310..=4329;
-/// Starts in a row that don't answer `/api/health` in this long, all together, failed: no more tries (a first
-/// start migrates a new database).
+/// Starts in a row that don't answer `/api/health` in this long, all together, failed: no more tries (a new
+/// version's first start migrates the database).
 const ANSWER_WITHIN: Duration = Duration::from_secs(180);
 /// How long the server gets to drain on a stop before it is killed (as `INSTALL_MODE=desktop` it gives runs 2 s, then
 /// 5 s to checkpoint; a person's own `SHUTDOWN_RUN_DRAIN_MS` up to 20 s still fits).
@@ -57,6 +57,12 @@ const STOP_GRACE: Duration = Duration::from_secs(25);
 const MAX_FAILED_STARTS: u32 = 3;
 /// An update's `db dump` and `db restore`, each: never cut short in normal use, but a hung one ends.
 const MOVE_WAIT: Duration = Duration::from_secs(30 * 60);
+/// The setup's `migrate`, which runs every migration there is on a new database: minutes on a slow computer. A cut one
+/// is thrown away and the next starts from nothing, so it is never cut short in normal use, but a hung one ends.
+/// Cancel ends it at any time.
+const FIRST_DATABASE_WAIT: Duration = Duration::from_secs(30 * 60);
+/// What a setup rejects with when its database wasn't ready within `FIRST_DATABASE_WAIT`.
+const SLOW_DATABASE: &str = "slowDatabase";
 /// Stops this close together are worth a notification.
 const STOPS_WINDOW: Duration = Duration::from_secs(600);
 /// Database copies kept in `backups/` (besides "Back up now"'s, of which the two newest stay too).
@@ -75,6 +81,8 @@ mod exit {
     pub const UPGRADE: i32 = 4;
     pub const PORT: i32 = 5;
     pub const MISMATCH: i32 = 6;
+    /// Bun's own, before the server's code runs: it refuses this processor (`processor.rs`).
+    pub const OLD_PROCESSOR: i32 = 134;
 }
 
 // ───────────────────────────── the folder ─────────────────────────────
@@ -682,6 +690,17 @@ impl Launch {
         crate::run_program(&mut self.command(args), wait, stop)
     }
 
+    /// Creates the setup's database, for as long as `wait` (`FIRST_DATABASE_WAIT`). Err: what the setup rejects with
+    /// (`SLOW_DATABASE` when the wait ran out, else the step), and why, for Copy details.
+    fn first_database(&self, wait: Duration, stop: &dyn Fn() -> bool) -> Result<(), (&'static str, String)> {
+        let ran = self.run(&["migrate"], wait, stop).map_err(|e| ("database", format!("migrate: {e}")))?;
+        if ran.code == Some(0) {
+            return Ok(());
+        }
+        let what = if ran.cut == Some(crate::Cut::TooLong) { SLOW_DATABASE } else { "database" };
+        Err((what, format!("migrate ended with {:?} ({:?}): {}", ran.code, ran.cut, ran.err.trim())))
+    }
+
     pub fn spawn(&self) -> io::Result<Child> {
         #[cfg(unix)]
         {
@@ -701,7 +720,7 @@ impl Launch {
 /// `agentes-server <args> --data <folder>` from `entry` (a version's copy, or the app's own files).
 fn server_command(bun: &Path, entry: &Path, folder: &Folder, args: &[&str]) -> Command {
     let mut command = Command::new(bun);
-    crate::no_console(&mut command)
+    crate::outside::program(&mut command)
         .arg(entry)
         .args(args)
         .arg("--data")
@@ -786,7 +805,7 @@ fn stop_pid(pid: u32, grace: Duration, gone: impl Fn() -> bool) {
             std::thread::sleep(Duration::from_millis(100));
         }
         if !gone() {
-            let _ = crate::no_console(&mut Command::new("taskkill"))
+            let _ = crate::outside::program(&mut Command::new("taskkill"))
                 .args(["/PID", &pid.to_string(), "/T", "/F"])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -817,23 +836,28 @@ fn ready_pid(folder: &Folder) -> Option<u32> {
     pid_in(&folder.ready())
 }
 
-/// A server that `file` names and that still runs (its own command line names `native.js`), with that line.
-fn live_server(file: &Path) -> Option<(u32, String)> {
+/// The command line of the process with this pid, while it runs.
+fn command_line(pid: u32) -> Option<String> {
     #[cfg(unix)]
     {
-        let pid = pid_in(file)?;
-        if pid == std::process::id() || !pid_alive(pid) {
+        if !pid_alive(pid) {
             return None;
         }
-        let out = Command::new("ps").args(["-o", "command=", "-p", &pid.to_string()]).output().ok()?;
-        let line = String::from_utf8_lossy(&out.stdout).into_owned();
-        line.contains("native.js").then_some((pid, line))
+        let mut ps = Command::new("ps");
+        let out = crate::outside::program(ps.args(["-o", "command=", "-p", &pid.to_string()])).output().ok()?;
+        Some(String::from_utf8_lossy(&out.stdout).into_owned())
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let _ = file;
-        None
+        crate::windows_process::Held::open(pid)?.command_line()
     }
+}
+
+/// A server that `file` names and that still runs (its own command line names `native.js`), with that line.
+fn live_server(file: &Path) -> Option<(u32, String)> {
+    let pid = pid_in(file).filter(|pid| *pid != std::process::id())?;
+    let line = command_line(pid)?;
+    line.contains("native.js").then_some((pid, line))
 }
 
 /// A server of this folder that `file` names and that still runs: its own command line names `native.js` and
@@ -858,10 +882,22 @@ fn leftover(folder: &Folder) -> Option<u32> {
 }
 
 fn stop_leftover(app: &AppHandle, folder: &Folder) {
-    if let Some(pid) = leftover(folder) {
-        note(app, format!("stopping a server left running from this folder (pid {pid})"));
-        stop_pid(pid, STOP_GRACE, || leftover(folder).is_none());
+    end_leftover(folder, |pid| note(app, format!("stopping a server left running from this folder (pid {pid})")));
+}
+
+/// [`stop_leftover`] without the app: `say` hears the pid before it is ended.
+fn end_leftover(folder: &Folder, say: impl FnOnce(u32)) {
+    let Some(pid) = leftover(folder) else { return };
+    // Windows reuses pids: this one stays the same process's while it is held, so the server checked again here
+    // is the one that gets ended.
+    #[cfg(windows)]
+    let Some(_held) = crate::windows_process::Held::open(pid) else { return };
+    #[cfg(windows)]
+    if leftover(folder) != Some(pid) {
+        return;
     }
+    say(pid);
+    stop_pid(pid, STOP_GRACE, || leftover(folder).is_none());
 }
 
 /// A database a setup made and never finished (`setup-pending`) holds nothing of anyone's: it goes with `files/`,
@@ -923,6 +959,10 @@ pub fn next_after(on_purpose: bool, code: Option<i32>, answered: bool, failed: u
     }
     if !answered && code == Some(exit::UPGRADE) {
         return Next::Upgrade { from: update_from.map(str::to_string) };
+    }
+    // Another try, or another version of the server, meets the same processor.
+    if !answered && code == Some(exit::OLD_PROCESSOR) {
+        return Next::GiveUp;
     }
     if !answered && failed >= MAX_FAILED_STARTS {
         // A port or a folder another program holds says nothing about the version: going back wouldn't help.
@@ -1185,6 +1225,15 @@ fn save_here(app: &AppHandle, here: &HereFile) {
     }
 }
 
+/// Quitting now would cut something short in it: a setup, a backup, a restore, a start still moving its files.
+pub fn busy(app: &AppHandle) -> bool {
+    if matches!(app.state::<LocalServer>().busy.try_lock(), Err(TryLockError::WouldBlock)) {
+        return true;
+    }
+    let inner = state(app);
+    inner.setting_up.is_some() || files_moving(inner.launching, inner.pid, inner.phase)
+}
+
 /// Whether the app runs the server here.
 pub fn runs(app: &AppHandle) -> bool {
     let here = state(app).here.clone();
@@ -1334,6 +1383,8 @@ pub struct Status {
     phase: Phase,
     /// `Phase::Foreign` over data another app left that this build may read: the person can choose to use it.
     keepable: bool,
+    /// Neither the server nor agents' work runs on this computer's processor (`processor.rs`).
+    old_processor: bool,
     /// Its loopback address (a terminal install's too, from its `server.json`).
     url: Option<String>,
     /// The address the window on this computer opens: the app's own server's loopback one (ADR 0265 §5).
@@ -1399,7 +1450,7 @@ fn system_name() -> Option<String> {
     #[cfg(all(unix, not(target_os = "macos")))]
     let out = {
         let user = std::env::var("USER").ok()?;
-        Command::new("getent").args(["passwd", &user]).output().ok()?
+        crate::outside::program(Command::new("getent").args(["passwd", &user])).output().ok()?
     };
     #[cfg(unix)]
     {
@@ -1513,6 +1564,7 @@ pub fn status(app: &AppHandle, welcome: bool) -> Status {
         run,
         owner: here.owner,
         phase,
+        old_processor: crate::processor::too_old(),
         keepable: phase == Phase::Foreign && folder.as_ref().is_some_and(|f| others(app, f)),
         url: port.map(loopback_url).or_else(|| ready.as_ref().and_then(|r| r["url"].as_str().map(str::to_string))),
         local_url: port.filter(|_| run).map(loopback_url),
@@ -1574,7 +1626,8 @@ fn set_phase(app: &AppHandle, phase: Phase) {
 /// the tries ran out), since nobody can use it meanwhile.
 fn failed(app: &AppHandle) {
     set_phase(app, Phase::Failing);
-    notify(app, "hereFailing", "hereFailingBody", None);
+    let body = if crate::processor::too_old() { "hereOldProcessor" } else { "hereFailingBody" };
+    notify(app, "hereFailing", body, None);
     // A page of it already on screen gets the cover back, with Try again and Copy details.
     crate::cover::over_server_here(app);
 }
@@ -1584,6 +1637,14 @@ fn foreign(app: &AppHandle) {
     set_phase(app, Phase::Foreign);
     notify(app, "hereFailing", "hereFailingBody", None);
     crate::cover::over_server_here(app);
+}
+
+/// What the runner binary printed first, or why a step of the setup failed: when it refuses this processor, every
+/// window hears it. Never its later lines, which can carry anything agents wrote.
+pub fn hear(app: &AppHandle, text: &str) {
+    if crate::processor::heard(text) {
+        emit_status(app);
+    }
 }
 
 fn note(app: &AppHandle, line: String) {
@@ -1628,6 +1689,10 @@ fn start_now(app: &AppHandle) -> Result<(), String> {
         note(app, format!("{} holds another app's data", folder.0.display()));
         foreign(app);
         return Ok(());
+    }
+    // Before an update copies its files and the database aside for a start that can't happen.
+    if crate::processor::too_old() {
+        return Err(crate::processor::OLD_PROCESSOR.into());
     }
     let kept = app.state::<LocalServer>().keep.load(SeqCst);
     let version = app.package_info().version.to_string();
@@ -1713,7 +1778,10 @@ fn spawn(app: &AppHandle, phase: Phase) -> Result<(), String> {
     if let Some(stderr) = child.stderr.take() {
         let app = app.clone();
         std::thread::spawn(move || {
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            for (n, line) in BufReader::new(stderr).lines().map_while(Result::ok).enumerate() {
+                if n == 0 {
+                    hear(&app, &line);
+                }
                 note(&app, line.chars().take(500).collect());
             }
         });
@@ -2027,14 +2095,14 @@ pub fn check_reach(app: &AppHandle) {
 
 /// This Mac stays awake while the server runs here, for the agents' work and its nightly backup, and for people
 /// reaching it from their phones and computers (`caffeinate -i -w <the server>`, which ends by itself when the
-/// server does). Other systems: nothing.
-fn keep_awake(app: &AppHandle, server_pid: u32) {
+/// server does; during a backup, which stops the server, `pid` is the app's own). Other systems: nothing.
+fn keep_awake(app: &AppHandle, pid: u32) {
     if !cfg!(target_os = "macos") {
         return;
     }
     let_sleep(app);
     let spawned = Command::new("/usr/bin/caffeinate")
-        .args(["-i", "-w", &server_pid.to_string()])
+        .args(["-i", "-w", &pid.to_string()])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -2149,6 +2217,9 @@ pub fn load(app: &AppHandle) {
     if !runs(app) {
         return;
     }
+    if let Some(folder) = folder(app).filter(|f| !others(app, f)) {
+        drop_unfinished(&folder.backups());
+    }
     migrate_list(app);
     match hold.map(|h| hold_left(h.until, now_secs())) {
         Some(HoldLeft::UntilStart) => emit_status(app),
@@ -2258,7 +2329,7 @@ pub fn stop_by_hand(app: &AppHandle, forget: bool) {
 }
 
 /// Quitting, logging out, an update: the server finishes and stops (before the app goes), and a setup under way
-/// stops waiting.
+/// stops waiting. A backup under way is given up, its unfinished file with it.
 pub fn shutdown(app: &AppHandle) {
     app.state::<LocalServer>().cancel.store(true, SeqCst);
     let pid = {
@@ -2268,6 +2339,11 @@ pub fn shutdown(app: &AppHandle) {
     };
     if let Some(pid) = pid {
         stop_pid(pid, STOP_GRACE, || state(app).pid.is_none());
+    }
+    // `backup` sees the app quitting and ends its `tar`, which would go on without the app and leave its file.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while busy(app) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
     }
     if runs(app) {
         unserve_here(app);
@@ -2323,25 +2399,40 @@ fn save_owner(app: &AppHandle, owner: bool) {
 }
 
 fn notify(app: &AppHandle, title: &str, body: &str, version: Option<&str>) {
-    use tauri_plugin_notification::NotificationExt;
     let labels = crate::menus::labels(app);
     let Some(title) = labels.get(title) else { return };
     let body = labels.get(body).cloned().unwrap_or_default();
     let fill = |s: &str| s.replace("{version}", version.unwrap_or(""));
-    *NOTICE_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-    let _ = app.notification().builder().title(fill(title)).body(fill(&body)).show();
+    *NOTICE_OPENS.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now() + NOTICE_OPENS_FOR);
+    crate::notices::show(app, crate::notices::Notice::new(fill(title), fill(&body)));
 }
 
-/// When the server here last told something with the system's notification.
-static NOTICE_AT: Mutex<Option<Instant>> = Mutex::new(None);
+/// Until when the app coming forward is a click on the server here's last notification.
+static NOTICE_OPENS: Mutex<Option<Instant>> = Mutex::new(None);
 /// A click on that notification brings the app forward within this long: the popover opens, where its banner
 /// says what happened and how to fix it.
 const NOTICE_OPENS_FOR: Duration = Duration::from_secs(30);
+/// A Mac tells one click twice, in either order: the window's focus and the app reopened. Both are that click, or the
+/// second would bring the main window over the popover. Elsewhere it is told once.
+const SAME_CLICK: Duration = if cfg!(target_os = "macos") { Duration::from_secs(1) } else { Duration::ZERO };
 
-/// The app came forward (its Dock icon, its window): true once, within `NOTICE_OPENS_FOR` of a notification of the
-/// server here, and the caller opens the popover.
+/// The app came forward (its Dock icon, its window): true for one coming, within `NOTICE_OPENS_FOR` of a notification of
+/// the server here, and the caller opens the popover.
 pub fn take_notice_click() -> bool {
-    NOTICE_AT.lock().unwrap_or_else(|e| e.into_inner()).take().is_some_and(|at| at.elapsed() <= NOTICE_OPENS_FOR)
+    notice_clicked(&mut NOTICE_OPENS.lock().unwrap_or_else(|e| e.into_inner()), Instant::now())
+}
+
+/// The main window comes for something else (a message's notification, a link, the menu): its focus is no click on the
+/// server here's notification, and no popover comes over it. Only on a Mac, which never has the app itself bring the
+/// window for that click; elsewhere a click can come as the app opened again.
+#[cfg(target_os = "macos")]
+pub fn no_notice_click() {
+    *NOTICE_OPENS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+fn notice_clicked(opens: &mut Option<Instant>, now: Instant) -> bool {
+    *opens = opens.filter(|until| now <= *until).map(|until| until.min(now + SAME_CLICK));
+    opens.is_some()
 }
 
 // ───────────────────────────── setting it up ─────────────────────────────
@@ -2372,6 +2463,7 @@ fn ended(app: &AppHandle, name: &'static str, why: String) -> String {
     if cancelled(app) {
         return "cancelled".into();
     }
+    hear(app, &why);
     note(app, why);
     step(app, name, "failed");
     name.to_string()
@@ -2387,8 +2479,9 @@ fn go_on(app: &AppHandle) -> Result<(), String> {
 
 /// Makes the folder and the database, starts the server, makes the owner, makes this computer the agents'
 /// computer, turns reach on when asked, then opens the main window there, signed in. Each step says when it starts
-/// and ends; reach failing never stops the rest. Err: the step that failed, or "cancelled". Nothing of it is kept
-/// (`local-server.json`, the mark's removal, Open at login) until every step is done: `set_up` undoes the rest.
+/// and ends; reach failing never stops the rest. Err: the step that failed, what the database step found ("foreign",
+/// "otherApp", `SLOW_DATABASE`), or "cancelled". Nothing of it is kept (`local-server.json`, the mark's removal, Open
+/// at login) until every step is done: `set_up` undoes the rest.
 fn install(app: &AppHandle, choice: &Choice) -> Result<(), String> {
     let server = app.state::<LocalServer>();
     let _busy = server.busy.lock().unwrap_or_else(|e| e.into_inner());
@@ -2440,12 +2533,10 @@ fn install(app: &AppHandle, choice: &Choice) -> Result<(), String> {
                 .map_err(|e| fail("database", format!("the setup's mark: {e}")))?;
         }
         let launch = Launch { bun, folder: folder.clone(), version: version.clone() };
-        let ran = launch
-            .run(&["migrate"], ANSWER_WITHIN, &|| cancelled(app))
-            .map_err(|e| fail("database", format!("migrate: {e}")))?;
-        if ran.code != Some(0) {
-            return Err(fail("database", format!("migrate ended with {:?} ({:?}): {}", ran.code, ran.cut, ran.err.trim())));
-        }
+        launch.first_database(FIRST_DATABASE_WAIT, &|| cancelled(app)).map_err(|(what, why)| {
+            let failed = fail("database", why);
+            if failed == "cancelled" { failed } else { what.into() }
+        })?;
     }
     // Only on this computer this time: its address is this computer's again before it starts.
     if choice.place == Place::Here && reached(app) {
@@ -2741,6 +2832,9 @@ fn reach_off(app: &AppHandle) -> Result<String, String> {
 /// `backups/agentes-<date>.tar.gz` (the two newest stay), then starts again.
 fn backup(app: &AppHandle) -> Result<String, String> {
     let folder = folder(app).ok_or("no folder")?;
+    if others(app, &folder) {
+        return Err("another app's data".into());
+    }
     let was_running = state(app).pid.is_some();
     make_private_dir(&folder.backups()).map_err(|e| e.to_string())?;
     let name = format!("agentes-{}.tar.gz", local_stamp().unwrap_or_else(stamp));
@@ -2748,22 +2842,22 @@ fn backup(app: &AppHandle) -> Result<String, String> {
     if was_running {
         stop(app, false);
     }
-    let parts: Vec<&str> = ["db", "files", ".env"].into_iter().filter(|p| folder.0.join(p).exists()).collect();
-    // Windows 10 and later carry `tar` too.
-    // Under a temporary name until it's whole: a quit in the middle (the night's update) never leaves a cut file
-    // that lists as the newest backup.
-    let tmp = folder.backups().join(format!("{name}.tmp"));
-    let tar = crate::no_console(&mut Command::new("tar")).arg("-czf").arg(&tmp).arg("-C").arg(&folder.0).args(&parts).status();
-    let tar = tar.and_then(|s| if s.success() { fs::rename(&tmp, &out).map(|()| s) } else { Ok(s) });
-    if !tar.as_ref().is_ok_and(|s| s.success()) {
-        let _ = fs::remove_file(&tmp);
+    // Stopping the server let this Mac sleep, which would leave the backup half done and the server stopped.
+    keep_awake(app, std::process::id());
+    let quitting = || app.state::<crate::runners::Runners>().is_quitting();
+    let made = archive(&folder.0, &out, &quitting);
+    // A server started meanwhile (Start, the end of a stop "for an hour") still keeps this Mac awake.
+    let started = state(app).pid;
+    match started {
+        Some(pid) => keep_awake(app, pid),
+        None => let_sleep(app),
     }
-    if was_running {
+    if was_running && !quitting() {
         fresh_start(app);
         let _ = spawn(app, Phase::Starting);
     }
-    match tar {
-        Ok(s) if s.success() => {
+    match made {
+        Ok(()) => {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -2775,10 +2869,56 @@ fn backup(app: &AppHandle) -> Result<String, String> {
             emit_status(app);
             Ok(out.to_string_lossy().into_owned())
         }
-        _ => {
-            state(app).backup_problem = Some("backup");
-            emit_status(app);
+        Err(err) => {
+            note(app, format!("backup: {}", err.to_string().chars().take(500).collect::<String>()));
+            // A quit isn't a failure to tell the person about: the night's backup is tried again as the app opens.
+            if !quitting() {
+                state(app).backup_problem = Some("backup");
+                emit_status(app);
+            }
             Err("the copy didn't finish".into())
+        }
+    }
+}
+
+/// The data of `root` into `out`, a `tar.gz`, under a temporary name until it's whole: one cut short never lists as
+/// the newest backup. What an earlier one left goes first. Once `stop` says so it ends, and leaves nothing.
+fn archive(root: &Path, out: &Path, stop: &dyn Fn() -> bool) -> io::Result<()> {
+    if let Some(dir) = out.parent() {
+        drop_unfinished(dir);
+    }
+    let tmp = unfinished(out);
+    let parts = DATA_PARTS.into_iter().filter(|p| root.join(p).exists());
+    // Windows 10 and later carry `tar` too.
+    let mut tar = Command::new("tar");
+    tar.arg("-czf").arg(&tmp).arg("-C").arg(root).args(parts);
+    let made = crate::run_program(&mut tar, Duration::MAX, stop).and_then(|ran| match (ran.code, ran.cut) {
+        (Some(0), _) => fs::rename(&tmp, out),
+        (_, Some(_)) => Err(io::Error::other("given up, the app is quitting")),
+        (code, None) => Err(io::Error::other(format!("tar ended with {code:?}: {}", ran.err.trim()))),
+    });
+    if made.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    made
+}
+
+/// The name a backup has until it's whole.
+fn unfinished(backup: &Path) -> PathBuf {
+    let mut name = backup.as_os_str().to_owned();
+    name.push(".tmp");
+    name.into()
+}
+
+/// Removes the backups in `dir` that never finished: the app or the computer ended in the middle of one. Only in a
+/// folder that is this app's (`others`: another app may be writing one in its own), as the app starts and before a
+/// backup, which run one at a time, so never one being written.
+fn drop_unfinished(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with("agentes-") && name.ends_with(".tar.gz.tmp") {
+            let _ = fs::remove_file(entry.path());
         }
     }
 }
@@ -2832,7 +2972,13 @@ fn backup_files(dir: &Path) -> Vec<(SystemTime, PathBuf)> {
 fn copy_out(app: &AppHandle, file: &Path) -> bool {
     let Some(dir) = state(app).here.backup_copy.clone().map(PathBuf::from) else { return true };
     let Some(name) = file.file_name() else { return false };
-    let tmp = dir.join(format!("{}.tmp", name.to_string_lossy()));
+    // Copies the app's end cut short: only of the backups here, as another computer may copy to the same folder.
+    for (_, ours) in file.parent().map(backup_files).unwrap_or_default() {
+        if let Some(name) = ours.file_name() {
+            let _ = fs::remove_file(unfinished(&dir.join(name)));
+        }
+    }
+    let tmp = unfinished(&dir.join(name));
     let copied = dir.is_dir() && fs::copy(file, &tmp).is_ok() && fs::rename(&tmp, dir.join(name)).is_ok();
     if !copied {
         let _ = fs::remove_file(&tmp);
@@ -2902,7 +3048,7 @@ fn restore(app: &AppHandle, file: &str) -> Result<(), String> {
     let at = stamp();
     let unpacked = folder.backups().join(format!("restore-{at}.tmp"));
     make_private_dir(&unpacked).map_err(|e| e.to_string())?;
-    let tar = crate::no_console(&mut Command::new("tar")).arg("-xzf").arg(&file).arg("-C").arg(&unpacked).status();
+    let tar = crate::outside::program(&mut Command::new("tar")).arg("-xzf").arg(&file).arg("-C").arg(&unpacked).status();
     if !tar.is_ok_and(|s| s.success()) || !unpacked.join("db").is_dir() {
         let _ = fs::remove_dir_all(&unpacked);
         return Err("unreadable".into());
@@ -3263,13 +3409,19 @@ pub async fn local_server_install(app: AppHandle, webview: tauri::Webview, choic
 /// app's list leaves it. Its window closed meanwhile (hidden): a notification when it failed, and opening the app
 /// brings the window back on that step; else the window goes (`open_app` brings back any hidden one).
 fn set_up(app: &AppHandle, choice: &Choice) -> Result<(), String> {
+    if crate::processor::too_old() {
+        return Err(crate::processor::OLD_PROCESSOR.into());
+    }
     let (was_run, reach_before) = (state(app).here.run, reached(app));
     let way_before = state(app).here.way.clone();
     let listed = crate::servers::get(app).servers;
     let folder = folder(app).ok_or("no home folder")?;
     app.state::<LocalServer>().cancel.store(false, SeqCst);
     state(app).setting_up = Some(Instant::now());
-    let result = install(app, choice);
+    let result = install(app, choice).map_err(|why| {
+        let old = why != "cancelled" && crate::processor::too_old();
+        if old { crate::processor::OLD_PROCESSOR.into() } else { why }
+    });
     if result.is_err() {
         // Another app's unfinished setup isn't this one's to undo.
         let pending = folder.pending().is_file() && !others(app, &folder);
@@ -3828,6 +3980,19 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    fn a_click_a_mac_tells_twice_opens_the_popover_both_times_and_no_later_coming_does() {
+        let sent = Instant::now();
+        let mut opens = Some(sent + NOTICE_OPENS_FOR);
+        let click = sent + Duration::from_secs(4);
+        assert!(notice_clicked(&mut opens, click), "the window's focus");
+        let again = notice_clicked(&mut opens, click + Duration::from_millis(80));
+        assert_eq!(again, cfg!(target_os = "macos"), "the app reopened, by the same click");
+        assert!(!notice_clicked(&mut opens, click + Duration::from_secs(3)), "the person's own coming, later");
+        assert!(!notice_clicked(&mut Some(sent + NOTICE_OPENS_FOR), sent + Duration::from_secs(31)), "too long after it");
+        assert!(!notice_clicked(&mut None, sent));
+    }
+
+    #[test]
     fn a_reports_log_tail_is_read_from_the_end() {
         let file = std::env::temp_dir().join(format!("agentes-tail-{}.log", std::process::id()));
         fs::write(&file, (0..100).map(|n| format!("line {n}\n")).collect::<String>()).unwrap();
@@ -3902,6 +4067,46 @@ mod tests {
         // Tried tonight already (it failed): tomorrow.
         assert!(!due("2026-11-11-091500", Some("2026-11-10-030012"), Some("2026-11-11")));
         assert!(!due("nonsense", None, None));
+    }
+
+    #[test]
+    fn a_backup_leaves_no_unfinished_file() {
+        let root = temp("archive");
+        let backups = root.join("backups");
+        fs::create_dir_all(root.join("db")).unwrap();
+        fs::create_dir_all(&backups).unwrap();
+        fs::write(root.join("db/mark"), "data").unwrap();
+        let names = || {
+            let mut names: Vec<String> =
+                fs::read_dir(&backups).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+            names.sort();
+            names
+        };
+        for name in ["agentes-1.tar.gz", "agentes-2.tar.gz.tmp", "agentes-3.tar.gz.tmp", "upgrade-17-1.sql"] {
+            fs::write(backups.join(name), "earlier").unwrap();
+        }
+
+        // The app quits in the middle of one: nothing of it stays, nor of those cut short before. Data that doesn't
+        // compress, enough that `tar` is still writing when it is cut.
+        let mut noise = vec![0u8; 1024 * 1024];
+        getrandom::fill(&mut noise).unwrap();
+        fs::write(root.join("db/large"), noise.repeat(128)).unwrap();
+        let cut = backups.join("agentes-4.tar.gz");
+        let why = archive(&root, &cut, &|| unfinished(&cut).exists()).unwrap_err().to_string();
+        assert!(why.starts_with("given up"), "{why}");
+        fs::remove_file(root.join("db/large")).unwrap();
+        assert_eq!(names(), ["agentes-1.tar.gz", "upgrade-17-1.sql"]);
+
+        archive(&root, &backups.join("agentes-5.tar.gz"), &|| false).unwrap();
+        assert_eq!(names(), ["agentes-1.tar.gz", "agentes-5.tar.gz", "upgrade-17-1.sql"]);
+        let list = Command::new("tar").arg("-tzf").arg(backups.join("agentes-5.tar.gz")).output().unwrap();
+        assert!(String::from_utf8_lossy(&list.stdout).contains("db/mark"));
+
+        // One that can't be made says why, and leaves nothing either.
+        fs::remove_dir_all(root.join("db")).unwrap();
+        let why = archive(&root, &backups.join("agentes-6.tar.gz"), &|| false).unwrap_err().to_string();
+        assert!(why.starts_with("tar ended with"), "{why}");
+        assert_eq!(names(), ["agentes-1.tar.gz", "agentes-5.tar.gz", "upgrade-17-1.sql"]);
     }
 
     #[test]
@@ -4207,9 +4412,51 @@ mod tests {
         let started = Instant::now();
         let ran = launch.run(&["migrate"], Duration::from_millis(300), &|| false).unwrap();
         assert_eq!((ran.code, ran.cut), (None, Some(crate::Cut::TooLong)));
-        let ran = launch.run(&["migrate"], ANSWER_WITHIN, &|| true).unwrap();
+        let ran = launch.run(&["migrate"], FIRST_DATABASE_WAIT, &|| true).unwrap();
         assert_eq!((ran.code, ran.cut), (None, Some(crate::Cut::Stopped)));
         assert!(started.elapsed() < Duration::from_secs(3));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_first_database_slower_than_a_start_may_be_is_waited_for() {
+        // Both limits in small, 300 times shorter: creating the database takes 1 s, more than a start may (600 ms).
+        let scale = |real: Duration| real / 300;
+        let creating = Duration::from_secs(1);
+        assert!(creating > scale(ANSWER_WITHIN));
+        let root = temp("slow-database");
+        let folder = Folder(root.join(".agentes"));
+        let script = "sleep 1; mkdir -p \"$3/db\"; echo 17 > \"$3/db/PG_VERSION\"";
+        install_version(&folder, &fake_bundle(&root, script), "0.6.0").unwrap();
+        let launch = Launch { bun: "/bin/sh".into(), folder: folder.clone(), version: "0.6.0".into() };
+        // With a start's limit it is cut, and the setup says it took too long, not that the database is broken.
+        let (what, why) = launch.first_database(scale(ANSWER_WITHIN), &|| false).unwrap_err();
+        assert_eq!(what, SLOW_DATABASE);
+        assert!(why.contains("TooLong"), "{why}");
+        assert!(!folder.db().exists());
+        // With its own, it ends.
+        let started = Instant::now();
+        assert_eq!(launch.first_database(scale(FIRST_DATABASE_WAIT), &|| false), Ok(()));
+        assert!(started.elapsed() >= creating);
+        assert!(folder.db().join("PG_VERSION").is_file());
+        // Cancel ends it at once, never as a slow one.
+        let (what, why) = launch.first_database(FIRST_DATABASE_WAIT, &|| true).unwrap_err();
+        assert_eq!(what, "database");
+        assert!(why.contains("Stopped"), "{why}");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_first_database_that_fails_says_the_step_and_why() {
+        let root = temp("broken-database");
+        let folder = Folder(root.join(".agentes"));
+        install_version(&folder, &fake_bundle(&root, "echo 'no space left on device' >&2; exit 1"), "0.6.0").unwrap();
+        let launch = Launch { bun: "/bin/sh".into(), folder, version: "0.6.0".into() };
+        let (what, why) = launch.first_database(FIRST_DATABASE_WAIT, &|| false).unwrap_err();
+        assert_eq!(what, "database");
+        assert_eq!(why, "migrate ended with Some(1) (None): no space left on device");
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -4258,6 +4505,10 @@ mod tests {
         assert_eq!(next_after(false, Some(5), false, MAX_FAILED_STARTS, None), Next::GiveUp);
         assert_eq!(next_after(false, Some(5), false, MAX_FAILED_STARTS, Some("0.6.0")), Next::GiveUp);
         assert_eq!(next_after(false, Some(3), false, MAX_FAILED_STARTS, Some("0.6.0")), Next::GiveUp);
+        // Bun refuses this processor: nothing to try again, and the version before the update would meet it too.
+        assert_eq!(next_after(false, Some(134), false, 1, None), Next::GiveUp);
+        assert_eq!(next_after(false, Some(134), false, 1, Some("0.6.0")), Next::GiveUp);
+        assert_eq!(next_after(false, Some(134), true, 0, None), Next::Restart(Duration::from_secs(1)));
         // Another app's or build's database: the person chooses, at the first exit. Mid-update (an app put back to an
         // older version included) the previous version comes back at once instead.
         assert_eq!(next_after(false, Some(6), false, 1, None), Next::Foreign);
@@ -4294,9 +4545,25 @@ mod tests {
         assert_eq!(next_after(false, None, false, failed_starts(0, true), None), Next::GiveUp);
     }
 
+    /// A program that waits, with `args` in its command line, on any system.
+    fn waiting(args: &[&std::ffi::OsStr]) -> Child {
+        #[cfg(unix)]
+        let mut command = Command::new("sh");
+        #[cfg(unix)]
+        command.args(["-c", "sleep 30; :"]);
+        // `pause` takes no arguments and waits on the pipe.
+        #[cfg(windows)]
+        let mut command = Command::new("cmd");
+        #[cfg(windows)]
+        command.args(["/C", "pause"]).stdin(Stdio::piped());
+        // What outlives it must not hold the test run's output.
+        command.args(args).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap()
+    }
+
     #[test]
     fn only_the_child_that_wrote_server_json_is_the_server() {
-        let folder = Folder(temp("ready").join(".agentes"));
+        // A space in the path, as in many people's home folder.
+        let folder = Folder(temp("ready pid").join(".agentes"));
         fs::create_dir_all(&folder.0).unwrap();
         assert_eq!(ready_pid(&folder), None, "nothing listens for this folder yet");
         fs::write(folder.ready(), r#"{"pid":4242,"url":"http://127.0.0.1:4310"}"#).unwrap();
@@ -4306,17 +4573,50 @@ mod tests {
         // A pid that is gone, or another program's, isn't a server of this folder.
         fs::write(folder.ready(), format!(r#"{{"pid":{}}}"#, i32::MAX)).unwrap();
         assert_eq!(folder_server(&folder, &folder.ready()), None);
-        let mut other = Command::new("sleep").arg("30").spawn().unwrap();
+        let mut other = waiting(&[]);
         fs::write(folder.ready(), format!(r#"{{"pid":{}}}"#, other.id())).unwrap();
         assert_eq!(folder_server(&folder, &folder.ready()), None);
         let _ = other.kill();
         let _ = other.wait();
+        // A server of another folder runs, and isn't this folder's.
+        let mut theirs = waiting(&["native.js".as_ref(), folder.0.with_file_name(".other").as_os_str()]);
+        fs::write(folder.ready(), format!(r#"{{"pid":{}}}"#, theirs.id())).unwrap();
+        assert_eq!(folder_server(&folder, &folder.ready()), None);
+        let _ = theirs.kill();
+        let _ = theirs.wait();
         // A live server of this folder: its command line names native.js and the folder.
-        let mut server = Command::new("sh").args(["-c", "sleep 30; :", "native.js"]).arg(&folder.0).spawn().unwrap();
+        let mut server = waiting(&["native.js".as_ref(), folder.0.as_os_str()]);
         fs::write(folder.ready(), format!(r#"{{"pid":{}}}"#, server.id())).unwrap();
         assert_eq!(folder_server(&folder, &folder.ready()), Some(server.id()));
         let _ = server.kill();
         let _ = server.wait();
+        assert_eq!(folder_server(&folder, &folder.ready()), None, "it ended");
+        fs::remove_dir_all(folder.0.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_server_left_running_from_this_folder_is_ended_and_no_other() {
+        let folder = Folder(temp("left running").join(".agentes"));
+        fs::create_dir_all(&folder.0).unwrap();
+        let lock = |pid: u32| fs::write(folder.lock(), format!(r#"{{"pid":{pid}}}"#)).unwrap();
+        // The lock names a pid that another folder's server has now.
+        let mut theirs = waiting(&["native.js".as_ref(), folder.0.with_file_name(".other").as_os_str()]);
+        lock(theirs.id());
+        end_leftover(&folder, |_| panic!("not this folder's server"));
+        assert!(theirs.try_wait().unwrap().is_none(), "it still runs");
+        let _ = theirs.kill();
+        let _ = theirs.wait();
+        // This folder's own, still running.
+        let mut server = waiting(&["native.js".as_ref(), folder.0.as_os_str()]);
+        lock(server.id());
+        let mut said = None;
+        end_leftover(&folder, |pid| said = Some(pid));
+        assert_eq!(said, Some(server.id()));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while server.try_wait().unwrap().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(server.try_wait().unwrap().is_some(), "it ended");
         fs::remove_dir_all(folder.0.parent().unwrap()).unwrap();
     }
 
@@ -4517,8 +4817,7 @@ mod tests {
         assert_eq!(install_version(&folder, Path::new(&built), "0.0.1").unwrap(), Copied::First);
         let launch = Launch { bun: bun.into(), folder: folder.clone(), version: "0.0.1".into() };
         let started = Instant::now();
-        let ran = launch.run(&["migrate"], ANSWER_WITHIN, &|| false).unwrap();
-        assert_eq!(ran.code, Some(0), "migrate: {}", ran.err);
+        launch.first_database(FIRST_DATABASE_WAIT, &|| false).unwrap();
         eprintln!("migrated in {:?}", started.elapsed());
 
         let mut child = launch.spawn().unwrap();

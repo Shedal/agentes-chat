@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { eq, schema, sql } from "@agenteschat/db";
+import { type Database, eq, schema, sql } from "@agenteschat/db";
 import type { FakeReply } from "@agenteschat/providers/testing";
 import {
   activeRunsIn,
@@ -13,6 +13,7 @@ import {
   enqueue,
   INTERRUPTED_BY_RESTART,
   insertMessage,
+  issueRunToolToken,
   type JobHandler,
   listMessages,
   moveToBackground,
@@ -23,8 +24,11 @@ import {
   recoverStaleRuns,
   releaseJobs,
   type ToolSource,
+  verifyRunToolToken,
 } from "../src";
+import { RUNNER } from "./engine-brains-fixtures";
 import { type Fixture, setup } from "./fixtures";
+import { pairMachine } from "./machine-fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -490,13 +494,16 @@ describe("server restarts", () => {
     expect(await activeRunsIn(f.db, f.org.id, f.general.id)).toEqual([]);
   });
 
-  for (const cut of [false, true])
-    test(`one that died before its first transcript was saved ${cut ? "after a tool began fails" : "starts over"}`, async () => {
+  for (const when of ["", "after a tool began", "with the page beside its request just opened"])
+    test(`one that died before its first transcript was saved ${when} ${when.includes("tool") ? "fails" : "starts over"}`, async () => {
       const { run } = await interruptedRun();
       await orphan(run.id);
       await f.db.update(schema.agentRuns).set({ transcript: null }).where(eq(schema.agentRuns.id, run.id));
       const steps = eq(schema.agentRunSteps.runId, run.id);
+      const cut = when.includes("tool");
       if (!cut) await f.db.delete(schema.agentRunSteps).where(steps);
+      if (when.includes("page"))
+        await addRunStep(f.db, run, "tool_call", { toolUseId: `page-${run.id}`, name: "personal_browser", input: {} });
       const swept = await recoverStaleRuns({ db: f.db, pubsub: f.pubsub });
       expect(swept).toEqual({ resumed: cut ? [] : [run.id], failed: cut ? [run.id] : [], requeued: [] });
       await drainOutbox(f.db, f.handlers);
@@ -805,6 +812,51 @@ describe("server restarts", () => {
     const prompt = await promptAgain(run.id);
     expect(prompt).toStartWith("faz a tarefa longa\n\n");
     expect(prompt).toContain("no result recorded: send_report.");
+  });
+
+  /** The dead turn's token, still good. */
+  async function tokenOf(run: { id: string; orgId: string; agentId: string }) {
+    const deps = { db: f.db, pubsub: f.pubsub, publicUrl: "https://example.com" };
+    const { machineId } = await pairMachine(deps, f.owner.id, f.org.id, { name: "MacBook", ...RUNNER, exec: true });
+    const token = await issueRunToolToken(f.db, { ...run, runId: run.id, machineId });
+    // Its computer is gone for good: nothing takes that turn over.
+    await f.db
+      .update(schema.machines)
+      .set({ online: false, lastSeenAt: null })
+      .where(eq(schema.machines.id, machineId));
+    return async () => (await verifyRunToolToken(f.db, machineId, token)).ok;
+  }
+
+  test("a call that goes on record after the sweep read the run's steps: that sweep leaves the run as it was", async () => {
+    const run = await orphanOnComputer();
+    const good = await tokenOf(run);
+    let late = true;
+    const db = new Proxy(f.db, {
+      get(target, key) {
+        if (key !== "transaction") return Reflect.get(target, key);
+        return async (work: Parameters<Database["transaction"]>[0]) => {
+          if (late) await call(run, "late", { name: "send_report" });
+          late = false;
+          return target.transaction(work);
+        };
+      },
+    });
+    expect(await recoverStaleRuns({ db, pubsub: f.pubsub })).toEqual({ resumed: [], failed: [], requeued: [] });
+    expect(await good()).toBe(true);
+    expect(await recoveries(run.id)).toBe(0);
+    await answer(run, "late", { name: "send_report" });
+    expect((await recoverStaleRuns({ db, pubsub: f.pubsub })).resumed).toEqual([run.id]);
+    expect(await good()).toBe(false);
+  });
+
+  test("a run the sweep ends takes its turn's token with it", async () => {
+    const run = await orphanOnComputer();
+    const good = await tokenOf(run);
+    await call(run, "cut");
+    expect((await sweepLater()).failed).toEqual([run.id]);
+    const [token] = await f.db.select().from(schema.runToolTokens).where(eq(schema.runToolTokens.runId, run.id));
+    expect(token?.revokedAt).not.toBeNull();
+    expect(await good()).toBe(false);
   });
 
   test("a call left open by a turn that ended doesn't fail the run later", async () => {

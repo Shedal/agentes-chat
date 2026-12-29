@@ -1,9 +1,11 @@
 import type { PosterAgent, PosterData, PosterId } from "@agenteschat/ui/usage/poster-data";
 import type { TFunction } from "i18next";
-import type { AgentLookInput, UsageOverview, UsagePart } from "../api/types";
+import type { AgentGroup, AgentLookInput, UsageOverview, UsagePart } from "../api/types";
+import { agentSections, NO_GROUP } from "./agent-groups";
 import { hourLabel } from "./calendar";
 import {
   dateFormat,
+  formatBudgetUsd,
   formatInt,
   formatMonth,
   formatPercent,
@@ -11,6 +13,7 @@ import {
   formatTokensShort,
   joinNames,
 } from "./format";
+import { budgetLevel } from "./plan-usage";
 import { norm } from "./tool-review";
 import {
   cacheShare,
@@ -26,16 +29,17 @@ import {
   sourceState,
   usdText,
 } from "./usage-overview";
+import { USAGE_WAYS, type UsageWay } from "./usage-ways";
 
 /*
  * Configurações › IA e uso › Consumo as one page (ADR 0296, addendum of 2026-12-23), shared by the web and the phone:
- * the period by agent, by model or by account, what the page says of one of them alone, its hours, and the numbers and
- * words of the pictures people share. The server sends numbers; every word is here.
+ * the period by agent, by department, by model or by account, what the page says of one of them alone, its hours, and
+ * the numbers and words of the pictures people share. The server sends numbers; every word is here.
  */
 
-export type UsageBy = "agents" | "models" | "accounts";
+export { USAGE_WAYS, type UsageWay };
 
-/** One agent, model or account's part of the period: everything the page can say of it alone. */
+/** One agent, department, model or account's part of the period: everything the page can say of it alone. */
 export interface UsageCut {
   key: string;
   name: string;
@@ -54,11 +58,48 @@ export interface UsageCut {
   savedUsd?: number | null;
   /** The logo beside it: a model's maker. */
   provider?: string;
+  /** A department's mark, and its tone. */
+  mark?: { color: string; icon: string };
   source?: OverviewSource;
+  /** A department's month against its own budget. */
+  budget?: GroupBudget;
+}
+
+export interface GroupBudget {
+  percent: number;
+  text: string;
+}
+
+/**
+ * A department's month against its budget: what its agents used and what is left, or the share alone for who sees no
+ * money. Null without a budget.
+ */
+export function groupBudget(
+  t: TFunction,
+  locale: string,
+  group: Pick<AgentGroup, "budgetUsedPercent" | "monthlyBudgetUsd" | "spentUsd">,
+): GroupBudget | null {
+  const { budgetUsedPercent: share, monthlyBudgetUsd: budget, spentUsd: spent } = group;
+  if (share === undefined || budget === null) return null;
+  // Written whole wherever it is shown: 99.9% is not the budget used up.
+  const percent = share < 100 ? Math.min(share, 99) : share;
+  if (budget === undefined || spent === undefined)
+    return { percent, text: t("usageOverview.apiShare", { percent: formatPercent(locale, percent) }) };
+  const usd = (n: number) => formatBudgetUsd(locale, n);
+  // Whole dollars once cents say nothing, rounded before the rest is taken so the three still add up.
+  const used = budget >= 100 ? Math.round(spent) : spent;
+  const amounts = { spent: usd(used), budget: usd(budget) };
+  return {
+    percent,
+    text:
+      used > budget
+        ? t("usageOverview.departmentOver", { ...amounts, over: usd(used - budget) })
+        : t("usageOverview.departmentLeft", { ...amounts, left: usd(budget - used) }),
+  };
 }
 
 export interface UsageCuts {
-  by: UsageBy;
+  by: UsageWay;
   /** The biggest ones, a row and a tone each. */
   shown: UsageCut[];
   /** What the others used, and the agents the viewer doesn't see: one gray part. Null when it is next to nothing. */
@@ -78,13 +119,92 @@ const sum = (list: readonly number[]) => list.reduce((s, n) => s + n, 0);
 const responsesText = (t: TFunction, locale: string, n: number) =>
   t("usageOverview.responses", { count: Math.round(n), n: formatInt(locale, n) });
 
-/** The period by agent, by model or by account. */
+/** Two parts' numbers together; one the server left out of either is left out of both. */
+const both = (a: readonly number[] = [], b: readonly number[] = []) =>
+  a.length === b.length ? a.map((n, i) => n + (b[i] ?? 0)) : [];
+
+/**
+ * The period by department, the biggest first and the agents in none last, each the sum of its agents: tokens and
+ * shares, with its own budget's month beside them when `budgets`, the only amount here.
+ */
+function departmentCuts(
+  t: TFunction,
+  locale: string,
+  agents: readonly UsageCut[],
+  groups: readonly AgentGroup[],
+  budgets: boolean,
+): UsageCut[] {
+  const { ungrouped, groups: sections } = agentSections(agents, groups, (c) => c.key);
+  const cut = (key: string, name: string, mark: NonNullable<UsageCut["mark"]>, own: readonly UsageCut[]) => {
+    const responses = own.every((c) => c.responses !== undefined) ? sum(own.map((c) => c.responses ?? 0)) : undefined;
+    const kinds = own.every((c) => c.kinds)
+      ? own.reduce(
+          (all, { kinds: k }) => ({
+            input: all.input + (k?.input ?? 0),
+            output: all.output + (k?.output ?? 0),
+            cacheRead: all.cacheRead + (k?.cacheRead ?? 0),
+            cacheWrite: all.cacheWrite + (k?.cacheWrite ?? 0),
+          }),
+          { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        )
+      : undefined;
+    return {
+      key,
+      name,
+      mark,
+      sub: responses === undefined ? null : responsesText(t, locale, responses),
+      tokens: sum(own.map((c) => c.tokens)),
+      share: sum(own.map((c) => c.share)),
+      days: own.map((c) => c.days).reduce(both),
+      responses,
+      hours: own.map((c) => c.hours).reduce(both),
+      kinds,
+    } satisfies UsageCut;
+  };
+  return [
+    ...sections
+      .filter((s) => s.items.length > 0)
+      .map(({ group: g, items }) => ({
+        ...cut(g.id, g.name, { color: g.color ?? "graphite", icon: g.icon ?? "person" }, items),
+        budget: (budgets && groupBudget(t, locale, g)) || undefined,
+      }))
+      .sort((a, b) => b.tokens - a.tokens),
+    ...(ungrouped.length > 0
+      ? [cut(NO_GROUP, t("agentGroups.none"), { color: "graphite", icon: "person" }, ungrouped)]
+      : []),
+  ];
+}
+
+/** `groups` with the archived agents of the period too, each where it was: its use, as its spend, stays there. */
+const withArchived = (view: UsageOverview, groups: readonly AgentGroup[]) =>
+  groups.map((g) => ({
+    ...g,
+    agentIds: [...g.agentIds, ...view.agents.filter((a) => a.departmentId === g.id).map((a) => a.agentId)],
+  }));
+
+/** The ways that have something to show: by department once one holds an agent of the period, not only channels. */
+export function usageWays(
+  view: UsageOverview,
+  sources: readonly OverviewSource[],
+  groups: readonly AgentGroup[] | undefined,
+): UsageWay[] {
+  const has: Record<UsageWay, boolean> = {
+    agents: view.agents.length > 0,
+    departments: withArchived(view, groups ?? []).some((g) => view.agents.some((a) => g.agentIds.includes(a.agentId))),
+    models: view.models.length > 0,
+    accounts: sources.length > 0,
+  };
+  return USAGE_WAYS.filter((way) => has[way]);
+}
+
+/** The period by agent, by department (of `groups`), by model or by account. */
 export function usageCuts(
   t: TFunction,
   locale: string,
   view: UsageOverview,
   sources: readonly OverviewSource[],
-  by: UsageBy,
+  by: UsageWay,
+  groups: readonly AgentGroup[] = [],
 ): UsageCuts {
   const total = Math.max(1, view.tokens);
   const part = (p: { tokens: number; usd?: number | null; estimate?: boolean } & UsagePart) => ({
@@ -99,35 +219,47 @@ export function usageCuts(
   });
   const answers = (n: number | undefined) => (n === undefined ? null : responsesText(t, locale, n));
   const daysOf = (kind: "tokens" | "agents" | "sources", key: string) => view.days.map((d) => d[kind]?.[key] ?? 0);
+  const agents = () =>
+    view.agents.map((a) => ({
+      ...part(a),
+      key: a.agentId,
+      name: a.name || t("channel.unknownAgent"),
+      sub: answers(a.responses),
+      days: daysOf("agents", a.agentId),
+    }));
   const all: UsageCut[] =
     by === "agents"
-      ? view.agents.map((a) => ({
-          ...part(a),
-          key: a.agentId,
-          name: a.name || t("channel.unknownAgent"),
-          sub: answers(a.responses),
-          days: daysOf("agents", a.agentId),
-        }))
-      : by === "models"
-        ? view.models.map((m) => ({
-            ...part(m),
-            key: m.key,
-            name: modelName(m),
-            sub: usersOf(t, view, m.agents) ?? answers(m.responses),
-            days: daysOf("tokens", m.key),
-            provider: m.provider,
-          }))
-        : sources
-            .filter((s) => s.tokens > 0)
-            .map((s) => ({
-              ...part(s),
-              key: s.key,
-              name: s.name,
-              sub: sourcePickLine(s) ?? answers(s.responses),
-              days: daysOf("sources", s.key),
-              source: s,
-            }));
-  const shown = all.length > ROWS ? all.slice(0, ROWS - 1) : all;
+      ? agents()
+      : by === "departments"
+        ? // A budget is this month's, over every account.
+          departmentCuts(t, locale, agents(), withArchived(view, groups), view.period === "month" && !view.account)
+        : by === "models"
+          ? view.models.map((m) => ({
+              ...part(m),
+              key: m.key,
+              name: modelName(m),
+              sub: usersOf(t, view, m.agents) ?? answers(m.responses),
+              days: daysOf("tokens", m.key),
+              provider: m.provider,
+            }))
+          : sources
+              .filter((s) => s.tokens > 0)
+              .map((s) => ({
+                ...part(s),
+                key: s.key,
+                name: s.name,
+                sub: sourcePickLine(s) ?? answers(s.responses),
+                days: daysOf("sources", s.key),
+                source: s,
+              }));
+  // The agents in no department keep their row: folded with some departments they would read as one.
+  const last = all.at(-1)?.key === NO_GROUP ? 1 : 0;
+  const parts = all.slice(0, all.length - last);
+  // One near or over its budget is never folded: its notice opens this list.
+  const near = parts.filter((c) => c.budget && budgetLevel(c.budget.percent));
+  const others = parts.filter((c) => !near.includes(c)).slice(0, Math.max(0, ROWS - 1 - last - near.length));
+  const shown =
+    all.length > ROWS ? all.filter((c, i) => i >= parts.length || near.includes(c) || others.includes(c)) : all;
   const folded = all.length - shown.length;
   const tokens = view.tokens - sum(shown.map((c) => c.tokens));
   if (tokens / total < LEAST_REST && folded === 0) return { by, shown, rest: null, all };
@@ -145,10 +277,13 @@ export function usageCuts(
   return { by, shown, rest, all };
 }
 
-function restName(t: TFunction, by: UsageBy, folded: number) {
+function restName(t: TFunction, by: UsageWay, folded: number) {
   if (by === "models") return t("usageOverview.otherModels", { count: folded });
   if (by === "accounts") return t("usageOverview.otherAccounts", { count: folded });
-  return folded > 0 ? t("usageViews.moreAgents", { count: folded }) : t("usageOverview.otherAgents");
+  if (folded === 0) return t("usageOverview.otherAgents");
+  return by === "departments"
+    ? `+${t("team.sectorsCount", { count: folded })}`
+    : t("usageViews.moreAgents", { count: folded });
 }
 
 /** From as many as this, the full list has a search. */
@@ -157,7 +292,8 @@ const SEARCHABLE = 7;
 export function matchCuts(cuts: UsageCuts, query: string) {
   const searchable = cuts.all.length >= SEARCHABLE;
   const words = searchable ? norm(query.trim()).split(/\s+/).filter(Boolean) : [];
-  const text = (c: UsageCut) => norm(cuts.by === "agents" ? c.name : `${c.name} ${c.key} ${c.provider ?? ""}`);
+  const named = cuts.by === "agents" || cuts.by === "departments";
+  const text = (c: UsageCut) => norm(named ? c.name : `${c.name} ${c.key} ${c.provider ?? ""}`);
   return { searchable, rows: cuts.all.filter((c) => words.every((word) => text(c).includes(word))) };
 }
 
@@ -215,13 +351,13 @@ export function compareLine(t: TFunction, locale: string, view: UsageOverview, c
 export const recordDay = (days: readonly number[]) =>
   days.reduce((best, n, i) => (n > 0 && n > (days[best] ?? 0) ? i : best), -1);
 
-/** The record day of the period, or of one part alone, and who used it the most: agents alone have a face to show. */
+/** The record day of the period, or of one part alone, and who used it the most: an agent's face, a department's mark. */
 export function recordUse(cuts: UsageCuts, totals: readonly number[], cut: UsageCut | null) {
   const own = cut && splitsDays(cuts) ? cut.days : totals;
   const at = recordDay(own);
   if (at < 0) return null;
   const best =
-    cuts.by !== "agents" || !splitsDays(cuts)
+    (cuts.by !== "agents" && cuts.by !== "departments") || !splitsDays(cuts)
       ? null
       : (cut ?? cuts.shown.reduce<UsageCut | null>((a, c) => ((c.days[at] ?? 0) > (a?.days[at] ?? 0) ? c : a), null));
   return { at, tokens: own[at] ?? 0, best };
@@ -258,8 +394,6 @@ export interface UsageFact {
   key: "record" | "night" | "each" | "cost";
   label: string;
   value: string;
-  /** Beside the price: what the keys charged of it. */
-  more?: string;
 }
 
 /** The row of numbers under the chart, of everything or of one part: only what the server said. */
@@ -287,16 +421,9 @@ export function usageFacts(t: TFunction, locale: string, view: UsageOverview, cu
       label: t("usageOverview.facts.each"),
       value: t("usageOverview.facts.tokens", { n: formatTokensShort(t, locale, tokens / responses) }),
     });
-  const usd = cut ? cut.usd : view.usd;
-  if (usd === undefined || usd === null || usd <= 0) return facts;
-  const billed = cut ? (cut.estimate ? 0 : usd) : (view.billedUsd ?? 0);
-  const plans = usd - billed >= 0.005;
-  facts.push({
-    key: "cost",
-    label: t(plans ? "usageOverview.facts.price" : "usageOverview.facts.billed"),
-    value: plans ? `≈ ${usdText(locale, usd)}` : usdText(locale, usd),
-    ...(plans && billed > 0 ? { more: t("usageOverview.facts.keys", { billed: usdText(locale, billed) }) } : {}),
-  });
+  // What the keys charged alone: an older server's estimate of a plan's use is an amount nobody paid.
+  const billed = cut ? (cut.estimate ? 0 : (cut.usd ?? 0)) : (view.billedUsd ?? 0);
+  if (billed > 0) facts.push({ key: "cost", label: t("usageOverview.facts.billed"), value: usdText(locale, billed) });
   return facts;
 }
 
@@ -432,7 +559,6 @@ export function posterData(
   const responses = Math.max(0, view.responses - sum(agents.map((a) => a.responses ?? 0)));
   const lead = agents[0];
   const answers = responsesText(t, locale, view.responses);
-  const usd = view.usd ?? 0;
   const billed = view.billedUsd ?? 0;
   const whole = view.period === "month" || view.period === "lastMonth";
   return {
@@ -453,7 +579,7 @@ export function posterData(
       percent: (share) => formatPercent(locale, share * 100),
       unit: t("usagePoster.unit"),
       line: t("usagePoster.line", { count: view.days.length, responses: answers }),
-      cost: usd > 0 ? `${usd - billed >= 0.005 ? "≈ " : ""}${usdText(locale, usd)}` : null,
+      cost: billed > 0 ? usdText(locale, billed) : null,
       record: t("usageOverview.facts.record"),
       recordDay: formatShortDate(locale, best.date, false, "UTC"),
       recordTokens: formatTokensShort(t, locale, days[record] ?? 0),
@@ -477,7 +603,7 @@ export function posterData(
         responses: t("usagePoster.receipt.responses"),
         tokens: t("usagePoster.receipt.tokens"),
         night: t("usagePoster.receipt.night"),
-        cost: t("usageOverview.facts.price"),
+        cost: t("usageOverview.facts.billed"),
         sleep: t("usagePoster.receipt.sleep"),
         total: t("usagePoster.receipt.total"),
         thanks: t("usagePoster.receipt.thanks"),

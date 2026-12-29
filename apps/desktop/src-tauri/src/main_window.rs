@@ -19,9 +19,9 @@ use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, Permission
 use tauri::window::Color;
 use tauri::{AppHandle, Emitter, Manager, Theme, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-use tauri_plugin_notification::{Action, ActionType, NotificationExt};
-use tauri_plugin_opener::OpenerExt;
 
+use crate::comeback::Opens;
+use crate::notices::Notice;
 use crate::servers;
 
 pub const LABEL: &str = "main";
@@ -38,6 +38,9 @@ const GITHUB_APP_MANIFEST: &str = "/api/app/github-app/manifest/start";
 /// The server's page that sends a person to GitHub to link their account, with a one-time sign-in for the browser: in
 /// the window it would trade that sign-in, then hand GitHub to the browser and stay on "Signing in…" for good.
 const GITHUB_LINK: &str = "/api/app/github-app/link/start";
+/// A public Drive link at the server's own address (ADR 0302): a page for anyone, which the app has no screen for, or
+/// one the server sends on to its content address.
+const PUBLIC_LINKS: [&str; 2] = ["/s/", "/api/public-drive/"];
 /// Cloudflare Turnstile, the bot check of the site's sign-in pages: its frame loads inside the page. On macOS and
 /// Linux the web view asks about frames too, so sent outside it would open a tab on every sign-in page and never
 /// load in the window.
@@ -46,6 +49,10 @@ const BOT_CHECK_HOST: &str = "challenges.cloudflare.com";
 /// The server the window loads: the one open now (`servers.json`); None before the first run chose one.
 pub fn site(app: &AppHandle) -> Option<Url> {
     servers::current(app)
+}
+
+fn public_link(path: &str) -> bool {
+    PUBLIC_LINKS.iter().any(|link| path.starts_with(link))
 }
 
 fn same_site(url: &Url, site: &Url) -> bool {
@@ -117,7 +124,7 @@ fn route(url: &Url, site: &Url, chat: Option<&str>) -> Route {
         "http" | "https" if same_site(url, site) => match url.path() {
             BROWSER_SIGN_IN | GITHUB_APP_MANIFEST | GITHUB_LINK => Route::Outside,
             SIGNED_IN => Route::Front,
-            path if path.starts_with(HELP) => Route::Outside,
+            path if path.starts_with(HELP) || public_link(path) => Route::Outside,
             _ => Route::Stay,
         },
         "https" if url.host_str() == Some(BOT_CHECK_HOST) && url.port().is_none() => Route::Stay,
@@ -177,7 +184,8 @@ fn open_outside(app: &AppHandle, url: &Url) {
     let by_design = matches!(
         url.path(),
         BROWSER_SIGN_IN | GITHUB_APP_MANIFEST | GITHUB_LINK
-    ) || url.path().starts_with(HELP);
+    ) || url.path().starts_with(HELP)
+        || public_link(url.path());
     if !by_design && crate::local_server::is_people_page(app, url) {
         let (app, url) = (app.clone(), url.clone());
         std::thread::spawn(move || {
@@ -185,7 +193,7 @@ fn open_outside(app: &AppHandle, url: &Url) {
         });
         return;
     }
-    let _ = app.opener().open_url(url.as_str(), None::<&str>);
+    let _ = crate::outside::open(app, url.as_str());
 }
 
 /// What the window shows before the site paints: the site's own background (packages/ui tokens.css `--side`),
@@ -267,21 +275,75 @@ pub fn open(app: &AppHandle, url: Option<Url>) -> Result<(), String> {
         }
         return front(app);
     }
-    build(app, Some(url.unwrap_or(site)), true)?;
+    build(app, Some(url.unwrap_or(site)), Opens::Front)?;
     front(app)
 }
 
 /// Started at login (lib.rs): the window made hidden on the server open now, so its page runs as it does closed to
 /// the tray (conversations live, notifications, the badge) and opening the app shows it already loaded.
 pub fn load_hidden(app: &AppHandle) -> Result<(), String> {
+    come_back(app, Opens::Hidden, None)
+}
+
+/// The window as it was before the app updated itself (comeback.rs), on `page`, or on the first run with no server
+/// chosen yet: never in front, nor with the keyboard.
+pub fn come_back(app: &AppHandle, opens: Opens, page: Option<Url>) -> Result<(), String> {
     if app.get_webview(LABEL).is_some() {
         return Ok(());
     }
-    let site = site(app).ok_or("no server chosen yet")?;
-    build(app, Some(site.clone()), false)?;
+    let site = site(app);
+    let page = page.filter(|u| site.as_ref().is_some_and(|s| same_site(u, s))).or_else(|| site.clone());
+    if opens == Opens::Hidden {
+        build(app, page, opens)?;
+    } else {
+        #[cfg(target_os = "windows")]
+        let in_use = crate::comeback::window_in_use();
+        crate::background::showing(app);
+        build(app, page, opens)?;
+        OPENED.store(true, Ordering::Relaxed);
+        let window = app.get_window(LABEL).ok_or("window not found")?;
+        #[cfg(target_os = "linux")]
+        crate::comeback::show_behind(&window);
+        if site.is_none() {
+            crate::app_layer::show_in_place(app, crate::app_layer::Route::first_run(None))?;
+        }
+        // Made on screen and then minimized: none of the systems makes a window minimized.
+        if opens == Opens::Minimized {
+            let _ = window.minimize();
+        } else {
+            crate::cover::window_shown(app);
+        }
+        #[cfg(target_os = "windows")]
+        crate::comeback::settle_behind(&window, in_use);
+    }
     // After it is made: before its cover is, a page on its way reads as one that is there.
-    load_until_there(app, &site);
+    if let Some(site) = site.filter(|_| opens != Opens::Behind) {
+        load_until_there(app, &site);
+    }
     Ok(())
+}
+
+/// The window was on screen since the app started.
+static OPENED: AtomicBool = AtomicBool::new(false);
+
+pub fn was_opened() -> bool {
+    OPENED.load(Ordering::Relaxed)
+}
+
+/// The page the window was made on, until it paints: one that was refused (the server here still starting) is asked for
+/// again, not the server's first page.
+static MADE_ON: Mutex<Option<Url>> = Mutex::new(None);
+
+/// Where a load that never arrived goes again: the page the window was made on, or the server open now.
+pub fn first_page(app: &AppHandle) -> Option<Url> {
+    let site = site(app)?;
+    let made_on = MADE_ON.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    Some(made_on.filter(|u| same_site(u, &site)).unwrap_or(site))
+}
+
+/// The site painted (`cover::page_ready`).
+pub fn painted() {
+    *MADE_ON.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// How often the server is asked while the page of a window made at login isn't there.
@@ -356,7 +418,7 @@ pub fn ensure_window(app: &AppHandle) -> Result<(), String> {
     if app.get_webview(LABEL).is_some() {
         return Ok(());
     }
-    build(app, site(app), true)
+    build(app, site(app), Opens::Front)
 }
 
 /// The site moves to `url`, a page of the server it shows (the app layer's settings list): in the page, or a whole
@@ -399,10 +461,20 @@ fn tune_url_cache() {
     }
 }
 
-/// Makes the window, its site web view on `page` (blank when None), the cover and its bookkeeping; out of sight until
-/// `front` when not `shown`.
-fn build(app: &AppHandle, page: Option<Url>, shown: bool) -> Result<(), String> {
+/// Where each download under way goes, oldest first: macOS says only its address when it ends, and the same address may
+/// be under way twice.
+static DOWNLOADS: Mutex<Vec<(Url, PathBuf)>> = Mutex::new(Vec::new());
+
+pub fn downloading() -> bool {
+    !DOWNLOADS.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+}
+
+/// Makes the window, its site web view on `page` (blank when None), the cover and its bookkeeping; one that isn't
+/// `Front` never takes the keyboard, and a hidden one is out of sight until `front`. On Linux only `Front` shows here
+/// (`comeback::show_behind`).
+fn build(app: &AppHandle, page: Option<Url>, opens: Opens) -> Result<(), String> {
     let splash = page.is_some();
+    *MADE_ON.lock().unwrap_or_else(|e| e.into_inner()) = page.clone();
     let start = match page {
         Some(page) => page,
         None => BLANK.parse().map_err(|_| "not a URL")?,
@@ -420,9 +492,6 @@ fn build(app: &AppHandle, page: Option<Url>, shown: bool) -> Result<(), String> 
     let on_nav = app.clone();
     let on_new = app.clone();
     let on_download = app.clone();
-    // Where each download under way goes, oldest first: macOS says only its address when it ends, and the
-    // same address may be under way twice.
-    let downloads = Mutex::new(Vec::<(Url, PathBuf)>::new());
     let on_load = app.clone();
     let on_title = app.clone();
     let on_permission = app.clone();
@@ -435,12 +504,13 @@ fn build(app: &AppHandle, page: Option<Url>, shown: bool) -> Result<(), String> 
         .get_webview_window("popover")
         .and_then(|w| w.theme().ok())
         .unwrap_or(Theme::Light);
+    // `additional_browser_args` on any web view drops wry's autoplay default, and sounds wait for a click (ADR 0070).
     let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(start))
         .title("agentes.chat")
-        .visible(shown)
-        // Out of sight it takes no focus: wry brings the whole app forward on a Mac for a focused web view, over what the
+        .visible(opens == Opens::Front || (opens != Opens::Hidden && !cfg!(target_os = "linux")))
+        // Otherwise it takes no focus: wry brings the whole app forward on a Mac for a focused web view, over what the
         // person types in as they log in. On Linux the window manager would keep the keyboard from its first showing.
-        .focused(shown || cfg!(target_os = "linux"))
+        .focused(opens == Opens::Front || cfg!(target_os = "linux"))
         .min_inner_size(960.0, 600.0)
         // As the person left it (window_state.rs), on a screen that is still there.
         .inner_size(place.map_or(size.0, |p| p.width), place.map_or(size.1, |p| p.height))
@@ -481,15 +551,20 @@ fn build(app: &AppHandle, page: Option<Url>, shown: bool) -> Result<(), String> 
         // Windows: title_bar.rs), and that it takes the language the site shows, which the app's own windows follow
         // (`locale`), that it frames the server's support chat (`supportChat`, asked first with `this_mac`), and that
         // it floats its window for a call (`callFloat`, call_float.rs: 2, as apps that said `true` could stop for good
-        // doing it, so the site no longer asks those); nothing else.
+        // doing it, so the site no longer asks those), and that it plays the site's sounds itself (`sound`, Linux:
+        // sound.rs); nothing else.
         .initialization_script(format!(
-            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: true, files: true, connectorReturn: true, signedInLink: true, workspaces: true, appIcon: true, settings: 1, connectorRelay: true, cache: true, callFloat: 2, locale: true, supportChat: true, renderer: {renderer:?}, system: {system}, osVersion: {os_version}, arch: {arch:?}, seen: {seen}, windowButtons: {window_buttons} }});\n{cache_preload}",
+            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: true, files: true, connectorReturn: true, signedInLink: true, workspaces: true, appIcon: true, settings: 1, connectorRelay: true, cache: true, callFloat: 2, locale: true, supportChat: true, renderer: {renderer:?}, system: {system}, osVersion: {os_version}, arch: {arch:?}, seen: {seen}, windowButtons: {window_buttons}, sound: {sound} }});\n{web_audio}{cache_preload}",
             renderer = crate::graphics::renderer(),
             system = serde_json::to_string(&crate::graphics::system()).unwrap_or_else(|_| "null".into()),
             os_version = serde_json::to_string(&crate::prepare::system_version()).unwrap_or_else(|_| "null".into()),
             arch = std::env::consts::ARCH,
             seen = cfg!(target_os = "windows"),
             window_buttons = crate::title_bar::OWN_BAR,
+            sound = cfg!(target_os = "linux"),
+            // The AppImage's Web Audio holds the page for up to 4 s each time it wakes. The pages that know `sound`
+            // don't use it; an older server's would, and without it they are quiet.
+            web_audio = if std::env::var_os("APPIMAGE").is_some() { "delete window.AudioContext;\n" } else { "" },
         ))
         .on_navigation(move |url| match route_now(&on_nav, url) {
             Route::Stay | Route::Frame => true,
@@ -545,14 +620,14 @@ fn build(app: &AppHandle, page: Option<Url>, shown: bool) -> Result<(), String> 
         .on_download(move |_, event| match event {
             DownloadEvent::Requested { url, destination } => match downloads_path(&on_download, destination) {
                 Some(path) => {
-                    downloads.lock().unwrap_or_else(|e| e.into_inner()).push((url, path.clone()));
+                    DOWNLOADS.lock().unwrap_or_else(|e| e.into_inner()).push((url, path.clone()));
                     *destination = path;
                     true
                 }
                 None => false,
             },
             DownloadEvent::Finished { url, path, success } => {
-                let mut under_way = downloads.lock().unwrap_or_else(|e| e.into_inner());
+                let mut under_way = DOWNLOADS.lock().unwrap_or_else(|e| e.into_inner());
                 let started = under_way.iter().position(|(u, _)| *u == url).map(|i| under_way.remove(i).1);
                 drop(under_way);
                 let path = path.or(started);
@@ -616,6 +691,7 @@ fn build(app: &AppHandle, page: Option<Url>, shown: bool) -> Result<(), String> 
     if let Ok(hwnd) = built.hwnd() {
         crate::seen::follow(app, hwnd.0 as isize);
         crate::snap::attach(app, hwnd.0 as isize);
+        crate::alt_key::attach(&built.as_ref().window());
     }
     // A new window starts with the bundle's icon on Windows and Linux: the person's pick (ADR 0179).
     crate::app_icon::show(app);
@@ -626,10 +702,10 @@ fn build(app: &AppHandle, page: Option<Url>, shown: bool) -> Result<(), String> 
     if let Some(step) = saved.zoom {
         let _ = built.set_zoom(crate::menus::restore_zoom(app, step));
     }
-    crate::cover::attach(app, &window, splash, shown).map_err(|e| e.to_string())?;
+    crate::cover::attach(app, &window, splash, opens == Opens::Front).map_err(|e| e.to_string())?;
     // The next opening's check that this one painted: only for a site (a blank window never paints one).
     if splash {
-        crate::cover::opening(app, shown);
+        crate::cover::opening(app, matches!(opens, Opens::Front | Opens::Behind));
     }
     #[cfg(target_os = "macos")]
     follow_lights(app);
@@ -1189,10 +1265,15 @@ pub fn set_shown(view: &tauri::Webview, shown: bool) {
 /// The window in front, typing in what shows on top (`focus_top`).
 pub fn front(app: &AppHandle) -> Result<(), String> {
     let window = app.get_window(LABEL).ok_or("window not found")?;
+    #[cfg(target_os = "macos")]
+    crate::local_server::no_notice_click();
     crate::ring::taken(app);
     crate::background::showing(app);
+    #[cfg(target_os = "linux")]
+    crate::comeback::with_keyboard(&window);
     let _ = window.unminimize();
     window.show().map_err(|e| e.to_string())?;
+    OPENED.store(true, Ordering::Relaxed);
     crate::cover::window_shown(app);
     window.set_focus().map_err(|e| e.to_string())?;
     focus_top(app, false);
@@ -1366,8 +1447,8 @@ fn settings_route(request: &Value) -> Option<crate::app_layer::Route> {
     Some(crate::app_layer::Route::settings(section, request["focus"].as_str()))
 }
 /// A notification's size, as a phone push's (apps/server push-messages.ts).
-const NOTIFY_TITLE_MAX: usize = 80;
-const NOTIFY_BODY_MAX: usize = 180;
+pub const NOTIFY_TITLE_MAX: usize = 80;
+pub const NOTIFY_BODY_MAX: usize = 180;
 
 /// A short display name the page sends (an organization's): trimmed, at most 80 characters.
 fn display_name(value: Option<&Value>) -> Option<String> {
@@ -1503,6 +1584,11 @@ fn checked(request: &Value) -> Result<Value, String> {
             Some(state) if crate::ring::STATES.contains(&state) => Ok(json!({ "kind": "ring", "state": state })),
             _ => Err("unknown ring state".into()),
         },
+        // One of the page's sounds: its samples stay in the original request, as a cache entry's value does.
+        Some("sound") => {
+            text("samples").and_then(crate::sound::samples).ok_or("bad sound")?;
+            Ok(json!({ "kind": "sound" }))
+        }
         Some("localNetwork") => Ok(json!({ "kind": "localNetwork" })),
         // System Settings on one permission's list: the page's way out where the system refused it something.
         Some("privacy") => match text("pane") {
@@ -1554,11 +1640,14 @@ fn checked(request: &Value) -> Result<Value, String> {
                 }
                 out["stop"] = json!({ "orgId": org()?, "phoneId": phone });
             }
-            // A call ringing the person (ADR 0298): the icon keeps calling until they come.
-            match request.get("ring") {
-                None => {}
-                Some(Value::Bool(ring)) => out["ring"] = json!(ring),
-                Some(_) => return Err("bad notification".into()),
+            // `ring`: a call ringing the person (ADR 0298), the icon keeps calling until they come. `sound`: the page
+            // left it silent (ADR 0070), the system's sound plays with it. `yields`: news that lets the rest go first.
+            for flag in ["ring", "sound", "yields"] {
+                match request.get(flag) {
+                    None => {}
+                    Some(Value::Bool(on)) => out[flag] = json!(on),
+                    Some(_) => return Err("bad notification".into()),
+                }
             }
             Ok(out)
         }
@@ -1593,24 +1682,102 @@ fn files_gate(mut request: Value, server_here: bool) -> Result<Value, String> {
     Ok(request)
 }
 
-/// The site's notifications: at most one every 3 seconds (a call's comes at once) and 60 an hour, only while the window
-/// isn't in front, and only while the person wants them (Preferences › General). Only a click on one opens its page
-/// (`stop_from_notices`): coming back to the app any other way (its icon, Alt+Tab) leaves the window where it was.
+/// The app's notifications of what happens in the workspaces, the page's and the other servers' (listening.rs): one every
+/// 3 seconds, each in its turn (a call's comes at once), and 60 an hour, only while the person wants them (Preferences ›
+/// General), the page's only while the window isn't in front. Only a click on one opens its page (`notice_acted`): coming
+/// back to the app any other way (its icon, Alt+Tab) leaves the window where it was.
 pub struct Notices(Mutex<NoticeState>);
 
 struct NoticeState {
     on: bool,
     sent: VecDeque<Instant>,
+    held: VecDeque<Telling>,
+    /// A thread shows what is held, one by one.
+    turning: bool,
 }
 
 impl Default for Notices {
     fn default() -> Self {
-        Self(Mutex::new(NoticeState { on: true, sent: VecDeque::new() }))
+        Self(Mutex::new(NoticeState { on: true, sent: VecDeque::new(), held: VecDeque::new(), turning: false }))
+    }
+}
+
+/// One notification on its way to the system.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Telling {
+    pub title: String,
+    pub body: String,
+    /// A page of a server of the app's list, the one open or another (ADR 0154): its click opens it.
+    pub url: Url,
+    /// The server, workspace and phone a Stop button takes back, labelled in the app's language (none before the labels
+    /// arrived).
+    pub stop: Option<Value>,
+    /// A call's: it skips the line.
+    pub ring: bool,
+    /// It plays the system's sound.
+    pub sound: bool,
+    /// News that waits on nobody: the rest goes first, and it leaves half of the hour's to them.
+    pub yields: bool,
+    /// Shown with the window in front too: the page there doesn't tell it.
+    pub in_front: bool,
+}
+
+impl Telling {
+    pub fn new(title: String, body: String, url: Url) -> Self {
+        Telling { title, body, url, stop: None, ring: false, sound: false, yields: false, in_front: false }
     }
 }
 
 const NOTIFY_GAP: Duration = Duration::from_secs(3);
 const NOTIFY_PER_HOUR: usize = 60;
+const NEWS_PER_HOUR: usize = NOTIFY_PER_HOUR / 2;
+/// A longer burst loses its last ones, instead of telling of them long after.
+const NOTICES_HELD_MAX: usize = 10;
+
+/// What the line of notifications does next.
+#[derive(Debug, PartialEq)]
+enum Turn {
+    Show(Telling),
+    Wait(Duration),
+    Done,
+}
+
+impl NoticeState {
+    /// One more in line: news that yields at its end, the rest before any of it.
+    fn hold(&mut self, one: Telling, now: Instant) {
+        let shown = self.sent.iter().filter(|t| now.duration_since(**t) <= Duration::from_secs(3600)).count();
+        if one.yields && shown + self.held.len() >= NEWS_PER_HOUR {
+            return;
+        }
+        let end = self.held.len();
+        let at = if one.yields { end } else { self.held.iter().position(|held| held.yields).unwrap_or(end) };
+        self.held.insert(at, one);
+        self.held.truncate(NOTICES_HELD_MAX);
+    }
+
+    fn forget(&mut self, server: &str) {
+        self.held.retain(|one| one.url.origin().ascii_serialization() != server);
+    }
+
+    fn next(&mut self, now: Instant, window_in_front: bool) -> Turn {
+        // Turned off, or back in the window, where the page tells its own: what waited is no news later.
+        let on = self.on;
+        self.held.retain(|one| on && (one.in_front || !window_in_front));
+        let Some(one) = self.held.front() else { return Turn::Done };
+        if notice_fits(&mut self.sent, now, false) {
+            let one = one.clone();
+            self.held.pop_front();
+            return Turn::Show(one);
+        }
+        let left = self.sent.back().map_or(Duration::ZERO, |t| NOTIFY_GAP.saturating_sub(now.duration_since(*t)));
+        if left.is_zero() {
+            // The hour is full.
+            self.held.clear();
+            return Turn::Done;
+        }
+        Turn::Wait(left)
+    }
+}
 
 /// Whether one more notification fits the limits at `now` (and counts it). A call's (`ring`) skips the gap, since a
 /// call can't wait behind a message, and counts toward the hour like any other.
@@ -1631,12 +1798,25 @@ fn notify(app: &AppHandle, request: &Value, site: &Url) {
     let stop = request.get("stop").map(|stop| {
         json!({ "server": site.origin().ascii_serialization(), "orgId": stop["orgId"], "phoneId": stop["phoneId"] })
     });
-    let (title, body) = (request["title"].as_str().unwrap_or_default(), request["body"].as_str().unwrap_or_default());
+    let text = |key: &str| request[key].as_str().unwrap_or_default().to_string();
     let ringing = request["ring"].as_bool() == Some(true);
-    show_notice(app, title, body, url, stop, ringing);
+    let one = Telling {
+        stop,
+        ring: ringing,
+        sound: sounds(request),
+        yields: request["yields"].as_bool() == Some(true),
+        ..Telling::new(text("title"), text("body"), url)
+    };
+    show_notice(app, one);
     if ringing {
         ring(app);
     }
+}
+
+/// A notification's own sound: only for one the page left silent (`sound`, ADR 0070), never a call's, whose ring is
+/// the page's loop. A page from before asks nothing, and its notifications stay silent.
+fn sounds(request: &Value) -> bool {
+    request["sound"].as_bool() == Some(true) && request["ring"].as_bool() != Some(true)
 }
 
 /// The person wants the app's notifications (Preferences › General).
@@ -1650,73 +1830,118 @@ pub fn notices_on(app: &AppHandle) -> bool {
 fn ring(app: &AppHandle) {
     let Some(window) = app.get_window(LABEL) else { return };
     if !window.is_focused().unwrap_or(false) {
-        let _ = window.request_user_attention(Some(tauri::UserAttentionType::Critical));
+        crate::dock::call(&window, Some(tauri::UserAttentionType::Critical));
     }
 }
 
-/// A notification with the site's limits: `url` (a page of a server of the app's list, the one open or another,
-/// ADR 0154) opens when it is clicked.
-pub fn notice(app: &AppHandle, title: &str, body: &str, url: Url) {
-    show_notice(app, title, body, url, None, false);
+/// A call ringing on a server the window isn't on (listening.rs): the icon calls once more (`on`), or stops.
+pub fn call_out(app: &AppHandle, on: bool) {
+    let Some(window) = app.get_window(LABEL) else { return };
+    if !on {
+        crate::dock::call(&window, None);
+    } else if notices_on(app) && !window.is_focused().unwrap_or(false) {
+        // Once each time: on a Mac the other kind can't be taken back when the call is over.
+        crate::dock::call(&window, Some(tauri::UserAttentionType::Informational));
+    }
 }
 
-/// The notifications' Stop button (`stop_from_notices`).
-const STOP_ACTIONS: &str = "device-stop";
-
-/// `stop`: the server, workspace and phone a Stop button takes back, labelled in the app's language (none before
-/// the labels arrived). `ring`: a call's, which skips the gap between notifications (`notice_fits`).
-fn show_notice(app: &AppHandle, title: &str, body: &str, url: Url, stop: Option<Value>, ring: bool) {
-    let in_front = app.get_window(LABEL).and_then(|w| w.is_focused().ok()).unwrap_or(false);
-    {
-        let notices = app.state::<Notices>();
-        let mut state = notices.0.lock().unwrap_or_else(|e| e.into_inner());
-        if in_front || !state.on || !notice_fits(&mut state.sent, Instant::now(), ring) {
-            return;
-        }
-    }
-    let mut builder = app.notification().builder().title(title).body(body).extra("url", url.as_str());
-    if let (Some(stop), Some(label)) = (stop, crate::menus::labels(app).get("notifyStop").cloned()) {
-        let stop_type = ActionType::builder(STOP_ACTIONS).actions(vec![Action::builder("stop", label).build()]).build();
-        let _ = app.notification().register_action_types(vec![stop_type]);
-        builder = builder.action_type_id(STOP_ACTIONS).extra("stop", stop);
-    }
-    let _ = builder.show();
+/// How many are new on a server that only counts them (workspaces.rs).
+pub fn notice(app: &AppHandle, title: String, body: String, url: Url) {
+    show_notice(app, Telling { yields: true, ..Telling::new(title, body, url) });
 }
 
-/// A notification's click and its Stop. With a handler registered the plugin reports every click here, and the app
-/// may not come forward by itself: the click opens its own page. Windows reports a click only while the toast is
-/// on screen, not from the Action Center: that one brings the app back where it was, like its icon would. Stop: the
-/// stop the web's button makes, with the window's session for that server. When it can't (signed out, offline, no
-/// longer allowed), the phone's page opens, where Stop is.
-pub fn stop_from_notices(app: &AppHandle) {
-    let handle = app.clone();
-    let _ = app.notification().on_action(move |performed| {
-        let action = performed.action_id();
-        if action != "tap" && action != "stop" {
-            return;
+/// One of a server or account the window isn't on (listening.rs).
+pub fn notice_elsewhere(app: &AppHandle, one: Telling) {
+    show_notice(app, one);
+}
+
+/// What waits its turn of a server the app left (listening.rs) isn't shown any more.
+pub fn forget_notices(app: &AppHandle, server: &str) {
+    app.state::<Notices>().0.lock().unwrap_or_else(|e| e.into_inner()).forget(server);
+}
+
+fn in_front(app: &AppHandle) -> bool {
+    app.get_window(LABEL).and_then(|w| w.is_focused().ok()).unwrap_or(false)
+}
+
+fn show_notice(app: &AppHandle, one: Telling) {
+    if in_front(app) && !one.in_front {
+        return;
+    }
+    let notices = app.state::<Notices>();
+    let mut state = notices.0.lock().unwrap_or_else(|e| e.into_inner());
+    if !state.on {
+        return;
+    }
+    if one.ring {
+        let fits = notice_fits(&mut state.sent, Instant::now(), true);
+        drop(state);
+        if fits {
+            display(app, one);
         }
-        let extra = |key: &str| performed.notification().and_then(|n| n.extra().get(key)).cloned();
-        let app = handle.clone();
-        if action == "tap" {
-            let Some(url) = tapped_page(extra("url").as_ref()) else { return };
-            std::thread::spawn(move || {
-                let _ = show_url(&app, url);
-            });
-            return;
+        return;
+    }
+    state.hold(one, Instant::now());
+    if std::mem::replace(&mut state.turning, true) {
+        return;
+    }
+    drop(state);
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        let front = in_front(&app);
+        let turn = {
+            let notices = app.state::<Notices>();
+            let mut state = notices.0.lock().unwrap_or_else(|e| e.into_inner());
+            let turn = state.next(Instant::now(), front);
+            state.turning = turn != Turn::Done;
+            turn
+        };
+        match turn {
+            Turn::Show(one) => display(&app, one),
+            Turn::Wait(left) => std::thread::sleep(left),
+            Turn::Done => return,
         }
-        let Some(stop) = extra("stop") else { return };
+    });
+}
+
+fn display(app: &AppHandle, one: Telling) {
+    let mut notice = Notice::new(one.title, one.body).opens(&one.url);
+    if one.sound {
+        notice = notice.sounds();
+    }
+    if let (Some(stop), Some(label)) = (one.stop, crate::menus::labels(app).get("notifyStop").cloned()) {
+        notice = notice.stops(label, stop);
+    }
+    crate::notices::show(app, notice);
+}
+
+/// What the person did with a notification of the app's (`notices::listen`): `tap`, a click on it, or `stop`, its
+/// button, with the `url` and `stop` it was shown with. The click opens its own page. Stop: the stop the web's button
+/// makes, with the window's session for that server. When it can't (signed out, offline, no longer allowed), the
+/// phone's page opens, where Stop is.
+pub fn notice_acted(app: &AppHandle, action: &str, url: Option<&Value>, stop: Option<&Value>) {
+    let app = app.clone();
+    if action == "tap" {
+        let Some(url) = tapped_page(url) else { return };
         std::thread::spawn(move || {
-            let text = |key: &str| stop[key].as_str().unwrap_or_default().to_string();
-            let (server, org, phone) = (text("server"), text("orgId"), text("phoneId"));
-            let path = format!("/api/app/organizations/{org}/devices/phones/{phone}/stop");
-            let stopped = crate::workspaces::with_session(&app, &server, "POST", &path, Some("{}"))
-                .is_ok_and(|answer| (200..300).contains(&answer.status));
-            if !stopped {
-                if let Ok(url) = format!("{server}/org/{org}/settings/devices/phones/{phone}").parse::<Url>() {
-                    let _ = show_url(&app, url);
-                }
-            }
+            #[cfg(target_os = "linux")]
+            crate::notices::wayland::clicked(&app);
+            let _ = show_url(&app, url);
         });
+        return;
+    }
+    let Some(stop) = stop.filter(|_| action == "stop").cloned() else { return };
+    std::thread::spawn(move || {
+        let text = |key: &str| stop[key].as_str().unwrap_or_default().to_string();
+        let (server, org, phone) = (text("server"), text("orgId"), text("phoneId"));
+        let path = format!("/api/app/organizations/{org}/devices/phones/{phone}/stop");
+        let stopped = crate::workspaces::with_session(&app, &server, "POST", &path, Some("{}"))
+            .is_ok_and(|answer| (200..300).contains(&answer.status));
+        if !stopped {
+            if let Ok(url) = format!("{server}/org/{org}/settings/devices/phones/{phone}").parse::<Url>() {
+                let _ = show_url(&app, url);
+            }
+        }
     });
 }
 
@@ -1811,23 +2036,39 @@ pub async fn this_mac(app: AppHandle, webview: tauri::Webview, request: Value) -
     // What the app itself answers (the popover isn't needed).
     match request["kind"].as_str() {
         Some("cacheGet") => {
-            let key = request["key"].as_str().unwrap_or_default();
-            let value = crate::cache::get(&app, &origin, key);
+            let key = request["key"].as_str().unwrap_or_default().to_string();
+            let reader = app.clone();
+            let origin = origin.clone();
+            let value = tauri::async_runtime::spawn_blocking(move || crate::cache::get(&reader, &origin, &key))
+                .await
+                .map_err(|e| e.to_string())?;
             return Ok(json!({ "value": value }));
         }
         Some("cacheSet") => {
-            let key = request["key"].as_str().unwrap_or_default();
+            let key = request["key"].as_str().unwrap_or_default().to_string();
             let Value::String(value) = original["value"].take() else { return Err("bad cache value".into()) };
-            crate::cache::set(&app, &origin, key, value)?;
+            let writer = app.clone();
+            let origin = origin.clone();
+            tauri::async_runtime::spawn_blocking(move || crate::cache::set(&writer, &origin, &key, value))
+                .await
+                .map_err(|e| e.to_string())??;
             return Ok(json!({}));
         }
         Some("cacheRemove") => {
-            let key = request["key"].as_str().unwrap_or_default();
-            crate::cache::remove(&app, &origin, key)?;
+            let key = request["key"].as_str().unwrap_or_default().to_string();
+            let remover = app.clone();
+            let origin = origin.clone();
+            tauri::async_runtime::spawn_blocking(move || crate::cache::remove(&remover, &origin, &key))
+                .await
+                .map_err(|e| e.to_string())??;
             return Ok(json!({}));
         }
         Some("cacheClear") => {
-            crate::cache::clear(&app, &origin);
+            let clearer = app.clone();
+            let origin = origin.clone();
+            tauri::async_runtime::spawn_blocking(move || crate::cache::clear(&clearer, &origin))
+                .await
+                .map_err(|e| e.to_string())?;
             return Ok(json!({}));
         }
         // Its opening (once) and its web view's memory, for the site's speed report.
@@ -1858,6 +2099,12 @@ pub async fn this_mac(app: AppHandle, webview: tauri::Webview, request: Value) -
                 .await
                 .map_err(|e| e.to_string())?
                 .map(|()| json!({}));
+        }
+        Some("sound") => {
+            let samples = original["samples"].as_str().and_then(crate::sound::samples).ok_or("bad sound")?;
+            let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+            std::thread::spawn(move || crate::sound::play(&dir, &samples));
+            return Ok(json!({}));
         }
         Some("badge") => {
             let count = |key: &str| u32::try_from(request[key].as_u64().unwrap_or(0)).unwrap_or(u32::MAX);
@@ -1990,7 +2237,7 @@ pub async fn this_mac(app: AppHandle, webview: tauri::Webview, request: Value) -
         _ => {}
     }
     let asks_here = matches!(request["kind"].as_str(), Some("status" | "connect" | "reconnect"));
-    let here = asks_here && agents_here(&origin, server_here) && {
+    let here = asks_here && !crate::processor::too_old() && agents_here(&origin, server_here) && {
         let (home, asking) = (app.path().home_dir().ok(), origin.clone());
         tauri::async_runtime::spawn_blocking(move || home.is_some_and(|h| !crate::discover::served_here(&h, &asking)))
             .await
@@ -2235,6 +2482,10 @@ mod tests {
             assert_eq!(r(&format!("{site}/api/app/github-app/manifest/start?state=s"), site), Route::Outside);
             assert_eq!(r(&format!("{site}/api/app/github-app/link/start?state=s&handover=1"), site), Route::Outside);
             assert_eq!(r(&format!("blob:{site}/abc"), site), Route::Stay);
+            // What people and agents publish opens in the browser, at the server's address or its content one.
+            assert_eq!(r(&format!("{site}/s/abc"), site), Route::Outside);
+            assert_eq!(r(&format!("{site}/api/public-drive/abc/view"), site), Route::Outside);
+            assert_eq!(r("https://files.example.com/s/abc", site), Route::Outside);
         }
         let own = "https://agentes.tail1234.ts.net";
         assert_eq!(r("https://app.agentes.chat/org/x", own), Route::Outside);
@@ -2382,6 +2633,8 @@ mod tests {
             Ok(json!({ "kind": "ring", "state": "on" }))
         );
         assert!(checked(&json!({ "kind": "ring", "state": "loud" })).is_err());
+        assert!(checked(&json!({ "kind": "sound", "samples": "AAAA" })).is_err());
+        assert_eq!(checked(&json!({ "kind": "sound", "samples": "AAA=", "x": 1 })), Ok(json!({ "kind": "sound" })));
         assert!(checked(&json!({ "kind": "ring" })).is_err());
         assert_eq!(
             checked(&json!({ "kind": "settings", "section": "folders", "focus": "tools" })),
@@ -2466,6 +2719,10 @@ mod tests {
         );
         let call = json!({ "kind": "notify", "title": "Ana is calling", "body": "Voice call", "path": "/org/o1/c/c1", "ring": true });
         assert_eq!(checked(&call).map(|r| r["ring"].clone()), Ok(json!(true)));
+        let silent = json!({ "kind": "notify", "title": "Ana replied", "body": "ok", "path": "/org/o1/c/c1", "sound": true });
+        assert_eq!(checked(&silent).map(|r| r["sound"].clone()), Ok(json!(true)));
+        let news = json!({ "kind": "notify", "title": "Nova answered", "body": "ok", "path": "/org/o1/c/c1", "yields": true });
+        assert_eq!(checked(&news).map(|r| r["yields"].clone()), Ok(json!(true)));
         let in_use = json!({ "kind": "notify", "title": "Lia is using Pixel 8", "body": "", "orgId": "o1", "phoneId": "p-1" });
         assert_eq!(checked(&in_use).map(|r| r["stop"].clone()), Ok(json!({ "orgId": "o1", "phoneId": "p-1" })));
         for bad in [
@@ -2478,6 +2735,8 @@ mod tests {
             json!({ "kind": "notify", "title": "x", "body": "", "phoneId": "p-1" }),
             json!({ "kind": "notify", "title": "x", "body": "", "orgId": "o1", "phoneId": "../p" }),
             json!({ "kind": "notify", "title": "x", "body": "", "ring": "yes" }),
+            json!({ "kind": "notify", "title": "x", "body": "", "sound": "default" }),
+            json!({ "kind": "notify", "title": "x", "body": "", "sound": 1 }),
         ] {
             assert!(checked(&bad).is_err(), "{bad}");
         }
@@ -2511,6 +2770,96 @@ mod tests {
             now += 300;
             assert!(loads.again(true, at(now)));
         }
+    }
+
+    #[test]
+    fn the_system_sound_only_for_what_the_page_left_silent() {
+        assert!(sounds(&json!({ "sound": true })));
+        assert!(!sounds(&json!({})), "a page from before asks nothing: silent");
+        assert!(!sounds(&json!({ "sound": false })), "the page played its own");
+        assert!(!sounds(&json!({ "sound": true, "ring": true })), "a call's ring is the page's loop");
+    }
+
+    fn telling(title: &str) -> Telling {
+        Telling::new(title.into(), "".into(), "https://app.agentes.chat/org/o1".parse().unwrap())
+    }
+    fn news(title: &str) -> Telling {
+        Telling { yields: true, ..telling(title) }
+    }
+    fn line() -> NoticeState {
+        NoticeState { on: true, sent: VecDeque::new(), held: VecDeque::new(), turning: false }
+    }
+    /// What the line shows from `from` on, with the seconds each came after it.
+    fn shown(state: &mut NoticeState, from: Instant, window_in_front: bool) -> Vec<(String, u64)> {
+        let (mut now, mut all) = (from, Vec::new());
+        loop {
+            match state.next(now, window_in_front) {
+                Turn::Show(one) => all.push((one.title, now.duration_since(from).as_secs())),
+                Turn::Wait(left) => now += left,
+                Turn::Done => return all,
+            }
+        }
+    }
+
+    #[test]
+    fn two_servers_at_once_each_take_their_turn_and_what_waits_on_the_person_goes_first() {
+        let (mut state, start) = (line(), Instant::now());
+        for one in [news("page's news"), Telling { in_front: true, ..news("other server's news") }, telling("approval")] {
+            state.hold(one, start);
+        }
+        let titles = shown(&mut state, start, false);
+        assert_eq!(titles, [("approval".into(), 0), ("page's news".into(), 3), ("other server's news".into(), 6)]);
+    }
+
+    #[test]
+    fn what_waits_of_a_server_the_app_left_is_dropped() {
+        let (mut state, start) = (line(), Instant::now());
+        state.hold(telling("the one open"), start);
+        state.hold(Telling { url: "https://agentes.example.com/org/o1".parse().unwrap(), ..telling("the one left") }, start);
+        state.forget("https://agentes.example.com");
+        assert_eq!(shown(&mut state, start, false), [("the one open".to_string(), 0)]);
+    }
+
+    #[test]
+    fn in_front_only_what_the_page_does_not_tell() {
+        let (mut state, start) = (line(), Instant::now());
+        state.hold(telling("the page's"), start);
+        state.hold(Telling { in_front: true, ..telling("another server's") }, start);
+        assert_eq!(shown(&mut state, start, true), [("another server's".to_string(), 0)]);
+        // Turned off meanwhile: nothing that waited.
+        state.hold(telling("late"), start);
+        state.on = false;
+        assert!(shown(&mut state, start, false).is_empty());
+    }
+
+    #[test]
+    fn a_burst_keeps_ten_and_news_leaves_half_the_hour() {
+        let (mut state, start) = (line(), Instant::now());
+        for i in 0..20 {
+            state.hold(news(&i.to_string()), start);
+        }
+        state.hold(telling("approval"), start);
+        assert_eq!(state.held.len(), NOTICES_HELD_MAX);
+        assert_eq!(state.held[0].title, "approval");
+        shown(&mut state, start, false);
+        let mut now = start;
+        for i in 0..NOTIFY_PER_HOUR {
+            now += Duration::from_secs(4);
+            state.hold(news(&i.to_string()), now);
+            state.next(now, false);
+        }
+        assert_eq!(state.sent.len(), NEWS_PER_HOUR, "news stops at half");
+        now += Duration::from_secs(4);
+        state.hold(telling("approval"), now);
+        assert_eq!(shown(&mut state, now, false).len(), 1);
+        // The hour is full: what waited isn't told an hour late.
+        while state.sent.len() < NOTIFY_PER_HOUR {
+            now += Duration::from_secs(4);
+            assert!(notice_fits(&mut state.sent, now, false));
+        }
+        now += Duration::from_secs(4);
+        state.hold(telling("too many"), now);
+        assert!(shown(&mut state, now, false).is_empty() && state.held.is_empty());
     }
 
     #[test]

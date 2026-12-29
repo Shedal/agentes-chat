@@ -3,6 +3,7 @@ import {
   commandWords,
   errorLineOf,
   KEY_SHAPES,
+  keyShapes,
   maskValuesAfter,
   normalizedCommand,
   PERMISSION_TOOL,
@@ -191,9 +192,14 @@ export function toolCommand(name: string, input: Record<string, unknown> | undef
 
 /**
  * A call's input as cards, events, run steps and the audit give it: an outside meeting's address, which may carry its
- * passcode, lets in whoever reads it.
+ * passcode, lets in whoever reads it, and an upload address with its form's values lets them write there. Where the file
+ * goes is said by its host alone (`toolDetail`).
  */
 export function shownInput(tool: string, input: Record<string, unknown>): Record<string, unknown> {
+  if (tool === "send_file_to_url") {
+    const { url: _, fields, ...rest } = input;
+    return fields && typeof fields === "object" ? { ...rest, fields: Object.keys(fields) } : rest;
+  }
   if (tool !== "join_meeting") return input;
   const { link: _, ...rest } = input;
   return rest;
@@ -319,7 +325,7 @@ export async function artifactToolDetail(
 }
 
 /** Things that look like credentials, masked in previews and live output (agents should never have any). */
-const SECRET = new RegExp(`${KEY_SHAPES.source}|${SIGNED_SHAPES.source}`, "g");
+const SECRET = keyShapes(...KEY_SHAPES, ...SIGNED_SHAPES);
 
 export const maskSecrets = (text: string) => replaceShapes(text, SECRET, "••••");
 
@@ -430,13 +436,33 @@ const SECRET_OPTION = new RegExp(
 /**
  * Keys of cloud providers and services that `SECRET` leaves: AWS's temporary and other key ids, Google's API keys,
  * OAuth tokens and client secrets, Stripe's secret and restricted keys and webhook secrets, GitLab's, npm's, Hugging
- * Face's, DigitalOcean's and SendGrid's tokens, and a JWT with no signature.
+ * Face's, DigitalOcean's and SendGrid's tokens, a Telegram bot's, and a JWT with no signature.
  */
-const SERVICE_KEYS =
-  /\b(?:A(?:SIA|BIA|CCA)[0-9A-Z]{16}\b|AIza[0-9A-Za-z_-]{35}|ya29\.[A-Za-z0-9_-]{20,}|GOCSPX-[A-Za-z0-9_-]{20,}|[rs]k_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9+/=]{24,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,}|do[opr]_v1_[a-f0-9]{64}|SG\.[\w-]{22}\.[\w-]{43}|eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.)/g;
+const SERVICE_KEYS = keyShapes(
+  ["A(?:SIA|BIA|CCA)", String.raw`[0-9A-Z]{16}\b`],
+  ["AIza", "[0-9A-Za-z_-]{35}"],
+  [String.raw`ya29\.`, "[A-Za-z0-9_-]{20,}"],
+  ["GOCSPX-", "[A-Za-z0-9_-]{20,}"],
+  ["[rs]k_(?:live|test)_", "[A-Za-z0-9]{16,}"],
+  ["whsec_", "[A-Za-z0-9+/=]{24,}"],
+  ["glpat-", "[A-Za-z0-9_-]{20,}"],
+  ["npm_", "[A-Za-z0-9]{36}"],
+  ["hf_", "[A-Za-z0-9]{30,}"],
+  ["do[opr]_v1_", "[a-f0-9]{64}"],
+  [String.raw`SG\.`, String.raw`[\w-]{22}\.[\w-]{43}`],
+  [String.raw`\d{6,16}:AA`, String.raw`[\w-]{33}(?![\w-])`],
+  ["eyJ", String.raw`[\w-]{10,}\.eyJ[\w-]{10,}\.`],
+);
 /** The value after a credential's name that `redactCommon` reads as no such name: AWS's secret key, Azure's account key, a connection string's `Pwd`. */
 const SECRET_NAMED =
   /\b(?:(?:(?:aws[_-]?)?secret[_-]?access[_-]?key|account[_-]?key|private[_-]?key)["']?\s*[=:]|pwd\s*=)\s*/gi;
+/**
+ * Before a password a command line takes by a name of its own: `curl -u ada:…`, `sshpass -p …`, `mysql -p…`,
+ * `redis-cli -a …`, OpenSSL's `-passin pass:…`, `--pass …`, `--requirepass …` and `SMTP_PASS=…`. How far an option is
+ * looked for from its command is bounded, so a long text costs its length.
+ */
+const COMMAND_PASSWORD =
+  /\bcurl\b[^|;&\n]{0,300}?\s(?:-u|--user)[\s=]{1,3}["']?[^\s:"']{1,200}:|\bsshpass\s{1,3}-p\s{0,3}|\bmysql(?:dump|admin)?\b[^|;&\n]{0,300}?\s-p(?=\S)|\bredis-cli\b[^|;&\n]{0,300}?\s-a\s{1,3}|\s-pass(?:in|out)?\s{1,3}pass:|(?<![^\s"'])--?[\w-]{0,40}(?<!by)pass(?:=|\s{1,3}(?=[^\s-]))|(?<![A-Za-z0-9])[A-Za-z0-9_]{0,60}_PASS\s{0,3}=\s{0,3}/gi;
 /**
  * An `Authorization` or `Cookie` header's value whole after its scheme's word, whatever the scheme (`Digest ***`,
  * `AWS4-HMAC-SHA256 ***`, a bare token): inside a quoted text up to its closing quote, else to the line's end, also a
@@ -449,23 +475,26 @@ const HEADER_VALUE =
  * `maskCredentials`, an address's user and password (`postgres://***@host`, first: `redactCommon` would read a
  * `token:` there as a value to mask up to the next space), the shapes `redactCommon` knows (bearer headers,
  * `token=` values), service keys, an `Authorization` or `Cookie` header's value and the value after a secret-named
- * option (`--password ***`): text that leaves its place.
+ * option (`--password ***`) or one a command knows as its password (`curl -u ada:***`): text that leaves its place.
  */
 export const redactCredentials = (text: string) =>
   maskValuesAfter(
     maskValuesAfter(
-      redactCommon(
-        replaceShapes(
-          maskCredentials(text).replace(USERINFO_PASSWORD, "://***@").replace(USERINFO, "://***@"),
-          SERVICE_KEYS,
-          "••••",
+      maskValuesAfter(
+        redactCommon(
+          replaceShapes(
+            maskCredentials(text).replace(USERINFO_PASSWORD, "://***@").replace(USERINFO, "://***@"),
+            SERVICE_KEYS,
+            "••••",
+          ),
+        ).replace(HEADER_VALUE, (_, quote, name, is, bare, bareIs) =>
+          quote ? `${quote}${name}${is}***` : `${bare}${bareIs}***`,
         ),
-      ).replace(HEADER_VALUE, (_, quote, name, is, bare, bareIs) =>
-        quote ? `${quote}${name}${is}***` : `${bare}${bareIs}***`,
+        SECRET_NAMED,
       ),
-      SECRET_NAMED,
+      SECRET_OPTION,
     ),
-    SECRET_OPTION,
+    COMMAND_PASSWORD,
   );
 
 /** An absolute path two parts deep or more (`/home/ada/x.jsonl`, `~/x/y`, `C:\Users\x`), never a URL's. */
