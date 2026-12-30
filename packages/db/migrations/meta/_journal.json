@@ -3643,10 +3643,17 @@
       "breakpoints": true
     },
     {
-      "idx": 566,
+      "idx": 567,
       "version": "7",
-      "when": 1798580896072,
-      "tag": "0566_native_delegation",
+      "when": 1798582005927,
+      "tag": "0567_connection_resources",
+      "breakpoints": true
+    },
+    {
+      "idx": 568,
+      "version": "7",
+      "when": 1798595230669,
+      "tag": "0568_native_delegation",
       "breakpoints": true
     }
   ]

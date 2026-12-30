@@ -1,5 +1,5 @@
 {
-  "id": "f7858ee6-3a4c-47ee-bc92-5e68de2f0fa1",
+  "id": "5b2b3c9c-6c7f-41af-b2c1-48206d22dcb5",
   "prevId": "5aebef1d-55a9-4152-a42e-051bdd3bebd6",
   "version": "7",
   "dialect": "postgresql",
@@ -1796,12 +1796,6 @@
         "context_tokens": {
           "name": "context_tokens",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "native_delegation": {
-          "name": "native_delegation",
-          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },
@@ -10888,6 +10882,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'auto'"
+        },
+        "resources": {
+          "name": "resources",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "status": {
           "name": "status",
