@@ -32,6 +32,7 @@ import {
   connectionReplaced,
   fromConnection,
   fromServer,
+  hasResources,
   itemName,
   orgAccessChange,
   outcomeText,
@@ -56,6 +57,7 @@ import { ownerScopeOf } from "@agenteschat/client/lib/owner-split";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
   BLANK_HEADER,
+  connectProblemField,
   connectsWithoutKey,
   HEADER_NAME_EXAMPLE,
   type HeaderRefused,
@@ -94,8 +96,16 @@ import type { TFunction } from "i18next";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AskAdminButton } from "@/components/AdminAsk";
+import { useFlowAfter } from "@/components/app-store-context";
 import { brandCover } from "@/components/BrandArt";
-import { asksWho, ConnectedWho, ConnectorDialog, connectionLook, HeaderNames } from "@/components/ConnectorDialog";
+import {
+  asksWho,
+  ConnectedWho,
+  type ConnectionPage,
+  ConnectorDialog,
+  connectionLook,
+  HeaderNames,
+} from "@/components/ConnectorDialog";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { offerTaken, useRoutineOffer, useStartRoutine } from "@/components/ConnectRoutine";
 import { useConnectHere } from "@/components/connect-here";
@@ -112,7 +122,7 @@ import { forgetGithubOrgs, keepGithubOrgs, readGithubOrgs } from "@/lib/github-o
 import { inlineWords } from "@/lib/markdown";
 import { navigateAway } from "@/lib/navigate";
 import { keepGiveTo, rememberSignIn, takeGiveTo, takeUnfinishedSignIn } from "@/lib/relay-retry";
-import { useToast } from "@/lib/toast";
+import { type ToastAction, useToast } from "@/lib/toast";
 import "./connectors.css";
 
 /** A workspace-only MCP integration can supply its name and directions for finding the server URL. */
@@ -169,8 +179,8 @@ export type FlowState =
     }
   /** Connected: who uses it (a team connection), then a notice says it (with "Ajustar") and the app's routine starts. */
   | { step: "done"; item: ConnectedItem; giveTo?: string[] }
-  /** A connection's dialog (`page`: who uses it, or what they can do). */
-  | { step: "open"; item: ConnectedItem; page?: "who" | "tools" };
+  /** A connection's dialog (`page`: one of its pages; `resources` is also connecting Meta Ads' last step). */
+  | { step: "open"; item: ConnectedItem; page?: ConnectionPage };
 
 /** Back from OAuth the app lands here; the server adds `?connected=…`. In the desktop app, through its window. */
 const returnPath = (orgId: string) => oauthReturnPath(`/org/${orgId}/settings/connectors`);
@@ -190,7 +200,8 @@ export function ConnectFlow({
   // Each flow its own: picking the same service again (the desktop app stays while its browser signs in) starts anew.
   const seq = useRef({ flow, n: 0 });
   if (seq.current.flow !== flow) seq.current = { flow, n: seq.current.n + 1 };
-  useSignInLeftOffer(onChange);
+  const after = useFlowAfter("flow", onChange);
+  useSignInLeftOffer(after);
   if (!flow) return null;
   if (flow.step === "done")
     return (
@@ -198,8 +209,9 @@ export function ConnectFlow({
         key={flow.item.id}
         item={flow.item}
         giveTo={flow.giveTo}
-        onAdjust={() => onChange({ step: "open", item: flow.item })}
+        adjust={() => after(() => ({ step: "open", item: flow.item }))}
         onClose={onClose}
+        onResources={() => onChange({ step: "open", item: flow.item, page: "resources" })}
       />
     );
   if (flow.step === "open")
@@ -238,22 +250,27 @@ export function ConnectFlow({
 /**
  * How connecting ends: a team connection the person may give agents asks who uses it first (`ConnectedWho`), each agent
  * checked as connecting left it; then the notice. The onboarding's agent step connects for its one agent and asks
- * nothing, and neither does an app whose agents were picked before connecting (`giveTo`).
+ * nothing, and neither does an app whose agents were picked before connecting (`giveTo`). Meta Ads goes on to which of
+ * its ad accounts and Pages they use.
  */
 function Finish({
   item,
   giveTo,
-  onAdjust,
+  adjust,
   onClose,
+  onResources,
 }: {
   item: ConnectedItem;
   giveTo?: string[];
-  onAdjust: () => void;
+  /** What the notice's "Ajustar" does. */
+  adjust: () => Omit<ToastAction, "label">;
   onClose: () => void;
+  onResources: () => void;
 }) {
   const { org, me } = useOrg();
   const agents = useAgents(org.id);
   const here = useConnectHere();
+  const next = hasResources(item) && !here.agentId && !here.firstRunLater ? onResources : onClose;
   const [chosen, setChosen] = useState<{ agents: Agent[]; total: number } | null | undefined>(
     here.agentId || here.firstRunLater || !asksWho(item, me.user.id, can(org, "manage_connectors")) ? null : undefined,
   );
@@ -262,10 +279,10 @@ function Finish({
     // A connection of the person's own goes on for their own agents alone.
     const list = (agents.data ?? []).filter((a) => !item.ownerUserId || a.ownerUserId === item.ownerUserId);
     const given = { agents: list.filter((a) => giveTo.includes(a.id)), total: list.length };
-    return <Connected item={item} chosen={given} onAdjust={onAdjust} onClose={onClose} />;
+    return <Connected item={item} chosen={given} adjust={adjust} onClose={next} />;
   }
   if (chosen === undefined) return <ConnectedWho item={item} onDone={setChosen} />;
-  return <Connected item={item} chosen={chosen} onAdjust={onAdjust} onClose={onClose} />;
+  return <Connected item={item} chosen={chosen} adjust={adjust} onClose={next} />;
 }
 
 /**
@@ -276,13 +293,14 @@ function Finish({
 function Connected({
   item,
   chosen,
-  onAdjust,
+  adjust,
   onClose,
 }: {
   item: ConnectedItem;
   /** Who uses it, picked on connecting's last step; `null` when it asked nothing. */
   chosen: { agents: Agent[]; total: number } | null;
-  onAdjust: () => void;
+  /** What the notice's "Ajustar" does. */
+  adjust: () => Omit<ToastAction, "label">;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -310,7 +328,7 @@ function Connected({
       toast.show(
         t("connectors.connectedToast", { name }),
         "success",
-        { label: t("connectorUse.adjust"), run: onAdjust },
+        { label: t("connectorUse.adjust"), ...adjust() },
         detail,
       );
     const agent = offer.agent;
@@ -339,7 +357,7 @@ function Connected({
  * may have refused our return address, and takes the computer's: through the desktop app (ADR 0299). Else the same
  * sign-in again. Once per sign-in left, also when the browser shows the page again from its cache.
  */
-function useSignInLeftOffer(onChange: (flow: FlowState) => void) {
+function useSignInLeftOffer(after: ReturnType<typeof useFlowAfter<"flow">>) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const toast = useToast();
@@ -362,17 +380,17 @@ function useSignInLeftOffer(onChange: (flow: FlowState) => void) {
         : (["connectFlow.notConnected", "common.retry"] as const);
     toast.show(t(text, { name: left.name }), "neutral", {
       label: t(label),
-      run: () => {
+      ...after(() => {
         const def = defs.current?.find((c) => c.id === left.defId) ?? null;
-        onChange({
+        return {
           step: 0,
           def,
           url: access || !def || def.address ? left.serverUrl : undefined,
           ...(checkApp ? { checkApp } : viaComputer ? { viaComputer } : {}),
           ...(access ? { personal: true, initialAgentIds: access.agentIds } : {}),
           giveTo: left.giveTo,
-        });
-      },
+        };
+      }),
     });
   };
   useEffect(() => {
@@ -480,6 +498,10 @@ function ConnectStep({
   const [refused, setRefused] = useState<HeaderRefused | null>(null);
   // The saved headers couldn't be read: kept until the form closes, so nothing brings "they stay" back.
   const [unreadable, setUnreadable] = useState<HeaderRefused | null>(null);
+  /** Why what was typed didn't connect, under the field it is about, until anything is typed anew. */
+  const [problem, setProblem] = useState<{ at: "key" | "url"; typed: string; text: string } | null>(null);
+  const typed = [url, address, apiKey].join("\n");
+  const problemAt = (at: "key" | "url") => (problem?.at === at && problem.typed === typed ? problem.text : undefined);
 
   // An account of a server by address: its own address, whatever the catalog says.
   const fixed = item?.server?.serverUrl ?? (initialAgentIds ? initialUrl : undefined) ?? null;
@@ -595,9 +617,9 @@ function ConnectStep({
     if (ready && asks) setShown(true);
   }, [ready, asks]);
 
-  const urlError = touched && askUrl && !isServerUrl(url) ? t("connectors.serverUrlInvalid") : undefined;
-  const ownAddressError = touched && ownAddress && !ownUrl ? t("connectors.serverUrlInvalid") : undefined;
-  const keyError = touched === "key" && apiKey.trim().length < 8 ? t("connectors.apiKeyInvalid") : undefined;
+  const urlError = touched && askUrl && !isServerUrl(url) ? t("connectors.serverUrlInvalid") : problemAt("url");
+  const ownAddressError = touched && ownAddress && !ownUrl ? t("connectors.serverUrlInvalid") : problemAt("url");
+  const keyError = touched === "key" && apiKey.trim().length < 8 ? t("connectors.apiKeyInvalid") : problemAt("key");
 
   const done = (next: ConnectedItem, outcome: ConnectOutcome) => {
     // A new account ends in its notice with Ajustar; any other ending is a plain one.
@@ -666,11 +688,22 @@ function ConnectStep({
     } else done(fromServer(result.server, catalog.data?.connectors ?? []), result.outcome ?? "connected");
   };
   const failed = (error: unknown) => {
+    setProblem(null);
     const refusal = headerRefused(headerRows, headers, error);
     if (!refusal) {
       // In the open dialog it stays said where the ways to sign in were: none of them can work there.
       if (open && errorCode(error) === "connector.closed_to_gateways") {
         setClosed(errorText(t, error, i18n.language));
+        return;
+      }
+      const about = open ? connectProblemField(error) : null;
+      // An address with no field here (an account's own, or one whose server just asked for a key) can't be typed
+      // again: the key's field says it couldn't be checked.
+      const at = about === "url" && !(askUrl || (ownAddress && !needsKey) || typedAddress) ? "key" : about;
+      if (at && (at === "url" || keyWay)) {
+        if (at === "url" && ownAddress) setAdvanced(true);
+        const text = at === about ? errorText(t, error, i18n.language) : t("errors.connector.keyUnchecked");
+        setProblem({ at, typed, text });
         return;
       }
       toast.show(errorText(t, error, i18n.language), "error");
@@ -756,6 +789,7 @@ function ConnectStep({
         {
           onSuccess: (c) =>
             done(fromConnection(c, catalog.data?.connectors ?? []), again ? "reconnected" : "connected"),
+          onError: failed,
         },
       );
     }
@@ -830,7 +864,7 @@ function ConnectStep({
             name: t("common.about", { label: t("connectFlow.git.address") }),
             text: t(`connectFlow.git.addressHelp.${gitHost === "git" ? "git" : "gitlab"}`),
           }}
-          error={touched === "key" ? addressError : undefined}
+          error={(touched === "key" && addressError) || problemAt("url")}
         >
           <Input
             type="url"
@@ -1514,7 +1548,8 @@ function KeyGuide({ id, name }: { id: KeyGuideId; name: string }) {
  * Back from a service's page (`?connected=github` or `custom:{id}`, `?outcome`, `?review=1` from older returns), on
  * Settings › Apps or over the page the app store was on: a new account the person may change ends as connecting does
  * (`{ step: "done" }`: the app's routine and one notice with Ajustar); any other ending is a notice. GitHub signed in
- * again by who manages apps reopens its form, which says the organizations it reaches now. `onPersonal`: the connection
+ * again by who manages apps reopens its form, which says the organizations it reaches now, and Meta Ads which of its ad
+ * accounts and Pages agents use. `onPersonal`: the connection
  * is the person's own. A connect the store started comes back marked (`?apps=back`): only the store's own return reads
  * it (`store`), Settings › Apps under it never does.
  */
@@ -1567,6 +1602,9 @@ export function useConnectorReturn({
     else if (item && connected) toast.show(outcomeText(t, done, item));
     if (item?.def?.id === "github" && admin && done === "reconnected")
       onFlow({ step: 0, def: item.def, mode: "reconnect", item, dialog: true });
+    // A new sign-in may share other ad accounts and Pages, or be another business's.
+    if (item && mayChange && done !== "connected" && hasResources(item))
+      onFlow({ step: "open", item, page: "resources" });
     // Only the return's own marks leave the address: the page's own stay.
     const url = new URL(window.location.href);
     for (const mark of ["connected", "outcome", "review"]) url.searchParams.delete(mark);

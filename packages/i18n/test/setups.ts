@@ -113,6 +113,7 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "sidebarColumn.settingsServer",
     // Settings › About's newer release and computers ahead: self-hosted servers only (`useServerUpdate`).
     "settings.about.update.",
+    "settings.about.callsUpdate",
     "settings.about.computersAhead_one",
     "settings.about.computersAhead_other",
     // A server that sends no e-mail can't confirm a new address: only there (`email.no_mail`).
@@ -288,6 +289,7 @@ export const SHOWN_ONLY: Record<Condition, readonly string[]> = {
     "desktop.background.bodyMac",
     // The steps in System Settings show only for a permission macOS refused (Pair.tsx `PermissionAskSheet`).
     "desktop.permissionAsk.steps.",
+    "desktop.permissionAsk.stillOff",
     // The app icon's hint shows only in the Mac's desktop app (AppIconPicker.tsx): its Dock and Finder.
     "appIcon.hintMac",
     "desktop.prefs.updates.",

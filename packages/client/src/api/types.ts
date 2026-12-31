@@ -94,6 +94,15 @@ export interface ServerTelemetry {
   report: Record<string, unknown>;
 }
 
+/** This server's id at agentes.chat's voice service, for the installation's owner (`GET /api/app/server-id`, ADR 0298). */
+export interface ServerId {
+  id: string;
+  /** The id was copied in the last 7 days and calls aren't on: a page showing it asks again (`checkServerId`). */
+  waiting: boolean;
+  /** agentes.chat turned calls on for this server, which has to be updated to use them. */
+  outdated: boolean;
+}
+
 /** Where a problem report comes from (`POST /api/app/problem-reports/preview`). */
 export type ProblemReportPlace = "browser" | "computer" | "run" | "settings";
 
@@ -317,7 +326,7 @@ export interface AuthConfig {
   workspaceComputer?: boolean;
   /** The billing service (ADR 0079): owners and admins open a workspace's plan there; null or absent: no billing. */
   billingUrl?: string | null;
-  /** The referral service (ADR 0192): "Affiliates" opens it (`account.referralsLink`); null or absent: none. */
+  /** The referral service (ADR 0192): "Affiliates" opens it (`account.referralsLink`); null or absent: `showsCloudAffiliates`. */
   referralsUrl?: string | null;
   /** One of agentes.chat's own servers (`Instance.cloud`); absent: a self-hosted server too old to say. */
   cloud?: boolean;
@@ -934,6 +943,8 @@ export interface InvitationPreview {
    * deleted: nobody can ask or join with it (ADR 0068).
    */
   closed?: true;
+  /** With `closed`: its workspace takes nobody now, so a new invitation wouldn't open either. */
+  paused?: true;
   /** A link opened signed in: where that person stands (on a link that no longer works, only a member's). */
   you?: JoinStatus;
   /** An email invitation: until when it works. */
@@ -1402,9 +1413,17 @@ export interface AgentGroup {
   leadUserId?: string | null;
   /** Who covers for the lead. */
   backupUserId?: string | null;
+  /** With a monthly budget only (`groupBudget`): the share its agents used this month, those out of sight too. */
+  budgetUsedPercent?: number;
+  /**
+   * Its monthly budget and what was used of it, in US$: only for who sees money (`view_usage`). Null: none, where
+   * the server takes one (an older one leaves it out).
+   */
+  monthlyBudgetUsd?: number | null;
+  spentUsd?: number;
 }
 
-/** What a setor's look and people may change to; null clears a person. */
+/** What a setor's look, people and monthly budget may change to; null clears a person or the budget. */
 export interface AgentGroupPatch {
   name?: string;
   index?: number;
@@ -1412,6 +1431,7 @@ export interface AgentGroupPatch {
   icon?: string;
   leadUserId?: string | null;
   backupUserId?: string | null;
+  monthlyBudgetUsd?: number | null;
 }
 
 /** An agent on the team screen: what it can do. What it does comes from its instructions (`Agent`). */
@@ -1679,6 +1699,8 @@ export interface TeamProposalCard {
   /** The last try failed at `step`, creating nothing: `reason` in English, `status`/`code`/`params` to translate. */
   error?: { step: string; reason: string; status?: number; code?: string; params?: Record<string, unknown> } | null;
   undoneAt?: string;
+  /** Whoever created it put its first tasks off ("Depois"). */
+  tasksLaterAt?: string;
 }
 
 /** A team template by business type ("Ver modelos de time"), in the person's language. */
@@ -2208,6 +2230,8 @@ export interface MessageReceipts {
   decidedBy?: DecidedBy;
   /** No step could read it and no rule fit: only a mention reaches an agent. */
   reason?: "mention_needed";
+  /** Every agent it went to passed, and it does ask them for something. */
+  request?: true;
 }
 
 /**
@@ -2354,7 +2378,7 @@ export interface RunConsultation {
   runId: string;
   agentId: string;
   consultedAgentId: string;
-  /** The consulted agent's run: the cards it posts here carry it (`agentRunId`), "ajudando o Theo". */
+  /** The consulted agent's run: the cards it posts here carry it (`agentRunId`), "a pedido do Theo". */
   consultedRunId: string | null;
   status: "open" | ConsultationStatus;
   /** Open, and the consulted agent waits: on a person, or for its computer to come back. */
@@ -2799,6 +2823,8 @@ export type ChannelEvent =
       reason?: string;
       /** Who picked (ADR 0074). */
       decidedBy?: DecidedBy;
+      /** Read again after every agent passed, it does ask them for something. */
+      request?: true;
       /** With `no_ai`: the Connect step the message asked for, and whether it opens by itself (Jev ≥ 0.9). */
       intent?: ConnectIntent;
       provider?: string;
@@ -3086,6 +3112,8 @@ export interface ApprovalEmail {
   original: { subject: string; from: string | null } | null;
   /** The files that leave with it; absent from an older server. */
   files?: ApprovalEmailFile[];
+  /** The picture an agent's own email leaves with, whose words are in `body`; absent on one that has none. */
+  signature?: SignatureShown;
 }
 
 export interface ApprovalEmailFile {
@@ -3192,6 +3220,24 @@ export interface Connection {
   /** A personal connection's agents (a grant of their own on it), in the list only. */
   agentIds?: string[];
 }
+
+/** An ad account or a Page a connection's sign-in shares (`owner`: the business an ad account is of). */
+export interface ConnectionResource {
+  id: string;
+  name: string;
+  owner: string | null;
+}
+
+export type ConnectionResourceKind = "adAccounts" | "pages";
+
+/** What a connection shares, by kind: `items` null when the vendor didn't answer, `chosen` null when agents use all. */
+export type ConnectionResources = Record<
+  ConnectionResourceKind,
+  { items: ConnectionResource[] | null; chosen: string[] | null }
+>;
+
+/** Which of them agents use, saved a kind at a time: null, all of it. */
+export type ResourceChoice = Partial<Record<ConnectionResourceKind, string[] | null>>;
 
 /** An installation of our GitHub App bound to the organization (repository access for git and PRs). */
 export interface GitHubAppInstallation {
@@ -4707,7 +4753,7 @@ export interface DirectMessage {
     authorType: string;
     /** I wrote it: the lists say "You:" before it. Absent from an older server and from a line heard live. */
     mine?: boolean;
-    /** Who wrote it, on a line heard live (`channel.activity`), where `mine` is unknown. */
+    /** Who wrote it: the lists name a colleague in an agent's DM. Absent from an older server. */
     authorId?: string | null;
   } | null;
   unread: number;
@@ -5479,7 +5525,7 @@ export interface Issue {
   /** Where it came from: "a partir de uma mensagem no #produto". */
   source:
     | { type: "manual" }
-    | { type: "message"; channelId: string; messageId: string }
+    | { type: "message"; channelId: string; messageId: string; itemId?: string }
     | { type: "agent"; agentId: string; workId?: string; channelId?: string; messageId?: string }
     | { type: "webhook"; provider: string };
   /** The channel it lives in (from a message, or chosen). */
@@ -6034,6 +6080,8 @@ export interface RoutineRun {
   calls?: number;
   /** What its script did (ADR 0317); absent when it has none. */
   script?: RoutineRunScript;
+  /** The routine's newest run failed, and its agent has answered with its AI since (its runs' own list only). */
+  aiBack?: true;
   finishedAt: string | null;
 }
 
@@ -7079,7 +7127,9 @@ export type AdminAsk =
   /** Who manages connectors, to connect what an agent's Connect card (its message) names. */
   | { what: "connector"; messageId: string }
   /** The same, for a service by its id in the catalog, or a server by its address. */
-  | { what: "connector"; connector: string };
+  | { what: "connector"; connector: string }
+  /** The agent's owner, else who manages it, to get it an AI that answers. */
+  | { what: "agent_ai"; agentId: string };
 
 /** A switch on a computer (`RunnerTools`' keys): `POST …/access/allow` turns one on, `…/access/reduce` off. */
 export type MachineTool = MachineToolName | "browser" | "desktop" | "terminal";
@@ -7570,8 +7620,11 @@ export interface MigrationBundle {
   notes: BundleNote[];
   /** What the person does afterwards: connect an app, add a key, sign in. */
   todo: BundleTodo[];
-  /** What doesn't come along: labels, with why when our export knows (`reason`, a code such as `private_or_archived_channel`). */
-  leftOut: { kind: string; label: string; reason?: string }[];
+  /**
+   * What doesn't come along: labels, with why when our export knows (`reason`, a code such as
+   * `private_or_archived_channel`) and the key of the agent it was about (`agent`: an owner or a role).
+   */
+  leftOut: { kind: string; label: string; reason?: string; agent?: string }[];
 }
 
 export interface BundleAgent {
@@ -7594,6 +7647,8 @@ export interface BundleAgent {
   approvals?: "always" | "never";
   /** Its department's name there, when it is made: the plan says which one it goes to (`ImportItemResult.department`). */
   department?: string;
+  /** Who could use it there: everyone, only the person, or these people by email. None: the source doesn't say. */
+  access?: "everyone" | "private" | string[];
 }
 
 export interface BundleSkill {
@@ -7665,7 +7720,9 @@ export type ImportSkipReason =
   | "invalid"
   | "failed"
   /** A note on a created routine: its agent already had the most active routines, so it arrived paused. */
-  | "too_many_routines";
+  | "too_many_routines"
+  /** An agent here is used by somebody the bundle leaves out (`wider`), and the person didn't accept it. */
+  | "wider_here";
 
 export interface ImportItemResult {
   kind: ImportItemKind;
@@ -7687,6 +7744,18 @@ export interface ImportItemResult {
   approvals?: "always" | "never";
   /** The department a new agent goes to: the workspace's own of that name (as it writes it), else one made with it. */
   department?: string;
+  /**
+   * With `keepAccess`, who will be able to use a new agent: `owner` is only the importer, `people` the ones named and
+   * the importer. `missing`: who the bundle lists and isn't here. None: only the importer. On an update, always: who
+   * can use the agent here now.
+   */
+  access?: { mode: AudienceMode; people: string[]; missing: string[] };
+  /**
+   * On an update: somebody who can use the agent here now isn't among those the bundle says, who would get its new
+   * instructions, or its routines and notes alone. The server applies it only when `ImportInput.acceptWider` names it.
+   * None from an older server.
+   */
+  wider?: true;
 }
 
 export interface ImportInput {
@@ -7698,6 +7767,10 @@ export interface ImportInput {
    * in the plan's order (each call is safe to repeat).
    */
   pick?: string[];
+  /** New agents take who could use them from the bundle, as the plan says. Off: only the importer uses them. */
+  keepAccess?: boolean;
+  /** `agent:key` of the `wider` agents the person chose to update all the same. */
+  acceptWider?: string[];
 }
 
 export interface ImportPlan {
@@ -9318,6 +9391,11 @@ export type NotificationKind =
   /** An agent's work stopped on its monthly budget: `source.agentId`, `latest.percent`. */
   | "budget_paused"
   /**
+   * A department used 80%, then all, of its monthly budget: its name in `source.label`, the share in `latest.percent`.
+   * It stops nobody. Opens Usage by department.
+   */
+  | "department_budget"
+  /**
    * The person's account signed in on another device with a sign-in one of theirs made ("Open on another device"):
    * `latest.reason` `link` or `code`, `latest.browser`, `latest.os` and `latest.ip`. Inbox only.
    */
@@ -9468,6 +9546,11 @@ export interface NotificationLatest {
   suggestions?: string[];
   /** An agent's question: the message its run posted just before asking (markdown), what the question refers to. */
   context?: string;
+  /**
+   * An agent's question asked for an email, which `text` leads with in one line: the question alone, and what its card's
+   * meta says of the email (`questionEmailOf`). Absent from an older server.
+   */
+  email?: { question: string; emailLine?: string; emailFrom?: string; emailSubject?: string; why?: string };
   /** Approvals. */
   expiresAt?: string;
   /**
@@ -10172,6 +10255,8 @@ export interface MailAccountUpdate {
   askActions?: MailActionName[];
   /** The mailbox's other addresses (replaces the list). */
   aliases?: string[];
+  /** The list `aliases` was made from: nothing changes when the saved one is another by now. */
+  aliasesWere?: string[];
   /** One of `address` or `aliases`; null = `address`. */
   defaultFrom?: string | null;
 }
@@ -10261,6 +10346,11 @@ export interface DatabaseConnection {
   suggestedHidden: string[];
   /** Agents that can read it. */
   agents: { agentId: string }[];
+}
+
+/** A database just connected, and how many others of its server the same user can open (its own `postgres` aside). */
+export interface DatabaseConnected extends DatabaseConnection {
+  otherDatabases: number;
 }
 
 /** Why a database didn't connect (`422 { error }`). */
@@ -10732,8 +10822,12 @@ export interface UsageOverview extends UsagePart {
     usd?: number | null;
     estimate?: boolean;
   })[];
-  /** Biggest first; without money, only the agents whose details the viewer sees. */
-  agents: (UsageOverviewNamed & UsagePart & { tokens: number; usd?: number | null; estimate?: boolean })[];
+  /**
+   * Biggest first; without money, only the agents whose details the viewer sees. `departmentId`: where an archived one
+   * was, which the department's own `agentIds` no longer says (absent on an older server).
+   */
+  agents: (UsageOverviewNamed &
+    UsagePart & { tokens: number; usd?: number | null; estimate?: boolean; departmentId?: string })[];
   outlook: UsageOutlook | null;
   /**
    * The workspace's other plan accounts, the ones agents think with now first. Each window says who used it so far
@@ -11482,6 +11576,8 @@ export interface AgentEmailItem {
   attachments: { n?: number; id?: string; version?: number | null; name: string; size: number }[];
   /** The person who approved it, or `itself`; null for one that came in. */
   sentBy: "itself" | { userId: string } | null;
+  /** The picture it left with, whose words are in `text`; absent on one that had none. */
+  signature?: SignatureShown;
 }
 
 /** The oldest email first. */
@@ -11508,14 +11604,58 @@ export interface AgentEmailSettings {
   health?: AgentEmailHealth;
   /** As on its page. Absent: a server that answers nobody outside such an agent's audience, whoever wrote first. */
   notice?: AgentEmailPage["notice"];
+  /**
+   * `own`: the agent's, null while it follows the workspace's. `used`: the one its emails have. `locked`: the workspace
+   * keeps one for every agent. Absent from a server without signatures.
+   */
+  signature?: { own: AgentSignature | null; used: AgentSignature; locked: boolean };
 }
 
-/** What is left out stays. */
-export type AgentEmailInput = Partial<Pick<AgentEmailSettings, "enabled" | "writers" | "writerRules">>;
+/** Behind the agent of a picture made for it: a sky in its color, a light one, day, night, or an uploaded photo's id. */
+export type SignatureBackground = "color" | "light" | "day" | "night" | { photo: string };
+
+/**
+ * What stands under an agent's emails. `made`: a picture the server draws of the agent, with its name and the
+ * workspace's. `picture`: an uploaded one's id. A picture goes with the first email of a conversation only. The line
+ * that says it is an AI is added to every one of them in words, and is no part of this: nobody can take it out.
+ */
+export type AgentSignature =
+  | { kind: "made"; background: SignatureBackground; logo: boolean; line: string | null }
+  | { kind: "picture"; picture: string; line: string | null }
+  | { kind: "text"; text: string | null };
+
+/** A signature as it leaves. `picture`: a PNG's address, twice the size it is shown at. `lines`: under it, `ai` last. */
+export interface SignatureShown {
+  picture: string | null;
+  lines: string[];
+  ai: string;
+}
+
+/** Whose signature it is: one agent's, or every agent's (`everyone`), shown as `agentId` has it. */
+export interface SignatureOf {
+  agentId: string;
+  everyone: boolean;
+}
+
+/** A picture or a photo for a signature. `x`, `y`: its point of interest, 0 to 1; it is cut to 4:1 around it. */
+export interface SignaturePictureInput {
+  imageBase64: string;
+  contentType: string;
+  x: number;
+  y: number;
+  use: "picture" | "photo";
+}
+
+/** What is left out stays. `signature` null: the workspace's again. */
+export type AgentEmailInput = Partial<Pick<AgentEmailSettings, "enabled" | "writers" | "writerRules">> & {
+  signature?: AgentSignature | null;
+};
 
 export interface WorkspaceEmail extends Omit<OrgAgentMail, "ownDomain"> {
   health?: AgentEmailHealth;
   agents: { agentId: string; address: string | null; enabled: boolean; state: AgentEmailState }[];
+  /** What every agent signs with, and whether one can have its own. Absent from a server without signatures. */
+  signature?: { default: AgentSignature; own: boolean };
 }
 
 /** `agentIds` and `enabled` go together: the switch of those agents, or of all. */
@@ -11523,4 +11663,6 @@ export interface WorkspaceEmailInput {
   newAgents?: boolean;
   agentIds?: string[] | "all";
   enabled?: boolean;
+  signature?: AgentSignature;
+  signatureOwn?: boolean;
 }

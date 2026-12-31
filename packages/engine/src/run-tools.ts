@@ -41,6 +41,7 @@ import type { ContactOffer } from "./feedback-tools";
 import { inertLinks, pgSafeStringify } from "./format";
 import type { Judge } from "./judge";
 import { queueLiveActivityRun } from "./live-activity-queue";
+import { firstTaskOf } from "./machine-tasks";
 import { insertMessage, type Message, messageView, type PostedMessage, workRequest } from "./messages";
 import { notifyMissionApproval } from "./mission-tools";
 import { notifyQuestion } from "./notification-producers";
@@ -69,7 +70,7 @@ import { artifactToolDetail, promptAnswer, promptPoll, toolCode, toolCommand, to
 import { directoryRole, HARNESS_PREFIX, ON_DEMAND_USE, resolveDirectoryTool } from "./tools/directory";
 import {
   type Approval,
-  emailLine,
+  emailOnCard,
   type InvokeResult,
   isSensitive,
   TASK_CANT_ASK,
@@ -838,7 +839,7 @@ const codeSessionOf = async (
 
 /**
  * The tool context of an identity. A run: its row (org and agent must match).
- * A mission task (`taskId`): the task's channel and thread, no run (the
+ * A task (`taskId`): the task's channel and thread, no run (the
  * gateway records no steps), marked as the task's bridge call. `read`: the run's
  * row, when the token's check just read it.
  */
@@ -852,6 +853,7 @@ async function locate(db: Database, id: BridgeIdentity, read?: RunRow): Promise<
       );
     if (!task) throw new NotFoundError("Task not found");
     const codeSession = await codeSessionOf(db, task.orgId, task.channelId, task.agentId, { taskId: task.id });
+    const first = await firstTaskOf(db, task);
     return {
       run: null,
       ctx: {
@@ -863,7 +865,12 @@ async function locate(db: Database, id: BridgeIdentity, read?: RunRow): Promise<
         threadRootId: task.threadRootId ?? "",
         triggerMessageId: "",
         ...(codeSession ? { codeSession } : {}),
-        bridge: { machineId: id.machineId, taskId: task.id },
+        bridge: {
+          machineId: id.machineId,
+          taskId: task.id,
+          // A mission's tools keep the mission's own gates.
+          ...(task.missionId ? {} : { startedByRunId: first.runId ?? "", firstTaskId: first.id }),
+        },
       },
     };
   }
@@ -906,8 +913,9 @@ const loadedGroupsOf = (state: unknown): string[] | null => {
 
 /**
  * What a background task outside a mission (`agentTools`) leaves out of the agent's tools, neither listed nor called:
- * tools that ask a person, or that work from the run, the message or the thread a call comes from (a task has none of
- * them, and such a call would fail on an empty id).
+ * tools that ask a person, that change how the team works on what a person typed, or that work from the run, its reply,
+ * or the message or thread a call comes from (a task has none of them: such a call would fail, or promise what never
+ * comes).
  */
 const TASK_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "ask_user",
@@ -936,6 +944,57 @@ const TASK_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "remember",
   "save_how_to",
   "upload_file",
+  "ask_agent",
+  "tell_agent",
+  "release_waiting_agent",
+  "react",
+  "start_poll",
+  "propose_agent",
+  "offer_connect_ai",
+  "offer_connect_app",
+  "offer_answers",
+  "offer_install_skill",
+  "offer_invites",
+  "offer_proxy",
+  "propose_team",
+  "create_dashboard",
+  "create_widget",
+  "share_artifact",
+  "show_block",
+  "show_image",
+  "browser_ask_person",
+  "browser_profile",
+  "browser_solve",
+  "desktop_ask_person",
+  "wait_for_device",
+  "add_agent_to_channel",
+  "set_channel_lead",
+  "update_thread",
+  "create_channel",
+  "create_skill",
+  "update_skill",
+  "update_skill_from_source",
+  "change_skill_scope",
+  "set_reply_style",
+  "commit_co_author",
+  "workspace_action",
+  "ignore_usage_limit",
+  "propose_instruction_change",
+  "propose_settings_change",
+  "request_settings_change",
+  "propose_member_changes",
+  "propose_remove_agents",
+  "request_approval",
+  "request_public_link",
+  "propose_event",
+  "offer_approvals",
+  "offer_open_page",
+  "offer_voice_setup",
+  "set_team_week",
+  "send_feedback",
+  "offer_feedback",
+  "offer_contact_us",
+  "stop_outside_chat",
 ]);
 
 /**
@@ -1237,7 +1296,8 @@ export async function postPauseCards(
       : null;
   const asked = origin ? { channelId: origin.channelId, threadId: origin.threadId } : home;
   // The email itself stays in a room nobody opens: a question's card says whose it is, as an approval's does.
-  const email = fromEmail ? inertLinks(await emailLine(tx, run.orgId, authority)) : "";
+  const email = fromEmail ? await emailOnCard(tx, run.orgId, authority) : null;
+  const emailLine = email?.line ?? "";
   // Whoever wrote it can steer the agent's words on the card: no address in them is a link, and each text is one line
   // with nothing hidden, so none of them passes for the server's line about the email.
   const shown = (text: string) => (fromEmail ? inertLinks(stripInvisible(text)) : text);
@@ -1321,30 +1381,32 @@ export async function postPauseCards(
         : ((await reader(ask.requestedForUserId)) ??
           (await impliedAddressee(tx, run, asked, ask.text)) ??
           (await reader(work?.asker))));
-    const [inserted] = await tx
-      .insert(agentQuestions)
-      .values({
-        id: ask.id,
-        orgId: run.orgId,
-        runId: run.id,
-        agentId: run.agentId,
-        // Whoever can read that conversation may answer it, unless it is for one person (`answerQuestion`).
-        channelId: asked.channelId,
-        threadId: asked.threadId,
-        toolUseId: ask.toolUseId,
-        text: shown(ask.text),
-        choices: ask.kind === "location" ? null : (ask.choices?.map(shown) ?? null),
-        ...(ask.kind === "location" ? { kind: "location" as const } : {}),
-        requestedForUserId,
-        expiresAt: new Date(Date.now() + QUESTION_TTL_MS),
-      })
-      .onConflictDoNothing()
-      .returning();
-    if (!inserted) continue;
-    const why = [email, shown(ask.why ?? "")].filter(Boolean).join("\n\n");
-    const message = await card(asked, inserted.text, {
-      ...questionCardMeta(inserted, why),
-      ...(email ? { emailLine: email } : {}),
+    const values = {
+      ...questionValues(run, ask),
+      // Whoever can read that conversation may answer it, unless it is for one person (`answerQuestion`).
+      channelId: asked.channelId,
+      threadId: asked.threadId,
+      text: shown(ask.text),
+      choices: ask.kind === "location" ? null : (ask.choices?.map(shown) ?? null),
+      requestedForUserId,
+    };
+    const [inserted] = await tx.insert(agentQuestions).values(values).onConflictDoNothing().returning();
+    // Its card was held (`HeldCard`): its row is there, and waits for a card only while it has none.
+    const [question] = inserted
+      ? [inserted]
+      : await tx
+          .update(agentQuestions)
+          .set(values)
+          .where(
+            and(eq(agentQuestions.id, ask.id), eq(agentQuestions.status, "open"), isNull(agentQuestions.messageId)),
+          )
+          .returning();
+    if (!question) continue;
+    const why = [emailLine, shown(ask.why ?? "")].filter(Boolean).join("\n\n");
+    const message = await card(asked, question.text, {
+      ...questionCardMeta(question, why),
+      // The line in its parts too, which the card shows apart (`questionEmailOf`).
+      ...(email && emailLine ? { emailLine, emailFrom: email.from, emailSubject: email.subject } : {}),
       ...(fromEmail ? { readOutside: true } : {}),
     });
     const [linked] = await tx
@@ -1448,10 +1510,60 @@ const CARD_HOLD_MS = 30_000;
 /** The end of that wait for one call: posts the run's cards still held, whatever became of its turn. */
 export const HELD_CARDS_JOB = "agent_run.cards";
 
-/** On a pending call whose card isn't posted yet. A question's row comes with its card, so its words wait here. */
+/** On a pending call whose card isn't posted yet. `question`: what its card is made of (`heldQuestion` is its row). */
 export interface HeldCard {
   question?: PauseRequests["questions"][number];
 }
+
+const questionValues = (run: RunRow, ask: PauseRequests["questions"][number]) => ({
+  id: ask.id,
+  orgId: run.orgId,
+  runId: run.id,
+  agentId: run.agentId,
+  toolUseId: ask.toolUseId,
+  kind: ask.kind === "location" ? ("location" as const) : ("question" as const),
+  expiresAt: new Date(Date.now() + QUESTION_TTL_MS),
+});
+
+/**
+ * The row of a question whose card is held. It is open from the moment it is asked, like an approval's and a secret's:
+ * whether a run still waits is read from these rows alone, also by a process of another version that takes the run
+ * during a release, and one it didn't find would read as a question nobody answered. No person has seen it, so it is
+ * for none of them (the agent's own id), and nothing they write is taken as its answer. Its day to be answered
+ * starts with its card (`postPauseCards`): one still waiting for it a day later, with only a version that can't post it
+ * at work, must not close as a question nobody answered.
+ */
+const heldQuestion = (run: RunRow, ask: PauseRequests["questions"][number]) => ({
+  ...questionValues(run, ask),
+  channelId: run.channelId,
+  threadId: run.threadRootId,
+  text: ask.text,
+  choices: ask.choices,
+  requestedForUserId: run.agentId,
+  expiresAt: new Date(Date.now() + 30 * QUESTION_TTL_MS),
+});
+
+/** The cards this process holds: each posts itself after `CARD_HOLD_MS`, unless the end of its turn did. */
+const heldHere = new Set<() => Promise<void>>();
+
+/**
+ * The process that holds a card also ends its wait: during a release no other may know how (`HELD_CARDS_JOB` is left
+ * to the versions that do). The job is for a process that dies meanwhile.
+ */
+function postLater(deps: { db: Database; pubsub?: PubSub }, runId: string, callId: string) {
+  const post = async () => {
+    clearTimeout(timer);
+    heldHere.delete(post);
+    await postLateCards(deps, runId, callId).catch(() => {});
+  };
+  const timer = setTimeout(post, CARD_HOLD_MS);
+  timer.unref();
+  heldHere.add(post);
+}
+
+/** A stopping server posts the cards it still holds: the next one may be of a version that can't. */
+export const postCardsHeldHere = () => Promise.all([...heldHere].map((post) => post()));
+
 /** A pending call, as holding its card reads and writes it. */
 interface CardCall {
   toolUseId?: string;
@@ -1486,7 +1598,14 @@ export async function takeHeldCards(tx: Executor, runId: string, callId?: string
     ? await tx
         .select()
         .from(approvals)
-        .where(and(inArray(approvals.id, approvalIds), ne(approvals.status, "canceled")))
+        .where(
+          and(
+            inArray(approvals.id, approvalIds),
+            ne(approvals.status, "canceled"),
+            // Up already: a version that knows no held cards ends a turn by writing back the mark of one posted meanwhile.
+            isNull(approvals.messageId),
+          ),
+        )
     : [];
   const secrets = secretIds.length
     ? await tx
@@ -1642,6 +1761,7 @@ export async function suspendRunForTool(
       secretRequestIds: gated.type === "secret" && !hold ? [gated.requestId] : [],
     });
     if (hold) {
+      if (question) await tx.insert(agentQuestions).values(heldQuestion(run, question)).onConflictDoNothing();
       await enqueue(tx, {
         orgId: run.orgId,
         kind: HELD_CARDS_JOB,
@@ -1690,7 +1810,7 @@ export async function suspendRunForTool(
       );
     // Nothing is said while a card waits: the run is still at work for everyone.
     const quiet = hold || earlier.some((c) => c.heldCard);
-    return { pause, status, tell: !quiet && locked.status !== status };
+    return { pause, status, hold, tell: !quiet && locked.status !== status };
   });
 
   if (!posted) {
@@ -1699,6 +1819,7 @@ export async function suspendRunForTool(
       isError: true,
     };
   }
+  if (posted.hold) postLater(deps, run.id, call.id);
   await publishPauseCards(deps, run, posted.pause);
   if (posted.tell) await announcePause(deps, run, posted.status);
 

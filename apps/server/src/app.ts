@@ -68,6 +68,7 @@ import { fileUploadRoutes } from "./routes/app/file-uploads";
 import { firstAgentRoutes } from "./routes/app/first-agents";
 import { gifKeyRoutes } from "./routes/app/gif-key";
 import { gifRoutes } from "./routes/app/gifs";
+import { homeWidgetRoutes } from "./routes/app/home-widget";
 import { imageRoutes } from "./routes/app/images";
 import { integrationAppRoutes } from "./routes/app/integration-apps";
 import { inviteRoutes } from "./routes/app/invites";
@@ -96,6 +97,7 @@ import { roleRoutes } from "./routes/app/roles";
 import { routineRoutes } from "./routes/app/routines";
 import { sandboxRoutes } from "./routes/app/sandboxes";
 import { secretRoutes } from "./routes/app/secrets";
+import { serverIdRoutes } from "./routes/app/server-id";
 import { skillRoutes } from "./routes/app/skills";
 import { storageRoutes } from "./routes/app/storage";
 import { supportChatRoutes } from "./routes/app/support-chat";
@@ -224,6 +226,12 @@ export function createApp(options: AppOptions) {
     description: "The secret `POST /api/app/view/open` answers, for the page a view link opened (ADR 0187).",
   });
 
+  api.openAPIRegistry.registerComponent("securitySchemes", "homeWidget", {
+    type: "http",
+    scheme: "bearer",
+    description: "The key `POST /api/app/home-widget/key` answers, for a phone's Home Screen widget (ADR 0307).",
+  });
+
   registerFonts(api);
   registerHelpGuide(api);
   registerHealth(api, {
@@ -300,6 +308,8 @@ export function createApp(options: AppOptions) {
     api.route("/app", pushRoutes(deps));
     // The Apple Watch app (ADR 0279): its one read; its actions use the phone's routes.
     api.route("/app", watchRoutes(deps));
+    // The phones' Home Screen widget with no dashboard widget in it (ADR 0307): its key, and the team it shows.
+    api.route("/app", homeWidgetRoutes(deps));
     api.route("/app", secretRoutes(deps));
     api.route("/app", vaultRoutes(deps));
     // Plugins (ADR 0280): programs set up on an agent's computer from the connector store.
@@ -347,6 +357,7 @@ export function createApp(options: AppOptions) {
     api.route("/app", jevRoutes(deps));
     api.route("/app", feedbackRoutes(deps));
     api.route("/app", gifKeyRoutes(deps));
+    api.route("/app", serverIdRoutes(deps));
     api.route("/app", speechKeyRoutes(deps));
     api.route("/app", voiceRoutes(deps));
     api.route("/app", callRoutes(deps));

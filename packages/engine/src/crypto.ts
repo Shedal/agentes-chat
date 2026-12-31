@@ -31,7 +31,8 @@ export type KeyPurpose =
   | "connector-media"
   | "drive-public-link"
   | "surface-sign-up"
-  | "app-files";
+  | "app-files"
+  | "home-widget";
 
 function deriveKey(masterSecret: string, purpose: KeyPurpose): Buffer {
   return Buffer.from(hkdfSync("sha256", masterSecret, "agentes.chat", `agentes.chat/${purpose}/v1`, 32));
@@ -133,6 +134,33 @@ export async function openSecret(wrappers: KeyWrapper[], sealed: SealedSecret, a
 }
 
 /**
+ * A `SealedSecret` kept as JSON in one column, or `null` when the installation's key can never open it (another
+ * `AGENTES_SECRET`, a damaged value). Throws when it can't tell now: a key service that doesn't answer, a wrapper this
+ * process lacks.
+ */
+export async function openStoredSecret(wrappers: KeyWrapper[], stored: string, aad: string): Promise<string | null> {
+  let sealed: SealedSecret;
+  try {
+    sealed = JSON.parse(stored) as SealedSecret;
+  } catch {
+    return null;
+  }
+  if (
+    typeof sealed?.kekId !== "string" ||
+    typeof sealed.ciphertext !== "string" ||
+    typeof sealed.wrappedDataKey !== "string"
+  ) {
+    return null;
+  }
+  try {
+    return await openSecret(wrappers, sealed, aad);
+  } catch (error) {
+    if (error instanceof SealedValueError) return null;
+    throw error;
+  }
+}
+
+/**
  * The token of a workspace's invitation link (ADR 0068): an HMAC of the link's id, so the same link can be shown
  * again while only its hash is stored. A new `AGENTES_SECRET` gives every link a token that no longer matches.
  */
@@ -152,6 +180,11 @@ export function driveLinkToken(masterSecret: string, linkId: string): string {
 /** The signature of a link a vendor fetches a Drive file from for an hour (ADR 0170: Threads' and TikTok's media). */
 export function connectorMediaSignature(masterSecret: string, payload: string): string {
   return createHmac("sha256", deriveKey(masterSecret, "connector-media")).update(payload).digest("base64url");
+}
+
+/** What proves the key of a phone's Home Screen widget (ADR 0307, `home-team/key.ts`): an HMAC of its session's id. */
+export function homeWidgetProof(masterSecret: string, sessionId: string): string {
+  return createHmac("sha256", deriveKey(masterSecret, "home-widget")).update(sessionId).digest("base64url");
 }
 
 /**

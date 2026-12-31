@@ -113,6 +113,19 @@ const Notification = z
       context: z.string().optional().openapi({
         description: "`agent_question`: the message its run posted just before asking (markdown), what it refers to.",
       }),
+      email: z
+        .object({
+          question: z.string(),
+          emailLine: z.string().optional(),
+          emailFrom: z.string().optional(),
+          emailSubject: z.string().optional(),
+          why: z.string().optional(),
+        })
+        .optional()
+        .openapi({
+          description:
+            "`agent_question` asked for an email, which `text` leads with in one line: the question alone, who wrote the email, its subject and the agent's reason.",
+        }),
       expiresAt: z.string().optional(),
       round: z.number().int().optional(),
       rounds: z.number().int().optional(),
@@ -482,6 +495,7 @@ export function notificationRoutes(deps: AppDeps) {
               messageId: z.uuid().optional(),
               connector: z.string().min(1).max(1000).optional(),
             }),
+            z.object({ what: z.literal("agent_ai"), agentId: z.uuid() }),
           ]),
         ),
       },
@@ -521,7 +535,8 @@ export function notificationRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/talk-asks",
       tags,
       security,
-      summary: '"Pedir para falar": ask who looks after an agent my message named, which doesn\'t answer me, to let it',
+      summary:
+        '"Pedir para falar": ask who looks after an agent my message named (or any here, if it named none), which doesn\'t answer me, to let it',
       description:
         "Sent to the agent's owner (else who manages it) as a waiting inbox row. Refused: `talk_ask.not_yours` (403), `talk_ask.talks`, `talk_ask.not_here`, `talk_ask.not_audience` (their roles or this channel), `audience.plan_owner_only`, `talk_ask.nobody` (409). Asking again returns the same ask.",
       request: { params: OrgParams, body: body(z.object({ messageId: z.uuid(), agentId: z.uuid() })) },
