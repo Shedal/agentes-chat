@@ -1,8 +1,17 @@
-import type { ApiClient, ConnectorDef } from "@agenteschat/client";
+import type { ApiClient, Connection, ConnectionResources, ConnectorDef } from "@agenteschat/client";
 import type { CodingMode } from "@agenteschat/client/lib/coding-mode";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { ADA_ID, ATLAS_ID, type FakeState, meWithRole } from "../../test/fake-api";
+import { ADA_ID, ADMIN_ROLE_ID, ATLAS_ID, type FakeState, meWithRole } from "../../test/fake-api";
+import {
+  listMetaAds,
+  manyAccounts,
+  oneAccount,
+  oneClientOn,
+  sharedByMeta,
+  connectMetaAds as signedInMetaAds,
+  twoClients,
+} from "../../test/fakes/meta-ads";
 import { ORG_ID, screen } from "../app";
 import { keyFocus, onPage } from "../plays";
 
@@ -20,6 +29,8 @@ const meta = {
         "components/OwnApp.tsx",
         "components/MaestriDialog.tsx",
         "components/ConnectorDialog.tsx",
+        "components/AppAudience.tsx",
+        "components/ConnectionResources.tsx",
         "components/CodingModeRow.tsx",
         "components/ConnectedRow.tsx",
         "components/ReconnectPill.tsx",
@@ -205,11 +216,66 @@ export const WhoUsesItMixed: StoryObj = screen(GITHUB, {
   play: openRow(/^Who uses it/),
 });
 
+/** Apps not for everyone (ADR 0350): GitHub is a role's and a person's, a long-named one nobody's. */
+const closedApps = (s: FakeState) => {
+  const [github] = s.connections as [Connection];
+  const label = "Sales warehouse for the whole Northwind group";
+  s.connections = [github, { ...github, id: "conn-warehouse", connector: "linear", label, accountLabel: null }];
+  s.audiences = {
+    "conn-gh": { everyone: false, roleIds: [ADMIN_ROLE_ID], userIds: ["u-joao"] },
+    "conn-warehouse": { everyone: false, roleIds: [], userIds: [] },
+  };
+  return s;
+};
+const whoMayUse = async (name: string) => {
+  const page = within(document.body);
+  await userEvent.click(await page.findByRole("button", { name: /^People with access/ }, { timeout: 5000 }));
+  await page.findByRole("dialog", { name }, { timeout: 5000 });
+};
+
+/** The list says whose an app is when it isn't everyone's. */
+export const ClosedApps: StoryObj = { ...screen(SETTINGS, { state: closedApps }), tags: ["long-text"] };
+
+/** Who can use an app: a role and a person here. */
+export const WhoMayUseIt: StoryObj = screen(GITHUB, {
+  state: closedApps,
+  play: () => whoMayUse("Who can use GitHub"),
+});
+
+/** An app everyone can use: nobody to add. */
+export const EveryoneMayUseIt: StoryObj = screen(GITHUB, { play: () => whoMayUse("Who can use GitHub") });
+
+/** Connecting's last step: the agents that use it, and under them the people who may ask them to. */
+export const Connected: StoryObj = screen(`${SETTINGS}?connected=github`, {
+  play: async () => {
+    const page = within(document.body);
+    await page.findByRole("button", { name: /^People with access/ }, { timeout: 5000 });
+  },
+});
+
 /** Who will use a service, picked before connecting it: the same choice, every agent picked. */
 export const WhoWillUseIt: StoryObj = screen(`${STORE}&app=sentry`, { play: openRow(/^Change: Who uses it/) });
 
 /** "What they can do": the tools by the level they work at, each group with its count. */
 export const WhatTheyCanDo: StoryObj = screen(GITHUB, { play: openRow(/^What they can do/) });
+
+/** Which ad accounts and Pages a Meta Ads connection's agents use (ADR 0170), as connecting again opens it. */
+const adAccounts = (shared: ConnectionResources) =>
+  screen(`${SETTINGS}?connected=meta-ads&outcome=reconnected`, {
+    state: (s) => signedInMetaAds(s, shared),
+    prepare: listMetaAds,
+    play: async () => {
+      const page = within(document.body);
+      const dialog = within(await page.findByRole("dialog", { name: "Ad accounts and Pages" }, { timeout: 5000 }));
+      await dialog.findByRole("region", { name: "Pages" }, { timeout: 5000 });
+    },
+  });
+export const AdAccountsAndPages: StoryObj = adAccounts(twoClients());
+export const AdAccountsAndPagesOneClient: StoryObj = adAccounts(oneClientOn());
+export const AdAccountsAndPagesNothingToChoose: StoryObj = adAccounts(oneAccount());
+export const AdAccountsAndPagesNone: StoryObj = adAccounts(sharedByMeta([], []));
+export const AdAccountsAndPagesNotSent: StoryObj = adAccounts(sharedByMeta(twoClients().adAccounts.items, null));
+export const AdAccountsAndPagesMany: StoryObj = { ...adAccounts(manyAccounts()), tags: ["long-text"] };
 
 /**
  * A T3 Code connection (ADR 0320 addendum of 2026-12-26): its server lists the launch tool, so its dialog has

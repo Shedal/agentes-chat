@@ -31,6 +31,7 @@ const OWN_INSET = /\b(ac-dialog__\w+|ac-steps|pu-drawer__body|consult-dialog__li
 const SECTION_COMPONENTS = new Set([
   "WhichAgent",
   "WhoChoice",
+  "ResourcesPage",
   "ConnectFlow",
   "ConnectedDone",
   "ConnectedRepos",
@@ -47,6 +48,7 @@ const SECTION_COMPONENTS = new Set([
   "FlowFooter",
   "JoinRequestForm",
   "Joined",
+  "WikiGitCheck",
 ]);
 
 /** What lies under the dialog's sections and holds nothing of its own (the full screen's night, ADR 0058 §19). */

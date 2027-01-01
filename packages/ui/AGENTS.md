@@ -21,7 +21,10 @@ commit it sits on). [advisory]: nothing fails yet. [judgment]: a reviewer decide
   bound), never em or rem. [UI counter `breakpoints`]
 - The agent colour only in an agent's identity. [`test/design-source.test.ts`]
 - Text wraps: no new `text-overflow: ellipsis`. [counter `ellipsis`, `apps/web/test/wrap-and-fit-css.test.ts`]
-- No transition on `all`. The theme changes only through `switchTheme`. [`test/no-blink.test.ts`]
+- No transition on `all`. The theme changes only through `switchTheme`, the dark one's tone through `switchDarkTone`.
+  [`test/no-blink.test.ts`]
+- A fill that is a share of the ink straight on the page adds `--tint-lift` to it (`calc(4% + var(--tint-lift))`), or
+  the dark theme's black swallows it. On a card it adds nothing. [advisory]
 
 ## Parts
 
@@ -36,6 +39,8 @@ commit it sits on). [advisory]: nothing fails yet. [judgment]: a reviewer decide
 - An icon button shows its plate on hover, held down and while on (`aria-pressed`), in a header too: never only its
   icon's colour, but for two on purpose, a sidebar row's actions (over the row's own plate) and the toast's × (no plate
   fits its corner). [geometry `headplate`, in a `header`, the sidebar's top and a dialog's or details' head]
+- Words, a count or a badge beside an icon button stand 8 from its plate, not from its icon: 8 of gap, or 16 before an
+  `.ac-acts`, whose first ghost reaches 8 out of the row. [geometry `platewords`]
 - Pending: `Locked` turns off every control inside it; `Button loading` keeps its width, and in a dialog's or a form's
   footer (`BusyRow`) the other buttons are off with it, but a Cancel that really `stops` the job. Loading: `Skeleton*`.
   Empty: `EmptyState`. [`test/locked-composites.test.tsx`, `test/dialog.test.tsx`, `test/loading.test.tsx`]

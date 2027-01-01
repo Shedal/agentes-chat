@@ -374,6 +374,12 @@ export const envVars = {
       "Days a sign-in lasts without use (at most 400, the longest a browser keeps a cookie); each day it is used starts the count again. 0 = as long as a browser allows: only 400 days with no use at all end it (signing out, a new password, a block or deleting the account still end it at once). Unset: 0 on a self-hosted server, 90 on agentes.chat Cloud.",
     section: "Sign-in",
   },
+  ACCESS_RECORDS_DAYS: {
+    schema: z.coerce.number().int().min(0).max(3650).default(180),
+    description:
+      "Days this server keeps from which address and program each account was used, and its sign-ins (ADR 0353): the person sees their own sign-ins under Your account, and is told of one from a program new to their account. Kept after signing out and after the account is deleted, since some laws ask for it. Brazil's asks a company for 6 months, which can be 184 days: under it, set at least that. 0 = keep none.",
+    section: "Sign-in",
+  },
   OWNER_CLAIM_SHA256: {
     schema: z
       .string()
@@ -420,6 +426,12 @@ export const envVars = {
       "Comma-separated IPs/CIDRs of public proxies in front of agentes.chat (a load balancer, Cloudflare…). Every rate limit reads the client's address from X-Forwarded-For only when the connection comes from loopback, a private network or one of these; from anyone else, the connection's own address counts. CF-Connecting-IP is never read. Leave empty behind the bundled Caddy or Tailscale, a proxy on the same machine or private network, or with nothing in front.",
     section: "Sign-in",
     example: "10.0.0.0/8,172.16.0.0/12",
+  },
+  COUNTRY_FROM_CLOUDFLARE: {
+    schema: z.stringbool().default(false),
+    description:
+      "Set to `true` only when every request reaches this server through Cloudflare, with its IP geolocation on: each sign-in is then kept with the country of its address, as Cloudflare says it (`CF-IPCountry`), and Recent sign-ins shows its flag. Off (default), no country is kept, since anyone could write that header. Nothing is asked of an outside service either way.",
+    section: "Sign-in",
   },
   TURNSTILE_SITE_KEY: {
     schema: z.string().optional(),
@@ -1098,6 +1110,12 @@ export const envVars = {
     schema: z.stringbool().default(false),
     description:
       "On the agentes.chat Cloud, until Meta approves the app, Meta Ads connects through Composio (`COMPOSIO_API_KEY`), or is listed as coming soon without it. Set to true once it is approved.",
+    section: "Connectors",
+  },
+  CONNECTOR_REVIEW_USER_IDS: {
+    schema: commaList((entry) => /^[\w-]{1,128}$/.test(entry), "must be user ids separated by commas"),
+    description:
+      "Who may connect a connector whose own app its vendor is still reviewing (Meta Ads until `CONNECTOR_META_ADS_APPROVED`) with this server's app, to test it and show it to the vendor: user ids, separated by commas. Everyone else still connects it through Composio, or sees it as coming soon. Unset (default): nobody.",
     section: "Connectors",
   },
   CONNECTOR_TIKTOK_CLIENT_KEY: {
@@ -1912,7 +1930,7 @@ export const envVars = {
   REFERRALS_URL: {
     schema: z.url({ protocol: /^https$/ }).optional(),
     description:
-      "Your referral service's address (ADR 0192). Signed-in people get Affiliates in their menu, and `/refer`, which open it signed in as them. Needs `REFERRALS_LINK_SECRET`, or `BILLING_LINK_SECRET` when this server also has a billing service, to seal the link. Unset (default): no referrals anywhere.",
+      "Your referral service's address (ADR 0192). Signed-in people get Affiliates in their menu, and `/refer`, which open it signed in as them. Needs `REFERRALS_LINK_SECRET`, or `BILLING_LINK_SECRET` when this server also has a billing service, to seal the link. Unset (default): no signed link, and on a self-hosted server Affiliates opens agentes.chat Cloud's own program, for owners and admins.",
     section: "Operator",
     example: "https://refer.example.com",
   },

@@ -27,6 +27,8 @@ import { mailedLinks } from "../mail/mailed-links";
 import { type MailPreviewFile, mailDetail, withoutReplyPrefix } from "../mail/preview";
 import { isEmailAddress, oneLine, withoutHalfLink } from "../mail/text";
 import { runReadOutsideById } from "../outside";
+import { workspaceLocale } from "../requester";
+import { holderIdOf } from "../runs";
 import { approvalsLevelOf } from "../tools/run-policy";
 import type { CallCheck, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import { untrustedBlock } from "../untrusted";
@@ -198,7 +200,7 @@ export function createAgentMailToolSource({
       return ownMailTools({
         reader: { ctx, authority, outsideItem },
         address: own.address,
-        signer: { ...own, orgId: ctx.orgId },
+        signer: { ...own, orgId: ctx.orgId, locale: await workspaceLocale(ctx.db, ctx.orgId) },
         signature: signaturesOn(ctx.orgId) ? signatureSettings(own.address.signature, own.everyone).used : null,
         artifacts,
         pubsub,
@@ -392,8 +394,7 @@ function ownMailTools(o: {
    */
   const toAttach = (input: Record<string, unknown>, ctx: ToolContext, taken = 0) =>
     files ? filesToAttach(files, ctx, input, AGENT_MAIL_FILES_MAX_BYTES - taken, stranger) : [];
-  const words = (input: Record<string, unknown>) =>
-    signed(str(input.body), signer.agent, signer.workspace, ownLines(signature));
+  const words = (input: Record<string, unknown>) => signed(str(input.body), signer, ownLines(signature));
 
   /** `ctx`: the call's own, whose card says word for word what leaves, whatever the names and the settings are by now. */
   const plan = async (
@@ -457,7 +458,7 @@ function ownMailTools(o: {
       const recipients = everyone(email);
       if (!plainLines(str(input.body)).trim()) return refuse("Write the email in body.");
       if (email.to.length === 0) return refuse("Give at least one address in to.");
-      const invalid = recipients.find((a) => !isEmailAddress(a) || stripInvisible(a) !== a);
+      const invalid = recipients.find((a) => !isEmailAddress(a) || plainLines(stripInvisible(a)) !== a);
       if (invalid) return refuse(`"${oneLine(invalid, 80)}" is not an email address.`);
       if (recipients.length > RECIPIENTS_MAX) return refuse(`An email goes to at most ${RECIPIENTS_MAX} people.`);
       // It may have joined the run of somebody who is still here, which `senderLeft` says nothing of.
@@ -551,7 +552,7 @@ function ownMailTools(o: {
         agentId: ctx.agentId,
         runId: ctx.runId,
         // What it sends too: a model server that names calls by their place gives two emails of a run one id.
-        key: sha256(JSON.stringify([ctx.runId, ctx.toolUseId ?? crypto.randomUUID(), verb, callOf(input)])),
+        key: sha256(JSON.stringify([holderIdOf(ctx), ctx.toolUseId ?? crypto.randomUUID(), verb, callOf(input)])),
         approvalId: ctx.approvalId,
       },
       { ...email, signature: picture },
