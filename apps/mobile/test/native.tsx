@@ -34,6 +34,7 @@ plugin({
 });
 
 const {
+  Children,
   createElement: h,
   useCallback,
   useEffect,
@@ -304,7 +305,7 @@ export function resetPhone() {
     params: {},
     clock: null,
   });
-  Object.assign(session, { asked: [], answer: null });
+  Object.assign(session, { asked: [], answer: null, says: null });
   Object.assign(audio, {
     log: [],
     asks: 0,
@@ -469,6 +470,8 @@ function View({ ref, children, ...p }: Props) {
   );
 }
 
+const spaced = (part: ReactNode) => (typeof part === "string" ? part.replaceAll("\u00a0· ", " · ") : part);
+
 function Text({ ref, children, onPress, ...p }: Props) {
   // The innermost thing pressed takes the finger: a link's press never reaches the button it stands in.
   const pressed = (e: Any) => {
@@ -484,7 +487,8 @@ function Text({ ref, children, onPress, ...p }: Props) {
       onTouchStart={onPress ? (e) => p.onResponderGrant?.(lands(e, e.currentTarget)) : undefined}
       onClick={onPress && !p.disabled ? pressed : undefined}
     >
-      {children}
+      {/* Where a line may break (`dotEndsLine`) changes no word people read. */}
+      {Array.isArray(children) ? Children.map(children, spaced) : spaced(children)}
     </span>
   );
 }
@@ -2016,12 +2020,14 @@ export const session = {
   cookies: {} as Record<string, string | Promise<string>>,
   asked: [] as [what: string, input: unknown][],
   answer: null as ((what: string) => Refusal | Promise<Refusal>) | null,
+  /** What a request that went through brings back; null: nothing. */
+  says: null as ((what: string, input: unknown) => unknown) | null,
   read: async () => {},
 };
 const signInRequest = (what: string) => async (input: unknown) => {
   session.asked.push([what, input]);
   const error = (await session.answer?.(what)) ?? null;
-  return { data: error ? null : {}, error };
+  return { data: error ? null : (session.says?.(what, input) ?? {}), error };
 };
 standIn("expo-apple-authentication", () => ({ isAvailableAsync: async () => false }));
 standIn("@better-auth/expo/client", () => ({ expoClient: nothing }));
@@ -2046,6 +2052,7 @@ standIn("better-auth/react", () => ({
       signUp: only("authClient.signUp", { email: signInRequest("signUp") }),
       requestPasswordReset: signInRequest("requestPasswordReset"),
       resetPassword: signInRequest("resetPassword"),
+      sendVerificationEmail: signInRequest("sendVerificationEmail"),
     }),
 }));
 

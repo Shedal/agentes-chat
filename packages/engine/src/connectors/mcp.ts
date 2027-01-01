@@ -8,7 +8,6 @@ import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/typ
 import type { jsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/types.js";
 import {
   ARTIFACT_LIMITS,
-  type ArtifactActor,
   type ArtifactDeps,
   cleanFileName,
   createFileArtifact,
@@ -44,7 +43,7 @@ import { creditedMessage, runCoAuthors, signatureLine, signedBody } from "../git
 import type { Judge } from "../judge";
 import { oneLine } from "../mail/text";
 import { assertPublicHttpsUrl, outboundFetch, type ResolveHost } from "../net-guard";
-import { replyThreadOf } from "../runs";
+import { askedByRunOf, fileActorOf } from "../runs";
 import { onlyServesText } from "../team";
 import { maskValues } from "../tool-detail";
 import { MAX_RESULT_CHARS } from "../tools/gateway";
@@ -891,7 +890,7 @@ export function createConnectorToolSource(
     if ((await within(hit ? DOWN_LIST_WAIT_MS : LIST_WAIT_MS)) === undefined) {
       const failed = hit && "failed" in hit ? hit.failed : new Error("the server took too long to list its tools");
       // Kept for `RETRY_MS`: the claims after this one don't wait. The listing goes on, and its result replaces this.
-      if (cache.get(key) === hit) cache.set(key, { at: Date.now(), failed });
+      if (cache.get(key) === hit) keep(connection, key, { at: Date.now(), failed });
       throw failed;
     }
     return listed;
@@ -926,10 +925,17 @@ export function createConnectorToolSource(
     return tools.length > 0 ? { tools, instructions: connection.instructions ?? null } : null;
   }
 
+  /**
+   * One listing kept per connection, the one last asked for: a change's takes the place of the one before it. One that
+   * ends after the connection changed is not kept: no claim reads its key again, so nothing would ever drop it.
+   */
+  const keep = (connection: ConnectorConnection, key: string, found: Held | { at: number; failed: unknown }) => {
+    if (listedHere.get(connection.id) === key) cache.set(key, found);
+  };
+
   function refreshTools(connection: ConnectorConnection, key: string): Promise<ServerListing> {
     let pending = listing.get(key);
     const before = listedHere.get(connection.id);
-    // One listing kept per connection: a change's takes the place of the one before it.
     if (before !== undefined && before !== key) cache.delete(before);
     listedHere.set(connection.id, key);
     if (!pending) {
@@ -938,14 +944,14 @@ export function createConnectorToolSource(
       pending = look(connection, held)
         .then(
           (found) => {
-            cache.set(key, found);
+            keep(connection, key, found);
             return found;
           },
           (failed: unknown) => {
             const at = Date.now();
             // Down past `STALE_MAX_MS`: the failure is what claims read for a minute, never a wait on the server each.
             const kept = held && at - held.seen < STALE_MAX_MS;
-            cache.set(key, kept ? { ...held, at, failing: true } : { at, failed });
+            keep(connection, key, kept ? { ...held, at, failing: true } : { at, failed });
             throw failed;
           },
         )
@@ -1111,9 +1117,11 @@ export function createConnectorToolSource(
     const secret = listedSecret(connection);
     if (!secret) return undefined;
     const url = new URL(connection.serverUrl);
-    // Who the audit log's `tool.call` row says is behind the run; a call with no run has nobody.
-    const authority = ctx.runId ? await runAuthorityById(ctx.db, ctx.orgId, ctx.runId) : null;
-    const user = authority?.personId ?? null;
+    // Who the audit log's `tool.call` row says is behind the run; a call with no run has nobody. A background task's
+    // says what feeds the run that started it.
+    const runId = askedByRunOf(ctx);
+    const authority = runId ? await runAuthorityById(ctx.db, ctx.orgId, runId) : null;
+    const user = ctx.runId ? (authority?.personId ?? null) : null;
     // Outside text feeds the run (`outsideText`): the server may hold such a call to less than its key allows.
     const fed = fromApp(authority)
       ? "app"
@@ -1133,8 +1141,8 @@ export function createConnectorToolSource(
             .select({ line: sql<string | null>`${schema.routineRuns.event}->>'line'` })
             .from(schema.routineRuns)
             .where(and(eq(schema.routineRuns.orgId, ctx.orgId), eq(schema.routineRuns.id, brief.routineRunId)))
-        : fed === "app" && ctx.runId
-          ? [{ line: await appConversationOfRun(ctx.db, ctx.orgId, ctx.runId) }]
+        : fed === "app"
+          ? [{ line: await appConversationOfRun(ctx.db, ctx.orgId, runId) }]
           : [];
     const iat = Math.floor((deps.now?.() ?? new Date()).getTime() / 1000);
     // `model:<provider>`, or the kind of a program on a computer (`ToolContext.thinksWith`).
@@ -1658,20 +1666,11 @@ export function createConnectorToolSource(
 /** With the format a file written here goes as, `<id>.docx`: `fileBytesOf` says which it takes. */
 const DRIVE_ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\.\w+)?/i;
 
-const actorOf = (ctx: ToolContext): ArtifactActor => ({
-  type: "agent",
-  agentId: ctx.agentId,
-  channelId: ctx.channelId,
-  threadId: replyThreadOf(ctx),
-  // A call with no run has an empty one.
-  runId: ctx.runId || null,
-});
-
 /** The title of the Drive file a call uploads (`uploadComposioFiles`), for its card; empty when the agent can't read it. */
 async function uploadTitle(ctx: ToolContext, given: unknown): Promise<string> {
   // Without the format it may end with (`<id>.docx`).
   const id = DRIVE_ID.exec(String(given))?.[0].slice(0, 36);
-  const [title = ""] = id ? await readableTitles(ctx.db, actorOf(ctx), ctx.orgId, [id]) : [];
+  const [title = ""] = id ? await readableTitles(ctx.db, fileActorOf(ctx), ctx.orgId, [id]) : [];
   return oneLine(title);
 }
 
@@ -1704,7 +1703,8 @@ export async function linkPostMedia(
       if (!deps.artifacts || !deps.media) return "Files can't be posted from this server.";
       let version: number;
       try {
-        version = (await storedFileOfArtifact({ ...deps.artifacts, db: ctx.db }, actorOf(ctx), ctx.orgId, id)).version;
+        version = (await storedFileOfArtifact({ ...deps.artifacts, db: ctx.db }, fileActorOf(ctx), ctx.orgId, id))
+          .version;
       } catch (error) {
         return `File ${id} can't be posted: ${error instanceof Error ? error.message : "it isn't a file you can read"}. Nothing was sent.`;
       }
@@ -1753,7 +1753,7 @@ export async function uploadComposioFiles(
     try {
       file = await fileBytesOf(
         { ...deps.artifacts, db: ctx.db },
-        actorOf(ctx),
+        fileActorOf(ctx),
         ctx.orgId,
         id,
         ARTIFACT_LIMITS.fileBytes,
@@ -1800,7 +1800,7 @@ async function keepFile(
 ): Promise<{ savedAs: string } | { error: string }> {
   if (!artifacts) return { error: "Files can't be kept on this server." };
   try {
-    const saved = await createFileArtifact({ ...artifacts, db: ctx.db }, actorOf(ctx), ctx.orgId, {
+    const saved = await createFileArtifact({ ...artifacts, db: ctx.db }, fileActorOf(ctx), ctx.orgId, {
       ...file,
       title: file.name,
       note: `From ${from}`,

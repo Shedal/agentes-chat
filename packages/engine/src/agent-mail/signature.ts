@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { type AgentMailFile, signaturePictureName, writtenUrls } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, isNotNull, schema } from "@agenteschat/db";
+import { serverText } from "@agenteschat/i18n";
+import type { AppLocale } from "@agenteschat/i18n/locale";
 import { currentOrgLogo } from "../avatars";
 import { inertText, plainLines } from "../email/inert";
 import { NotFoundError, ValidationError } from "../errors";
@@ -106,9 +108,13 @@ export interface Signer {
   look: unknown;
   /** The workspace's, "#rrggbb"; null: the default. */
   accent: string | null;
+  /** The language of the line that says it is an AI (`workspaceLocale`). */
+  locale: AppLocale;
 }
 
-export const aiLine = (workspace: string) => `AI agent at ${oneLine(workspace)}`;
+/** The line that says an AI wrote it, and for whom, which nobody changes. */
+export const aiLine = ({ workspace, locale }: Pick<Signer, "workspace" | "locale">) =>
+  serverText(locale, "agentEmail.signature.ai", { workspace: oneLine(workspace) });
 
 const gone = (error: unknown) => {
   if (error instanceof NotFoundError) return null;
@@ -132,7 +138,7 @@ async function drawn(
     typeof background === "object" ? keptPicture(orgId, background.photo).catch(gone) : null,
     signature.logo && blobs ? currentOrgLogo({ db, blobs }, orgId) : null,
   ]);
-  const bytes = await signaturePicture({
+  const picture = await signaturePicture({
     look,
     name,
     workspace,
@@ -141,13 +147,13 @@ async function drawn(
     photo: photo?.body ?? null,
     logo: logo?.body ?? null,
   });
-  return bytes && { bytes, contentType: "image/png", named: signatureSaysNames(name, workspace) };
+  return picture && { ...picture, named: signatureSaysNames(name, workspace) };
 }
 
 /** A signature as it leaves under an agent's first email of a conversation, its picture still to be kept. */
 export async function shownSignature(db: Database, signer: Signer, signature: AgentSignature) {
   const picture = await drawn(db, signer, signature);
-  const ai = aiLine(signer.workspace);
+  const ai = aiLine(signer);
   return {
     picture,
     lines: ownLines(signature),
@@ -245,7 +251,7 @@ export function emailHtml(text: string, { picture, alt, lines, ai }: AgentMailPi
   return [
     '<!DOCTYPE html><html><body><div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5">',
     ...body,
-    `<img src="cid:${idOf(picture)}" width="400" alt="${inert(alt)}" style="display:block;max-width:100%;height:auto;border:0;margin:0 0 8px">`,
+    `<img src="cid:${idOf(picture)}" width="400" alt="${inert(alt)}" style="display:block;max-width:100%;height:auto;border:0;border-radius:14px;margin:0 0 8px">`,
     // Its own lines were refused with an address or a number in them, and hours are not for `inertText` to hide.
     ...lines.map((line) => paragraph(escapeHtml(line), "0")),
     // Reads as well on white as on the black a mail program may put behind it.

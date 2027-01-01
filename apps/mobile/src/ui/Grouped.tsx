@@ -37,9 +37,9 @@ import { MarkIcon } from "./MarkIcon";
 import { MEDIA_ROW } from "./media-row";
 import { OnCard } from "./on-card";
 import { Pressable } from "./Pressable";
-import { PRESS_DELAY } from "./PressScale";
+import { PRESS_DELAY, PressScale } from "./PressScale";
 import { cardEdge, withAlpha } from "./palette";
-import { CheckboxMark, CheckMark, Disclosure, MenuMark, ROW_MARK } from "./RowMarks";
+import { CheckboxMark, CheckMark, Disclosure, MenuMark, ROW_MARK, SomeMark } from "./RowMarks";
 import { ROW_MENU_ROOM, RowMenu, type RowMenuProps } from "./RowMenu";
 import { RowPressable } from "./RowPressable";
 import { SOFT_RADIUS } from "./radius";
@@ -96,7 +96,7 @@ const LABEL_GAP = ANDROID ? INFO_GAP - 2 : INFO_GAP;
 const VALUE_SLACK = LABEL_SLACK;
 
 /** The lines under a row's label: 13/18 in the quiet ink, Material's 14/20 on Android. */
-const SMALL_TEXT = { variant: ANDROID ? "subhead" : "footnote", tone: "muted" } as const;
+export const SMALL_TEXT = { variant: ANDROID ? "subhead" : "footnote", tone: "muted" } as const;
 
 /** How far a nested row (`tree`: a phone under its computer) moves in, and where its branch line runs. */
 const NEST = 24;
@@ -332,12 +332,15 @@ interface GroupedHeaderProps {
   hint?: { name: string; text: string };
   /** One line at any width: words that don't fit give way in their middle (a server's long address, its end kept). */
   oneLine?: boolean;
+  /** The heading opens the whole of its group (who has access, to change it): a chevron ends its words. */
+  onPress?: (() => void) | undefined;
 }
 
 /**
  * A group's name over it, in the page's ink and its own case, with `aside` at the end of its line: a small text action.
+ * With `onPress` the name itself is what one presses, and a chevron after it says so.
  */
-export function GroupedHeader({ children, note, aside, hint, oneLine = false }: GroupedHeaderProps) {
+export function GroupedHeader({ children, note, aside, hint, oneLine = false, onPress }: GroupedHeaderProps) {
   const bleed = useSheetBleed();
   const sides = useHeadSides();
   if (hint)
@@ -346,18 +349,35 @@ export function GroupedHeader({ children, note, aside, hint, oneLine = false }: 
         {children}
       </HintedHeader>
     );
+  const words = (
+    <Text
+      variant="section"
+      accessibilityRole={onPress ? undefined : "header"}
+      numberOfLines={oneLine ? 1 : undefined}
+      ellipsizeMode={oneLine ? "middle" : undefined}
+      style={[bleed ? styles.sheetHeader : styles.header, { paddingHorizontal: sides }, styles.shrink]}
+    >
+      {headerCase(children)}
+      <HeaderNote note={note} />
+      {onPress ? <InlineIcon name="right" variant="section" after /> : null}
+    </Text>
+  );
   return (
     <View style={[aside ? styles.headerRow : null, bleed]}>
-      <Text
-        variant="section"
-        accessibilityRole="header"
-        numberOfLines={oneLine ? 1 : undefined}
-        ellipsizeMode={oneLine ? "middle" : undefined}
-        style={[bleed ? styles.sheetHeader : styles.header, { paddingHorizontal: sides }, styles.shrink]}
-      >
-        {headerCase(children)}
-        <HeaderNote note={note} />
-      </Text>
+      {onPress ? (
+        <PressScale
+          fill={false}
+          haptic={false}
+          onPress={onPress}
+          accessibilityRole="button"
+          accessibilityLabel={children}
+          style={styles.headerPress}
+        >
+          {words}
+        </PressScale>
+      ) : (
+        words
+      )}
       {aside ? (
         <View style={[bleed ? styles.sheetAside : styles.headerAside, { paddingRight: sides }]}>
           <HeaderAside>{aside}</HeaderAside>
@@ -548,8 +568,11 @@ interface RowProps {
    * row's buttons stay in one column (a row without the dots had its buttons pushed out to where the dots stand).
    */
   moreRoom?: boolean;
-  /** Whether this option is chosen: a check at the row's end. TalkBack says which kind of choice it is (`many`). */
-  checked?: boolean;
+  /**
+   * Whether this option is chosen: a check at the row's end, a dash when only some of what it stands for are (`"mixed"`,
+   * a "Select all"). TalkBack says which kind of choice it is (`many`).
+   */
+  checked?: boolean | "mixed";
   /**
    * `checked` is one of several picks (a list that takes many). `"box"`: a box at the row's start, on or off, in place
    * of the check at its end: for rows that end in a button of their own, where an empty end reads as nothing to pick.
@@ -748,7 +771,7 @@ function Row({
   // on or off, iOS's selection tick). An option not yet chosen (`checked` false) ticks as it is chosen on iOS, as the
   // app's pickers do (`PickerSheet`), where Android's lists give a pick none. The chosen one and a plain row give none.
   const press =
-    (toggle !== undefined || (checked === false && !ANDROID)) && onPress
+    (toggle !== undefined || ((checked === false || checked === "mixed") && !ANDROID)) && onPress
       ? () => {
           if (toggle !== undefined) haptics.toggle(!toggle);
           else haptics.selection();
@@ -758,7 +781,7 @@ function Row({
   // A line icon or a logo: one column, one size.
   const glyph = boxed ? (
     <View style={styles.box}>
-      <CheckboxMark on={checked === true} />
+      <CheckboxMark on={checked ?? false} />
     </View>
   ) : (
     (logo ?? (icon ? iconOf(icon, mark, danger ? c.danger : c.ink2) : null))
@@ -1048,9 +1071,7 @@ function Row({
         </View>
       ) : null}
       {checked && !boxed ? (
-        <View style={[onLine(ROW_MARK.check), dim]}>
-          <CheckMark />
-        </View>
+        <View style={[onLine(ROW_MARK.check), dim]}>{checked === "mixed" ? <SomeMark /> : <CheckMark />}</View>
       ) : null}
       {toggle !== undefined ? (
         <View style={[switchOnLine, dim]}>
@@ -1458,6 +1479,7 @@ const styles = StyleSheet.create({
   header: { paddingTop: SPACE[6] + SPACE[1], paddingBottom: SPACE[2] },
   // On a sheet the body's own gap (`SHEET_GAP`) is part of the same room, over the name and under it.
   sheetHeader: { paddingTop: SPACE[4], paddingBottom: SPACE[1] },
+  headerPress: { alignSelf: "flex-start", flexShrink: 1, minWidth: 0 },
   headerLine: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 8 },
   headerWords: { flexDirection: "row", alignItems: "flex-start", gap: 6 },
   headerRow: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" },

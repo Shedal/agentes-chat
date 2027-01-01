@@ -25,12 +25,15 @@ import {
   SHEET_GAP,
   SheetFoot,
   SheetTitle,
+  SMALL_TEXT,
   Text,
   useToast,
 } from "@/ui";
 import { useSheetWay } from "@/ui/tray";
+import { useChipLine } from "../chat/look";
 import { TaskDue, TaskWho } from "../issues/TaskFields";
 import { useStartAgent } from "../issues/useStartAgent";
+import { namedActor, withAgentFaces } from "../shared/Face";
 import { useHoldWhileBusy } from "../shared/hold-screen";
 import { useDirectory, useOrgId } from "../shared/hooks";
 import { successHaptic } from "../shared/parts";
@@ -118,6 +121,7 @@ function Steps({ card, message }: { card: CallRecapCard; message: Pick<Message, 
   const startAgent = useStartAgent();
   const [{ on, edits, why, unasked }, setChoice] = useStepChoice(card.callId);
   const { proposed, draftOf } = useDrafts(edits);
+  const small = useChipLine(SMALL_TEXT.variant);
   const [failure, setFailure] = useState<string | null>(null);
   const left = recapStepsLeft(card);
   // The one step it opened on, whatever comes back to the recap meanwhile.
@@ -216,11 +220,12 @@ function Steps({ card, message }: { card: CallRecapCard; message: Pick<Message, 
       const answer = stepsAnswered(t, chosen, now, i18n.language);
       const { taken } = answer;
       leaveUnasked(waiting.filter((id) => !answer.done.has(id)));
-      setChoice((was) => ({
-        on: was.on.filter((id) => answer.why[id]),
-        edits: without(was.edits, answer.done),
-        why: answer.why,
-      }));
+      const settle = () =>
+        setChoice((was) => ({
+          on: was.on.filter((id) => answer.why[id]),
+          edits: without(was.edits, answer.done),
+          why: answer.why,
+        }));
       // One with something written stays in the list, which says it has its task.
       sayTaken(
         taken.filter(({ id }) => !edits[id]),
@@ -229,12 +234,18 @@ function Steps({ card, message }: { card: CallRecapCard; message: Pick<Message, 
       const count = Object.keys(answer.why).length;
       if (answer.done.size > 0) successHaptic();
       if (count === 0 && !taken.some(({ id }) => edits[id])) {
-        // Once the sheet is gone: an alert over one that is leaving (an agent that can't start) goes with it.
-        through(() => close(start));
+        // Once the sheet is gone: its rows keep their checks and what was written on the way down, and an alert over one
+        // that is leaving (an agent that can't start) goes with it.
+        const after = () => {
+          settle();
+          start();
+        };
+        through(() => close(after));
         // Somewhere else took the app meanwhile, and the sheet with it.
-        if (!done.current) start();
+        if (!done.current) after();
         return;
       }
+      settle();
       start();
       setSending(null);
       if (count === 0) return;
@@ -266,7 +277,7 @@ function Steps({ card, message }: { card: CallRecapCard; message: Pick<Message, 
           <GroupedList>
             <GroupedRow
               label={t("wiki.bulk.selectAll")}
-              checked={all}
+              checked={all || (chosen.length > 0 && "mixed")}
               many="box"
               disabled={open.length === 0}
               onPress={() => setChoice(() => ({ on: all ? [] : open.map((step) => step.id) }))}
@@ -289,16 +300,31 @@ function Steps({ card, message }: { card: CallRecapCard; message: Pick<Message, 
                   />
                 );
               const picked = on.includes(step.id);
-              const line = stepLine(t, i18n.language, draftOf(step), dir.nameOf);
+              const draft = draftOf(step);
+              const line = stepLine(t, i18n.language, draft, dir.nameOf);
               const wrong = why[step.id] ?? (picked ? tooLong(step) : null);
               return (
                 <GroupedRow
                   key={step.id}
                   label={words}
                   labelLines={0}
-                  {...(line ? { sub: line } : {})}
-                  subLines={0}
-                  {...(wrong ? { below: <Wrong>{wrong}</Wrong>, said: wrong } : {})}
+                  below={
+                    line || wrong ? (
+                      <>
+                        {line ? (
+                          <Text variant={SMALL_TEXT.variant} tone={SMALL_TEXT.tone}>
+                            {withAgentFaces(
+                              line,
+                              draft.assignees.map((who) => namedActor(who, dir.nameOf(who))),
+                              small,
+                            )}
+                          </Text>
+                        ) : null}
+                        {wrong ? <Wrong>{wrong}</Wrong> : null}
+                      </>
+                    ) : null
+                  }
+                  said={[line, wrong].filter(Boolean).join(", ")}
                   checked={picked}
                   many="box"
                   onPress={() =>

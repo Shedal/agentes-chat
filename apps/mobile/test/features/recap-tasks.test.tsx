@@ -8,10 +8,11 @@ import {
   type RecapTaskInput,
   type RecapTasksMade,
 } from "@agenteschat/client";
+import { useEffect } from "react";
 import { act } from "../../../../packages/ui/node_modules/@testing-library/react";
 import { fakeVoiceCalls } from "../../../web/test/fakes/calls";
 import { live, message, openChat, pass } from "../chat";
-import { chatList } from "../native";
+import { chatList, styleOf } from "../native";
 import {
   ADA_ID,
   ATLAS_ID,
@@ -26,12 +27,14 @@ import {
   pressable,
   seedState,
   settle,
+  toPress,
   type,
   until,
   words,
 } from "../render";
 
 const { RecapScreen } = await import("../../src/features/calls/RecapScreen");
+const { useStepChoice } = await import("../../src/features/calls/recap-now");
 
 /** A call's recap in its conversation: its first steps, and the choice of which become tasks. */
 
@@ -154,6 +157,8 @@ test("nothing is ticked or made at first; only the steps ticked are sent, as the
   });
   await press("Create tasks");
   expect(pressable("Create tasks")).toBeNull();
+  // Its title alone: centred, as a short row, not laid out as one with something under it.
+  expect(styleOf(toPress("Step 1")).alignItems).toBe("center");
   await press("Step 1");
   // Writing in a step ticks it.
   await press("Edit Step 3");
@@ -167,7 +172,8 @@ test("nothing is ticked or made at first; only the steps ticked are sent, as the
   await press(/^Due, /);
   await press("Tomorrow");
   await press("Done");
-  expect(words()).toMatch(/Book the big room.*João · Due tomorrow · Ada starts/);
+  expect(words()).toMatch(/Book the big room.*João · Due tomorrow · .*Ada starts/);
+  expect(styleOf(toPress(/^Book the big room/)).alignItems).toBe("flex-start");
   expect(sent(state)).toEqual([]);
   await press("Create 2 tasks");
   const [first] = sent(state);
@@ -353,6 +359,24 @@ test("a press sends once, however many times it is touched before it is drawn", 
   });
   await settle();
   expect(sent(state)).toHaveLength(1);
+});
+
+test("the checks stay on their rows until the sheet has gone", async () => {
+  const card = recap();
+  /** Whether the sheet's list was still on screen at each change of what is picked. */
+  const seen: string[] = [];
+  const Watch = () => {
+    const [{ on: picked }] = useStepChoice(card.callId);
+    useEffect(() => {
+      seen.push(`${picked.length} picked, ${on().queryAllByText("Select all").length > 0 ? "open" : "gone"}`);
+    }, [picked]);
+    return null;
+  };
+  await drawn(card, { over: <Watch /> });
+  await press("Create tasks");
+  await press("Step 1");
+  await press("Create 1 task");
+  expect(seen.slice(-2)).toEqual(["1 picked, open", "0 picked, gone"]);
 });
 
 test("a step made elsewhere leaves the sheet as it is open, unless somebody wrote in it; with none left it closes", async () => {
