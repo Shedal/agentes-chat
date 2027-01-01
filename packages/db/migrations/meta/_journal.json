@@ -3701,8 +3701,15 @@
     {
       "idx": 582,
       "version": "7",
-      "when": 1798719656128,
-      "tag": "0582_native_delegation",
+      "when": 1798674672954,
+      "tag": "0582_right_hand_own_rights",
+      "breakpoints": true
+    },
+    {
+      "idx": 583,
+      "version": "7",
+      "when": 1798799696023,
+      "tag": "0583_native_delegation",
       "breakpoints": true
     }
   ]
