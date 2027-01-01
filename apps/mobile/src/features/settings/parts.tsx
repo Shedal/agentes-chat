@@ -237,10 +237,7 @@ export function ResendCode({
   );
 }
 
-/**
- * What a member reads on a page only admins change: the lock and its line where the groups' footers start (on the
- * page's edge it stood 12 left of every other line).
- */
+/** What a member reads on a page only admins change: the lock and its line, where the groups' footers start. */
 export function ReadOnlyNote() {
   const { t } = useTranslation();
   return (
@@ -253,6 +250,19 @@ export function ReadOnlyNote() {
 /** Space above a group that has no header. */
 export function Gap() {
   return <View style={styles.gap} />;
+}
+
+/** What few need, behind one line. */
+export function Folded({ label, opens = false, children }: { label: string; opens?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(opens);
+  return (
+    <>
+      <View style={styles.fold}>
+        <Button variant="text" size="sm" wrap label={label} expanded={open} onPress={() => setOpen(!open)} />
+      </View>
+      {open ? children : null}
+    </>
+  );
 }
 
 /**
@@ -479,6 +489,7 @@ export function Meter({
 }
 
 const styles = StyleSheet.create({
+  fold: { paddingHorizontal: SPACE[1], paddingTop: SPACE[3] },
   // On a large screen the page's readable column adds its margins to them.
   body: { paddingHorizontal: SCREEN_X },
   gap: { height: SPACE[4] },

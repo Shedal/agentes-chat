@@ -102,6 +102,7 @@ import {
   useSteerStore,
   usesBrowser,
   useTakesReports,
+  useTalkPlace,
   useTaskManager,
   useThreadActivity,
   useThreadInfo,
@@ -217,6 +218,7 @@ import {
   parseMissionCommand,
   taskNoticeOf,
 } from "@agenteschat/client/lib/missions";
+import { MISSIONS_RETIRED } from "@agenteschat/client/lib/missions-retired";
 import { noAiCardOf } from "@agenteschat/client/lib/no-ai";
 import {
   isSystemLine,
@@ -313,6 +315,7 @@ import {
   FORMAT_KINDS,
   type FormatKind,
   focusAtEnd,
+  holdFoot,
   Icon,
   Input,
   isIdHandle,
@@ -331,6 +334,7 @@ import {
   mayTakeFocus,
   OPEN_LAYER,
   PixelSpinner,
+  PrivateContext,
   pastedFiles,
   SavedNote,
   Segmented,
@@ -409,7 +413,7 @@ import { dividerIsFar, earlierKey, firstNewKey, landedKey, pillParts, unseenOf }
 import { ActionCard } from "@/components/ActionCard";
 import { AskAdminButton } from "@/components/AdminAsk";
 import { AgentActionReceipts } from "@/components/AgentActions";
-import { ActorAvatar, AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
+import { ActorAvatar, AgentAvatar, AgentWho, PersonAvatar } from "@/components/AgentAvatar";
 import { AgentPanel } from "@/components/AgentPanel";
 import { ApprovalAsk, ApprovalGroupAsk } from "@/components/ApprovalAsk";
 import { AgentPanelContext, AgentPanelShownContext, useOpenAgentPanel } from "@/components/agent-panel-context";
@@ -420,7 +424,6 @@ import { ImageMaking } from "@/components/artifacts/ImageMaking";
 import { MessageFileCards } from "@/components/artifacts/MessageFileCards";
 import { useMaybeArtifactViewer } from "@/components/artifacts/viewer-context";
 import { HandedWorkLines, MessageWorkLine, RoutineRunLines } from "@/components/BackgroundWork";
-import { usePlanToast } from "@/components/BillingLinkButton";
 import { HeldBrowserCard, RunBrowserCard, useHeldCaptcha, useHeldTakeover } from "@/components/browser/BrowserCard";
 import { BrowserHandoffCard } from "@/components/browser/BrowserHandoffCard";
 import { BrowserTrailCard } from "@/components/browser/BrowserTrailCard";
@@ -452,7 +455,6 @@ import {
 } from "@/components/ChatNotices";
 import { ChatWallpaper } from "@/components/ChatWallpaper";
 import { QueueWaitTurns, useAgentsMachineId } from "@/components/ComputerQueue";
-import { ConsultationDialog } from "@/components/ConsultationDialog";
 import {
   ConsultAnswerLine,
   type ConsultGroups,
@@ -491,6 +493,7 @@ import { WaitToolOffAction } from "@/components/devices/ToolOneClick";
 import { useArchiveChannelWithUndo } from "@/components/entity-menus";
 import { ContactOfferRow, FeedbackOfferRow } from "@/components/FeedbackOffer";
 import { GroupCover, groupWho } from "@/components/GroupCover";
+import { usePlanToast } from "@/components/HoldPlanButton";
 import { InPlaceProvider } from "@/components/InPlace";
 import { HandedTaskLines, IssueTakenLine, IssueWorkCard, ViewChips } from "@/components/IssueWork";
 import { ArrivalCard, useArrival } from "@/components/invite/Arrival";
@@ -568,13 +571,7 @@ import { ChannelWelcome, colorOf } from "@/components/Sky";
 import { isStoppable, StopButton, useContinueRun, useStopRun, useWasContinued } from "@/components/StopRun";
 import { SearchResultsPanel } from "@/components/search/SearchResultsPanel";
 import { skillLine, skillTitle } from "@/components/skills/common";
-import {
-  NobodyAnswersHint,
-  nobodyAnswers,
-  TalkAskLines,
-  TalkComposerHint,
-  useLockedMentions,
-} from "@/components/TalkAsks";
+import { TalkAskSlot, TalkComposerHint, TalkPlaceContext, useLockedMentions } from "@/components/TalkAsks";
 import { TeamChecks } from "@/components/TeamChecks";
 import { ReplyChips } from "@/components/TeamPlan";
 import { TeamStalledBanner } from "@/components/TeamStalled";
@@ -613,6 +610,7 @@ import { useFileDrop } from "@/hooks/useFileDrop";
 import { useDmSidebar, useMembersColumn } from "@/hooks/useMembersColumn";
 import { useMentionSearch } from "@/hooks/useMentionSearch";
 import { useMessageEdit } from "@/hooks/useMessageEdit";
+import { measureOverflowsIn } from "@/hooks/useOverflows";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { useAgentLines } from "@/hooks/usePresence";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
@@ -643,8 +641,8 @@ import {
 } from "@/lib/open-param";
 import { usePageTitle } from "@/lib/page-title";
 import { reportPainted } from "@/lib/perf";
+import { sealed } from "@/lib/sealed";
 import { hydrateSavedChat } from "@/lib/snapshot-store";
-import { nobodyAnswersSeen } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
 import { onInView } from "@/lib/unseen";
 import { useValueStore, type ValueStore } from "@/lib/value-store";
@@ -663,6 +661,9 @@ import { ThreadPage } from "./ThreadPage";
 
 /** A live file beside the conversation: its editors come when one first opens (or in the background before). */
 const FilePanel = lazyDialog(() => import("@/components/live/FilePanel").then((m) => m.FilePanel));
+const ConsultationDialog = lazyDialog(() =>
+  import("@/components/ConsultationDialog").then((m) => m.ConsultationDialog),
+);
 const ReportDialog = lazyDialog(() => import("@/components/moderation/ReportDialog").then((m) => m.ReportDialog));
 const MessageHistoryDialog = lazyDialog(() =>
   import("@/chat/MessageHistoryDialog").then((m) => m.MessageHistoryDialog),
@@ -821,7 +822,9 @@ const OLDER_REREAD_PAGE = 200;
 type OlderPages = { pages: MessageType[]; done: boolean; joins?: string };
 /** Scrolls to a message on screen and gives it the soft highlight; false when it isn't there. */
 function highlightMessage(scroller: HTMLElement | null, messageId: string) {
-  const el = scroller?.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
+  const found = scroller?.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
+  // A pick its card already says (`PickOnCard`): the card.
+  const el = found?.matches(".choice-said:empty") ? (found.previousElementSibling as HTMLElement | null) : found;
   if (!scroller || !el) return false;
   centerChatItem(scroller, el);
   // A soft plate that fades (CSS; static with reduced motion), one at a time: a thread's root the conversation opened
@@ -851,7 +854,6 @@ function DraftComposer({
   finishingHint,
   longNotice,
   onTyped,
-  silent,
   header,
   offer,
   escAgain,
@@ -874,8 +876,6 @@ function DraftComposer({
   finishingHint: ReactNode;
   longNotice: (text: string) => ReactNode;
   onTyped: (text: string) => void;
-  /** Where no agent answers me (`nobodyAnswers`): said the first time I write there, by this key. */
-  silent: string | undefined;
   /** What to do about an agent picked from outside the channel, while the text names it. */
   offer: { handle: string; line: ReactNode } | null;
   /** Esc was pressed once: what the second press does, over everything else while the box is empty. */
@@ -890,13 +890,11 @@ function DraftComposer({
     () => quotedDraft(text, [...quotedBefore, ...kept]),
     [text, kept, quotedBefore],
   );
-  const untold = nobodyAnswersSeen.useFresh(silent ?? "") && silent !== undefined;
   const finishing = handed !== undefined && /:\s*$/.test(handed) && text === handed;
   const tooLong = tooLongToSend(text);
   const locked = useLockedMentions(text);
   const sessions = useSessionSearch(text);
   const offered = offer && mentionsHandle(text, offer.handle) ? offer.line : null;
-  const saysSilent = !header && !offered && !finishing && locked.length === 0 && untold && text.trim() !== "";
   return (
     <Composer
       {...props}
@@ -912,14 +910,9 @@ function DraftComposer({
           finishingHint
         ) : locked.length > 0 ? (
           <TalkComposerHint agents={locked} />
-        ) : saysSilent ? (
-          <NobodyAnswersHint />
         ) : undefined)
       }
-      onSend={(_, opts) => {
-        if (saysSilent) nobodyAnswersSeen.mark(silent);
-        onSend(draft.get().trim(), opts);
-      }}
+      onSend={(_, opts) => onSend(draft.get().trim(), opts)}
       value={field}
       onChange={(words) => {
         const v = withField(prefix, words);
@@ -942,10 +935,25 @@ function DraftComposer({
  * On top of the composer, what is in it: the message it answers, or a message of mine being edited (`reply` absent);
  * its × or Esc drops it. Marked so Esc goes here before the panel.
  */
-function QuoteBar({ reply, onCancel }: { reply?: ReplyRef; onCancel: () => void }) {
+function QuoteBar({
+  reply,
+  meta,
+  busy,
+  onCancel,
+}: {
+  reply?: ReplyRef;
+  /** Of the message it answers. */
+  meta?: MessageType["meta"];
+  busy?: boolean;
+  onCancel: () => void;
+}) {
   const { t } = useTranslation();
   return (
-    <div className={cx("composer-quote", reply ? "composer-quote--card" : "ac-iconline")} data-esc-layer="">
+    <div
+      className={cx("composer-quote", reply ? "composer-quote--card" : "ac-iconline")}
+      data-esc-layer=""
+      {...sealed(meta)}
+    >
       {reply ? (
         <ReplyCard reply={reply} own={false} answering />
       ) : (
@@ -958,6 +966,7 @@ function QuoteBar({ reply, onCancel }: { reply?: ReplyRef; onCancel: () => void 
         type="button"
         className="composer-reply__close"
         aria-label={t(reply ? "channel.cancelReply" : "common.cancel")}
+        disabled={busy}
         onClick={onCancel}
       >
         <Icon name="close" size={14} />
@@ -1151,7 +1160,7 @@ export function ChannelSkeleton({
           <div className="channel__spacer" aria-hidden="true" />
           <SkeletonConversationRows />
         </div>
-        <div className="channel__composer">
+        <div ref={holdFoot} className="channel__composer">
           <div className="ac-composer channel__composer-skeleton" aria-hidden="true">
             <span className="channel__composer-skeleton-line" />
             <div className="ac-composer__tools">
@@ -1201,13 +1210,19 @@ function ChannelView({
   // Thread view: the thread's root and replies (the channel's page still holds my unsent replies).
   const threadMessages = useThreadMessages(org.id, thread && readable ? channel.id : undefined, thread?.id ?? "");
   const messages = thread ? threadMessages : channelMessages;
+  // An open confidential thread is private as a whole: what is written or made in it and isn't posted yet too.
+  const isConfidential = useMemo(
+    () => Boolean(thread) && confidentialIds(threadMessages.data ?? []).size > 0,
+    [thread, threadMessages.data],
+  );
   // A coding task enriches its own thread in the normal panel. A task posted as a reply
   // in an existing discussion must leave that discussion's header and root alone.
-  const session = useMemo(
+  const openedFor = useMemo(
     () =>
       thread && chrome?.openThread && readable ? codingRoot(threadMessages.data ?? [], channel.id, thread.id) : null,
     [thread, chrome?.openThread, readable, threadMessages.data, channel.id],
   );
+  const session = openedFor?.shared ? null : openedFor;
   // Our notifications ask, under the message it follows in the channel's own list (never a thread's, never read only).
   const topLevel = useMemo(() => channelMessages.data?.filter((m) => !m.threadId), [channelMessages.data]);
   const pushAsk = usePushAsk(thread || !isMember ? undefined : topLevel);
@@ -1525,6 +1540,11 @@ function ChannelView({
   }, []);
   // Opened from a sidebar row's "Adicionar pessoas ou agentes": straight to adding, and closing that closes it all.
   const [addFirst, setAddFirst] = useState(false);
+  const [removingAgent, setRemovingAgent] = useState<RemovingChannelMember | null>(null);
+  const removeAgent = useCallback(
+    (agent: Pick<Agent, "id" | "name">) => setRemovingAgent({ kind: "agent", id: agent.id, name: agent.name }),
+    [],
+  );
   // The members column's "Adicionar pessoa ou agente": the details' add flow alone, as from a sidebar row.
   const addsMembers = isMember && managesChannel(channel, me.user.id, org);
   const addMembers = () => {
@@ -1625,7 +1645,6 @@ function ChannelView({
         .filter((a): a is Agent => Boolean(a)),
     [members.data, dir.agentById],
   );
-  const silence = can(org, "talk_to_agents") && nobodyAnswers(channelAgents);
   // What the channel suggests or picks for me goes to an agent that answers me (`canTalk`: who manages agents can't
   // talk to a locked one either), one people can read: a handle that is an id only when every agent's is.
   const queueMachine = useAgentsMachineId(useMemo(() => channelAgents.map((a) => a.id), [channelAgents]));
@@ -1772,6 +1791,10 @@ function ChannelView({
   );
   const [newerLoading, setNewerLoading] = useState(false);
   const anchor = useRef<{ row: HTMLElement; top: number } | null>(null);
+  /** Each row's height as last seen, where the page holds the place by itself: what a row grew or shrank from. */
+  const rowHeights = useRef(new WeakMap<Element, number>());
+  /** Rows that landed above what is read, until their first look: the long ones among them fold before the next frame. */
+  const justLanded = useRef(new WeakSet<Element>());
   /** Keeps what's on screen where it is as older rows land: the list moves down by what lands above its first row. */
   const keepPlace = () => {
     const el = scroller.current;
@@ -1997,7 +2020,14 @@ function ChannelView({
     // where a row on screen let it: rows drawn above right as the list reached them have none (`anchorOnScreen`).
     if (anchorsScroll() && el.scrollTop > 0 && anchorOnScreen(el)) return;
     // By what came above, not back to where the list was: the person may have scrolled on since the page was asked for.
-    if (a.row.isConnected) listMover(el).by(topInList(el, a.row) - a.top);
+    if (!a.row.isConnected) return;
+    const landed = topInList(el, a.row) - a.top;
+    // At their height now, which this moves the list by: a long message is still whole.
+    for (let row = a.row.previousElementSibling; row instanceof HTMLElement; row = row.previousElementSibling) {
+      rowHeights.current.set(row, row.offsetHeight);
+      justLanded.current.add(row);
+    }
+    listMover(el).by(landed);
   }, [older, drawAll, drawnTop]);
   // Older pages reached the conversation's first message (or it has no older ones): what stands above that message, a
   // group's cover or a DM's intro, shows only then. Shown sooner, older messages would land under it, and the list,
@@ -2156,6 +2186,18 @@ function ChannelView({
   // Questions the agents asked other agents from here, drawn inside the replies that asked them: how their answers'
   // notices draw, and which ones the working line leaves to a reply near the end (a run at work draws none yet).
   const consultRows = useMemo(() => timeline.flatMap((i) => (i.kind === "message" ? [i.message] : [])), [timeline]);
+  // Where no agent answers me, my last message says so (`talkLinesOf`): in a channel and its plain threads (a mission's
+  // and a handed task's answer by who takes part). A thread's root says it in the channel.
+  const lastRow = gap ? undefined : consultRows.at(-1);
+  const speaks = kind === "channel" && !thread?.mission && !thread?.context && can(org, "talk_to_agents");
+  const talkPlace = useTalkPlace(
+    org.id,
+    channel.id,
+    me.user.id,
+    thread && !lastRow?.threadId ? undefined : lastRow,
+    speaks ? channelAgents : null,
+    dir.memberByHandle,
+  );
   const liveRuns = useMemo(() => new Set(slots.map((slot) => slot.runId)), [slots]);
   const consultGroups = useConsultGroups(channel.id, consultRows, liveRuns, consultId);
 
@@ -2178,7 +2220,8 @@ function ChannelView({
     if (farFrame.current) return;
     farFrame.current = requestAnimationFrame(() => {
       farFrame.current = 0;
-      setFar(!farPinned.current && screenAboveEnd(el.scrollHeight - el.scrollTop - el.clientHeight, el.clientHeight));
+      const below = el.scrollHeight - el.scrollTop - listMover(el).held - el.clientHeight;
+      setFar(!farPinned.current && screenAboveEnd(below, el.clientHeight));
     });
   };
   useLayoutEffect(
@@ -2288,7 +2331,13 @@ function ChannelView({
     movedByPerson.current = true;
     autoScrollUntil.current = 0;
     trimPending.current?.();
-    // The rows drawn stay while the person reads up there: new messages below take none away above.
+    keepDrawn();
+  };
+  /**
+   * The rows drawn stay while the person reads away from the end: new messages below take none away above. Safari holds
+   * no place by itself, so each row gone up there moved what they read by its height.
+   */
+  const keepDrawn = () => {
     const top = lazyRows ? timeline[firstRow]?.key : undefined;
     if (top !== undefined && drawnTop === null) setDrawnTop((now) => now ?? top);
   };
@@ -2386,6 +2435,8 @@ function ChannelView({
   const follow = (smooth = false) => {
     const el = scroller.current;
     if (!el) return;
+    // Back at the end with a shift still held: drawn as much further down than the end, the list would be blank.
+    listMover(el).leave();
     const row = newestAnswer();
     const id = row?.dataset.readId;
     // Rows there while the conversation opens were already read: it opens at the end.
@@ -2406,6 +2457,7 @@ function ChannelView({
       if (land.held) {
         landed.current.add(id);
         stick.current = false;
+        keepDrawn();
         setHold(true);
         clearUnseen();
         if (smooth && !reducedMotionRef.current && typeof el.scrollTo === "function") {
@@ -2437,7 +2489,7 @@ function ChannelView({
   // then, or at the new "Novas" line. `null` on mounting. Kept a microtask after the cleanup: StrictMode's second run
   // of a mount comes in the same task, and isn't a return.
   const savedActivityScroll = useRef<{ top: number; newest: string | undefined } | "end" | null>(null);
-  const toBottomRef = useRef<() => void>(() => {});
+  const toBottomRef = useRef<(smooth?: boolean, sent?: boolean) => void>(() => {});
   // biome-ignore lint/correctness/useExhaustiveDependencies: on mounting and on every reveal, with what refs hold then
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -2452,6 +2504,7 @@ function ChannelView({
       }
     }
     return () => {
+      if (el) listMover(el).leave();
       const left =
         el && (movedByPerson.current || holdingRef.current) && !stick.current
           ? { top: el.scrollTop, newest: newestLine() }
@@ -2497,9 +2550,14 @@ function ChannelView({
     };
     // Reading further up in a browser with no scroll anchoring: rows drawn late above the top edge would push what
     // is on screen down, so the list moves by as much (`anchorShift`). Pinned to the end, `pin` already follows.
-    const heights = anchorsScroll() ? null : new WeakMap<Element, number>();
+    const heights = new WeakMap<Element, number>();
+    rowHeights.current = heights;
     const hold = (entries: ResizeObserverEntry[]) => {
-      if (!heights) return;
+      if (anchorsScroll()) return;
+      // The long ones fold first, whichever observer the browser runs first: folding after this one had its turn, what
+      // is on screen moved for a frame, or went blank.
+      const landed = entries.map((entry) => entry.target).filter((row) => justLanded.current.has(row));
+      if (landed.length) measureOverflowsIn(landed);
       const holding = !stick.current && Date.now() >= autoScrollUntil.current;
       const scrollTop = holding ? el.scrollTop : 0;
       const listTop = holding ? el.getBoundingClientRect().top - scrollTop : 0;
@@ -2511,15 +2569,20 @@ function ChannelView({
         const before = heights.get(target);
         // Prefer the ResizeObserver's own measured block size to avoid forcing a synchronous offsetHeight layout pass
         // across every mounted row on WebKit; fall back to offsetHeight in minimal DOMs without borderBoxSize.
-        const boxSize = entry.borderBoxSize?.[0]?.blockSize;
+        // A row that just landed can have folded since it was measured, in this very frame (`useOverflows`).
+        const measured = entry.borderBoxSize?.[0]?.blockSize;
+        const boxSize = justLanded.current.delete(target) ? undefined : measured;
         const after = typeof boxSize === "number" && boxSize > 0 ? Math.round(boxSize) : target.offsetHeight;
         heights.set(target, after);
-        if (before === undefined) first.push(target);
-        else if (holding && before !== after)
+        // Folded since: Safari still remembers it whole, and skipped now, it would stand that tall again. Its next entry,
+        // at the height it has now, marks it.
+        const folded = boxSize === undefined && measured !== undefined && Math.abs(measured - after) > 1;
+        if (target.dataset.sized === undefined && !folded) first.push(target);
+        if (before !== undefined && holding && before !== after)
           resized.push({ top: target.getBoundingClientRect().top - listTop, before, after });
       }
       // Marking a row enables content-visibility on WebKit. Finish measuring the batch before any style changes.
-      for (const row of first) if (row.dataset.sized === undefined) row.dataset.sized = "";
+      for (const row of first) row.dataset.sized = "";
       if (resized.length) move.by(anchorShift(resized, scrollTop));
     };
     // What stands above the list folding away (the day's greeting, a bar) moves its top edge up: read further up, the
@@ -2571,6 +2634,7 @@ function ChannelView({
    */
   const toBottom = (smooth = false, sent = false) => {
     const el = scroller.current;
+    if (el && listMover(el).waits(() => toBottomRef.current(smooth, sent))) return;
     const glide = smooth && !reducedMotion && typeof el?.scrollTo === "function";
     // Far from the end, or away from the latest page, a glide would run through every row in the way, each drawn and
     // measured as it passes: it froze and went on, again and again. Back to the latest page with its last rows drawn
@@ -2600,6 +2664,8 @@ function ChannelView({
     movedByPerson.current = false;
     setHold(false);
     clearUnseen();
+    // The rows kept while they read up there leave again, as when the person scrolls down here by themselves.
+    if (drawnTop !== null) trimSoon();
   };
   toBottomRef.current = toBottom;
   const previousSlots = useRef(slotsKey);
@@ -2707,8 +2773,10 @@ function ChannelView({
       setPanel({ id: threadId, reply: false, focus: messageId });
     } else openNotification(waitingOpen(item), org.id);
   };
+  const dmAgent = chrome?.dmAgentId ? dir.agentById.get(chrome.dmAgentId) : undefined;
   // A DM with an agent: its tasks (ADR 0128), a pill in the header while it has any, opening them in the side panel.
-  const tasksAgentId = chrome?.dmAgentId && !thread ? chrome.dmAgentId : null;
+  // None for an archived agent, whose DM only opens to read.
+  const tasksAgentId = dmAgent && !thread ? dmAgent.id : null;
   // Run events here update the pill live. Poll every 15 s for changes elsewhere: each read covers the
   // workspace's tasks, and an agent's DM is the screen most often left open.
   const taskView = useTaskManager(org.id, {
@@ -2731,7 +2799,6 @@ function ChannelView({
 
   // `[[` in the composer links wiki pages.
   const wikiPages = useWikiTree(org.id);
-  const dmAgent = chrome?.dmAgentId ? dir.agentById.get(chrome.dmAgentId) : undefined;
   const conversationLook = useConversationLook(
     Boolean(chrome?.dmAgentId || chrome?.dmPersonId || thread?.channelKind === "dm"),
     dmAgent ? colorOf(dmAgent) : undefined,
@@ -2797,10 +2864,10 @@ function ChannelView({
         },
       ]
     : [];
-  // Mission commands (English, like the server's): `/mission` anywhere with an agent; the rest in a mission's thread.
+  // Mission commands (English, like the server's), in the thread of an open one; none starts since they were retired.
   const threadMission = useThreadMission(org.id, thread?.id);
   const homeMission = threadMission.data && isOpenMission(threadMission.data) ? threadMission.data : null;
-  if (commandAgent && !homeMission) {
+  if (!MISSIONS_RETIRED && commandAgent && !homeMission) {
     commands.push({
       key: "mission",
       label: "/mission",
@@ -2956,7 +3023,11 @@ function ChannelView({
    */
   const revealAbove = (hold = true) => {
     if (firstRow === 0) return false;
-    if (revealTo.current !== null) return true;
+    if (revealTo.current !== null) {
+      // On their way since the list was pinned to its end, with no place to hold: the person scrolls up now.
+      if (hold && anchor.current === null) keepPlace();
+      return true;
+    }
     const top = timeline[Math.max(0, firstRow - REVEAL_ROWS)]?.key;
     if (top === undefined) return false;
     if (hold) keepPlace();
@@ -2964,16 +3035,24 @@ function ChannelView({
     startTransition(() => setDrawnTop(top));
     return true;
   };
-  // Rows too short to fill the screen above the newest get more at once: nothing would scroll to bring them, and the
-  // conversation would look as if it began there. A list with no layout to read (a test's page) gets every row.
   const rowsAbove = firstRow > 0;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: checked as the rows drawn change, and once there are rows above them
-  useLayoutEffect(() => {
+  // A mouse or a trackpad points at the list: it can scroll any moment.
+  const pointed = useRef(false);
+  /**
+   * Rows too short to fill the screen above the newest get more at once: nothing would scroll to bring them, and the
+   * conversation would look as if it began there. Pointed at, a list Safari holds no place in gets as many as a scroll
+   * keeps ahead: with one screen, the first swipe ran into the list's top before it could move by the rows landing
+   * above, and stopped there. A list with no layout to read (a test's page) gets every row.
+   */
+  const fillAbove = () => {
     const el = scroller.current;
     if (!el || !rowsReady || !rowsAbove) return;
+    const screens = pointed.current && !anchorsScroll() ? PAGE_AHEAD_SCREENS : 1;
     if (el.clientHeight === 0) setDrawAll(true);
-    else if (stick.current && el.scrollHeight - el.clientHeight < el.clientHeight) revealAbove(false);
-  }, [rowsReady, drawnTop, rowsAbove]);
+    else if (stick.current && el.scrollHeight - el.clientHeight < el.clientHeight * screens) revealAbove(false);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: checked as the rows drawn change, and once there are rows above them
+  useLayoutEffect(fillAbove, [rowsReady, drawnTop, rowsAbove]);
   // Before paint: the rows show at the message in the frame they first draw.
   // biome-ignore lint/correctness/useExhaustiveDependencies: steps while the timeline grows
   useLayoutEffect(() => {
@@ -3071,12 +3150,14 @@ function ChannelView({
   }, [found, focusDone, focusTarget, serverRead, introPending, around, messages.isFetching]);
   /** A quote was clicked: the original on screen, or paged in like `?m=`. */
   const jumpTo = (messageId: string, quiet = false) => {
+    if (scroller.current && listMover(scroller.current).waits(() => jumpLatest.current(messageId, quiet))) return;
     quietJump.current = quiet;
     if (highlightMessage(scroller.current, messageId)) {
       goingTo.current = { id: messageId, landed: true };
       jumping.current = false;
       setFocusDone(true);
       stick.current = false;
+      keepDrawn();
       if (!panel) setSearchOpen(false);
       return;
     }
@@ -3215,7 +3296,7 @@ function ChannelView({
       edit.save(text, (message) => changeOlder(message, false));
       return;
     }
-    if (attached.length === 0 && parseMissionCommand(text)) {
+    if (attached.length === 0 && (threadMission.data || !MISSIONS_RETIRED) && parseMissionCommand(text)) {
       void runCommand(text);
       return;
     }
@@ -3434,6 +3515,8 @@ function ChannelView({
           landChatItem(el, line, "start");
           return;
         }
+        // Past the divider already, still for a while over a long answer: that is reading, never taken back up.
+        if (top < el.scrollTop) return;
         autoScrollUntil.current = Date.now() + 600;
         if (!reducedMotion && typeof el.scrollTo === "function") el.scrollTo({ top: top - 12, behavior: "smooth" });
         else el.scrollTop = top - 12;
@@ -3520,6 +3603,11 @@ function ChannelView({
       ? greetingSuggestions(t, a.role).map((s) => ({ label: `@${a.name} ${s}`, text: `@${a.handle} ${s}` }))
       : [];
   }, [chrome?.suggestions, suggestedAgent, t]);
+
+  // An empty channel with no agent in it: nobody answers there, so it says so and offers an agent, not a hello alone.
+  const noAgentHere =
+    !chrome && !groupConversation && channel.can?.post !== false && members.data !== undefined && !channelAgents.length;
+  const aloneHere = channelPeople.every((p) => p.userId === me.user.id);
 
   // "Ajustar trecho": the channel's messages that can be in the range (and the moved ones, back in
   // their place), with the selection band in place of the timeline and its bar in place of the composer.
@@ -3834,6 +3922,7 @@ function ChannelView({
         pending={!members.data || dir.loading}
         onClose={() => toggleColumn(membersColumn)}
         {...(addsMembers ? { onAdd: addMembers } : {})}
+        onRemoveAgent={removeAgent}
       />
     );
 
@@ -3851,6 +3940,7 @@ function ChannelView({
                 ref={pageRef}
                 className={cx("shell__main shell__main--chat", chrome?.panel && "thread-panel__chat")}
                 data-continues={continues || undefined}
+                data-private={isConfidential ? "" : undefined}
               >
                 {/* A page's own header (a DM's) gets the agent's tasks for its pill (`AgentTasksPill`). */}
                 {chrome?.header ? (
@@ -3958,6 +4048,7 @@ function ChannelView({
                           dock={dockOn ? requestDock : null}
                           stop={stopTarget?.runId}
                           drawn={rowDrawn}
+                          sharedRoot={openedFor?.shared ? openedFor.threadId : null}
                           seat={{
                             orgId: org.id,
                             channelId: channel.id,
@@ -3978,6 +4069,13 @@ function ChannelView({
                             aria-label={t("channel.messages")}
                             aria-live="polite"
                             aria-relevant="additions"
+                            onPointerEnter={(e) => {
+                              pointed.current = e.pointerType === "mouse";
+                              fillAbove();
+                            }}
+                            onPointerLeave={() => {
+                              pointed.current = false;
+                            }}
                             onWheel={(e) => {
                               markScrollGesture();
                               if (e.deltaY < 0) {
@@ -3987,7 +4085,8 @@ function ChannelView({
                                 // where the wheel takes it when the rows above land without moving it. The wheel brings
                                 // the rows above itself, and once every row is drawn, the page before.
                                 const el = e.currentTarget;
-                                if (el.scrollTop <= el.clientHeight * PAGE_AHEAD_SCREENS && !revealAbove()) loadOlder();
+                                const readTop = el.scrollTop + listMover(el).held;
+                                if (readTop <= el.clientHeight * PAGE_AHEAD_SCREENS && !revealAbove()) loadOlder();
                               } else markGesture();
                             }}
                             onTouchMove={() => {
@@ -4077,10 +4176,18 @@ function ChannelView({
                                     title={
                                       channel.can?.post === false
                                         ? t("chat.readOnlyEmpty")
-                                        : (chrome?.emptyTitle ?? t("chat.sayHiChannel", { channel: channel.name }))
+                                        : (chrome?.emptyTitle ??
+                                          t(noAgentHere && aloneHere ? "chat.noAgentChannel" : "chat.sayHiChannel", {
+                                            channel: channel.name,
+                                          }))
                                     }
                                     actions={
-                                      emptySuggestions.length > 0 && channel.can?.post !== false ? (
+                                      noAgentHere ? (
+                                        <NoAgentActions
+                                          rightHandId={rightHandId}
+                                          {...(addsMembers ? { onAdd: addMembers } : {})}
+                                        />
+                                      ) : emptySuggestions.length > 0 && channel.can?.post !== false ? (
                                         <fieldset className="channel__suggestions">
                                           <legend className="ac-visually-hidden">{t("chat.suggestions")}</legend>
                                           {emptySuggestions.map((s) => (
@@ -4101,7 +4208,11 @@ function ChannelView({
                                   >
                                     {channel.can?.post === false
                                       ? undefined
-                                      : (chrome?.emptyText ?? (chrome?.dmPersonId ? undefined : t("chat.sayHiText")))}
+                                      : noAgentHere
+                                        ? addsMembers
+                                          ? t("chat.noAgentText")
+                                          : undefined
+                                        : (chrome?.emptyText ?? (chrome?.dmPersonId ? undefined : t("chat.sayHiText")))}
                                   </EmptyState>
                                 </div>
                               )}
@@ -4122,23 +4233,26 @@ function ChannelView({
                               />
                             ) : (
                               <LivePresenceScope ids={liveFileIds}>
-                                <Timeline
-                                  items={repliesPending || introPending || seeking ? NO_ROWS : timeline}
-                                  // Held rows aren't its first load: counted then, they would all enter as new ones.
-                                  ready={serverRead && !repliesPending && !introPending && !seeking}
-                                  slots={gap ? NO_SLOTS : slots}
-                                  runKeys={runKeys.current}
-                                  divider={divider}
-                                  channelId={channel.id}
-                                  runVisible={runVisible}
-                                  dmPersonId={thread ? undefined : chrome?.dmPersonId}
-                                  consultGroups={consultGroups}
-                                  seenId={thread ? null : seenId}
-                                  from={repliesPending || introPending || seeking ? 0 : firstRow}
-                                  codingRoot={session}
-                                  codingAction={codingAction}
-                                  openThreadId={panel?.id ?? null}
-                                />
+                                <TalkPlaceContext.Provider value={talkPlace}>
+                                  <Timeline
+                                    items={repliesPending || introPending || seeking ? NO_ROWS : timeline}
+                                    // Held rows aren't its first load: counted then, they would all enter as new ones.
+                                    ready={serverRead && !repliesPending && !introPending && !seeking}
+                                    slots={gap ? NO_SLOTS : slots}
+                                    runKeys={runKeys.current}
+                                    divider={divider}
+                                    channelId={channel.id}
+                                    runVisible={runVisible}
+                                    dm={isDm}
+                                    dmPersonId={thread ? undefined : chrome?.dmPersonId}
+                                    consultGroups={consultGroups}
+                                    seenId={thread ? null : seenId}
+                                    from={repliesPending || introPending || seeking ? 0 : firstRow}
+                                    codingRoot={openedFor}
+                                    codingAction={codingAction}
+                                    openThreadId={panel?.id ?? null}
+                                  />
+                                </TalkPlaceContext.Provider>
                                 {codingAction && !codingAction.messageId && codingAction.content}
                                 {repliesPending && (
                                   <LoadingConversation count={Math.min((thread?.replyCount ?? 0) + 1, 6)} />
@@ -4174,7 +4288,7 @@ function ChannelView({
                             )}
                           </section>
                         </RowsProvider>
-                        <div className="channel__composer">
+                        <div ref={holdFoot} className="channel__composer">
                           {/* Over its top edge, stacked up from there and taking no room in the conversation: the
                               day's greeting stands on it, the ways down to the latest messages float over that. */}
                           <div className="channel__floor">
@@ -4290,7 +4404,7 @@ function ChannelView({
                                   edit={
                                     editing
                                       ? {
-                                          header: <QuoteBar onCancel={edit.cancel} />,
+                                          header: <QuoteBar busy={edit.saving} onCancel={edit.cancel} />,
                                           label: t("channel.editing"),
                                           canSendEmpty:
                                             artifactRefs(edit.message?.meta).length > 0 ||
@@ -4356,7 +4470,6 @@ function ChannelView({
                                         }
                                       : null
                                   }
-                                  silent={!chrome && !thread && silence ? `${me.user.id}.${channel.id}` : undefined}
                                   onFocus={() => sendIntent("focus")}
                                   escAgain={escLine}
                                   header={
@@ -4364,6 +4477,7 @@ function ChannelView({
                                       <>
                                         <QuoteBar
                                           reply={answering}
+                                          meta={answered?.meta}
                                           onCancel={() => {
                                             setQuote(null);
                                             composer.current?.focus();
@@ -4474,15 +4588,22 @@ function ChannelView({
                     )}
 
                     {!chrome?.header && (
-                      <ChannelDetails
-                        open={detailsOpen}
-                        onOpenChange={(open) => {
-                          setDetailsOpen(open);
-                          if (!open) setAddFirst(false);
-                        }}
-                        channel={channel}
-                        startAdding={addFirst}
-                      />
+                      <>
+                        <ChannelDetails
+                          open={detailsOpen}
+                          onOpenChange={(open) => {
+                            setDetailsOpen(open);
+                            if (!open) setAddFirst(false);
+                          }}
+                          channel={channel}
+                          startAdding={addFirst}
+                        />
+                        <RemoveChannelMemberDialog
+                          channel={channel}
+                          removing={removingAgent}
+                          onClose={() => setRemovingAgent(null)}
+                        />
+                      </>
                     )}
                     {missionDraft !== null && (
                       <NewMissionDialog
@@ -4586,39 +4707,41 @@ function ChannelView({
               {consultId && (
                 /* Rows from more than the two people of a DM: they keep their names there too. */
                 <MessageLookContext.Provider value={namedLook}>
-                  <ConsultationDialog
-                    key={consultId}
-                    channelId={channel.id}
-                    // The same header from a DM and from a thread of it.
-                    channelName={
-                      chrome?.composerTarget || (thread?.channelKind ?? "channel") !== "channel" ? null : channel.name
-                    }
-                    consultationId={consultId}
-                    dmAgentId={chrome?.dmAgentId}
-                    group={consult?.group}
-                    onClose={() => setConsult(null)}
-                    // The composer takes the focus once the dialog is gone: its trap would hold it while open.
-                    onTalk={(handle) => {
-                      setConsult(null);
-                      actions.insertMention(handle);
-                      requestAnimationFrame(() => actions.focusComposer());
-                    }}
-                    onAnswer={() => {
-                      setConsult(null);
-                      requestAnimationFrame(() => actions.focusComposer());
-                    }}
-                    renderMessage={(m, grouped) => (
-                      <ErrorBoundary resetKey={m} fallback={unshownLine}>
-                        <TimelineMessage
-                          message={m}
-                          grouped={grouped}
-                          entering={false}
-                          modelLabels={NO_LABELS}
-                          readOnly
-                        />
-                      </ErrorBoundary>
-                    )}
-                  />
+                  <Suspense fallback={null}>
+                    <ConsultationDialog
+                      key={consultId}
+                      channelId={channel.id}
+                      // The same header from a DM and from a thread of it.
+                      channelName={
+                        chrome?.composerTarget || (thread?.channelKind ?? "channel") !== "channel" ? null : channel.name
+                      }
+                      consultationId={consultId}
+                      dmAgentId={chrome?.dmAgentId}
+                      group={consult?.group}
+                      onClose={() => setConsult(null)}
+                      // The composer takes the focus once the dialog is gone: its trap would hold it while open.
+                      onTalk={(handle) => {
+                        setConsult(null);
+                        actions.insertMention(handle);
+                        requestAnimationFrame(() => actions.focusComposer());
+                      }}
+                      onAnswer={() => {
+                        setConsult(null);
+                        requestAnimationFrame(() => actions.focusComposer());
+                      }}
+                      renderMessage={(m, grouped) => (
+                        <ErrorBoundary resetKey={m} fallback={unshownLine}>
+                          <TimelineMessage
+                            message={m}
+                            grouped={grouped}
+                            entering={false}
+                            modelLabels={NO_LABELS}
+                            readOnly
+                          />
+                        </ErrorBoundary>
+                      )}
+                    />
+                  </Suspense>
                 </MessageLookContext.Provider>
               )}
               {!chrome && !profile && membersColumn.sheet && (
@@ -4635,6 +4758,7 @@ function ChannelView({
                         },
                       }
                     : {})}
+                  onRemoveAgent={removeAgent}
                   onClose={membersColumn.closeSheet}
                 />
               )}
@@ -4697,6 +4821,7 @@ const Timeline = memo(function Timeline({
   divider,
   channelId,
   runVisible,
+  dm,
   dmPersonId,
   consultGroups,
   seenId = null,
@@ -4717,6 +4842,8 @@ const Timeline = memo(function Timeline({
   /** This conversation's channel, and which runs' threads it shows (a held browser card's place). */
   channelId: string;
   runVisible: { current: (r: { threadId: string | null; provisional?: boolean }) => boolean };
+  /** A direct conversation, or a thread of one. */
+  dm: boolean;
   /** A DM with this person: my turns' time lines keep the slot of their face (`SeenMark`). */
   dmPersonId?: string;
   /** The agents' questions to other agents: inside the replies that asked, and how their answers draw. */
@@ -4762,6 +4889,7 @@ const Timeline = memo(function Timeline({
   );
   const rowMessages = useMemo(() => items.flatMap((i) => (i.kind === "message" ? [i.message] : [])), [items]);
   const reported = useMemo(() => workFailuresShown(rowMessages), [rowMessages]);
+  const confidential = useMemo(() => confidentialIds(rowMessages), [rowMessages]);
   // Commands allowed without a card, a minute apart: one line for the run of them.
   const autoApproved = useMemo(() => groupAutoApproved(rowMessages), [rowMessages]);
   // The milestones the code sessions opened from here told it (ADR 0215 §8, §11): each session's newest is its card,
@@ -4929,17 +5057,20 @@ const Timeline = memo(function Timeline({
         grouped={false}
         entering={blockEnters.current.get(slot.key) ?? false}
         modelLabels={modelLabels}
+        confidential={confidential}
       />
     );
   };
-  // A row after a consulted agent's words folded into its asker's quote doesn't group under them.
+  // A row after a consulted agent's folded words doesn't group under them.
   let afterRelayed = false;
+  // Who spoke last here, when an agent: a DM names no one, so its agent is named again after a colleague's message.
+  let agentBefore: string | null = null;
   for (const [at, item] of items.entries()) {
     if (at < from) continue;
     const blocks = blocksBefore.get(at);
     for (const slot of blocks ?? []) rows.push(blockRow(slot));
-    // A consulted agent's words: the quote at the top of its asker's message right below, else its question's pair
-    // row in their place (agents' talk never takes a row of its own here).
+    // A consulted agent's words: its question's pair row in their place, or nothing (agents' talk never takes a row of
+    // its own here; the report of handed work isn't among them).
     if (item.kind === "message" && consultGroups.relayed.has(item.message.id)) {
       const standIn = consultGroups.standIns.get(item.message.id);
       if (standIn) rows.push(<ConsultAnswerLine key={item.key} message={item.message} consultation={standIn} />);
@@ -5003,19 +5134,26 @@ const Timeline = memo(function Timeline({
       );
       continue;
     }
-    // Keep the agent's acknowledgement in the conversation. Legacy roots only restate the header.
+    // Keep the agent's acknowledgement in the conversation. Legacy roots only restate the header, or are the card.
     if (m.id === codingRoot?.threadId) {
       rows.push(<CodingOrigin key={`request-${item.key}`} root={m} requestId={codingRoot.requestId} />);
       afterRelayed = true;
-      if (!codingAcknowledged(m)) continue;
+      if (!codingAcknowledged(m) && !codingRoot.shared) continue;
     }
     const special = threadRow(item.key, m);
     if (special) {
       rows.push(special);
       continue;
     }
+    if (item.onCard) {
+      rows.push(<PickOnCard key={item.key} message={m} reportedFailures={reported} />);
+      continue;
+    }
     const entering = initial !== null && entersWithMotion(item.key, m.createdAt, initial, mountedAt);
     const blockKey = m.agentRunId && blockRows.get(m.agentRunId) === item.key ? runKeys.get(m.agentRunId) : undefined;
+    const speaker = m.author.type === "agent" ? m.author.id : null;
+    const named = dm && speaker !== null && agentBefore !== null && agentBefore !== speaker;
+    agentBefore = speaker;
     rows.push(
       blockKey && m.agentRunId ? (
         // Seen live: the same block, grouped as it was while it worked.
@@ -5027,8 +5165,8 @@ const Timeline = memo(function Timeline({
           entering={false}
           modelLabels={modelLabels}
           replyContext={item.context}
-          answeredChoiceId={item.answeredChoiceId}
           lastOfRun={lastByRun.get(m.agentRunId) === item.key}
+          named={named}
           run={run}
           answer={answers.has(m.id)}
         />
@@ -5040,13 +5178,14 @@ const Timeline = memo(function Timeline({
           entering={entering}
           modelLabels={modelLabels}
           replyContext={item.context}
-          answeredChoiceId={item.answeredChoiceId}
           reportedFailures={m.author.type === "person" ? reported : undefined}
           lastOfRun={Boolean(m.agentRunId && lastByRun.get(m.agentRunId) === item.key)}
           dmPersonId={dmPersonId}
           seen={m.id === seenId}
           codingAction={codingAction?.messageId === m.id ? codingAction.content : null}
           helping={m.agentRunId && !isMediaAfterReply(m.meta) ? consultGroups.helping.get(m.agentRunId) : undefined}
+          wordless={dm && consultGroups.wordless.has(m.id)}
+          named={named}
           run={run}
           answer={answers.has(m.id)}
         />
@@ -5115,8 +5254,12 @@ const NO_LABELS = new Map<string, string>();
 const NO_SLOTS: RunSlot[] = [];
 const NO_ROWS: ReturnType<typeof buildTimeline> = [];
 
+/** The confidential messages here (ADR 0190): what a run they started shows before it posts is confidential too. */
+const confidentialIds = (messages: readonly MessageType[]): ReadonlySet<string> =>
+  new Set(messages.flatMap((m) => (m.meta?.confidential === true ? [m.id] : [])));
+
 /** The live run as a message, while it has none (the block's header comes from the run): from when it started. */
-function liveMessageOf(r: LiveRun): MessageType {
+function liveMessageOf(r: LiveRun, confidential: boolean): MessageType {
   return {
     id: `live:${r.runId}`,
     channelId: r.channelId,
@@ -5125,7 +5268,7 @@ function liveMessageOf(r: LiveRun): MessageType {
     body: "",
     mentionedAgentIds: [],
     agentRunId: r.runId,
-    meta: {},
+    meta: confidential ? { confidential } : {},
     createdAt: new Date(r.startedAt ?? Date.now()).toISOString(),
   } as MessageType;
 }
@@ -5140,16 +5283,19 @@ function RunBlock({
   runId,
   message,
   grouped,
+  confidential,
   ...rest
 }: {
   runId: string;
   message?: MessageType;
   grouped: boolean;
+  /** `confidentialIds` here, for its row while it has no message. */
+  confidential?: ReadonlySet<string>;
   entering: boolean;
   modelLabels: Map<string, string>;
   replyContext?: ReplyRef;
-  answeredChoiceId?: string;
   lastOfRun?: boolean;
+  named?: boolean;
   run?: RunPosition;
   answer?: boolean;
 }) {
@@ -5162,10 +5308,11 @@ function RunBlock({
   const liveChannel = live?.channelId;
   const liveThread = live?.threadId;
   const liveStart = live?.startedAt;
+  const isConfidential = confidential?.has(live?.triggerMessageId ?? "") ?? false;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the placeholder only depends on who and when
   const placeholder = useMemo(
-    () => (live ? liveMessageOf(live) : null),
-    [liveId, liveAgent, liveChannel, liveThread, liveStart],
+    () => (live ? liveMessageOf(live, isConfidential) : null),
+    [liveId, liveAgent, liveChannel, liveThread, liveStart, isConfidential],
   );
   // At work the bar above the composer speaks for it, and the block draws only for something to show (`rowShows`): in
   // a code session also its phone's line, which leads to that phone on the session's Screen (ADR 0215 §18).
@@ -5213,7 +5360,7 @@ function LiveNotices({ channelId }: { channelId: string }) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const notices = useLive((s) => s.notices[channelId]);
-  // Its plan's: the line under my message says it, with the way out (`TalkAskLines`).
+  // Its plan's: the line under my message says it, with the way out (`TalkAskSlot`).
   const shown = notices?.filter(
     (n) => n.code !== "audience.plan_owner_only" || !planKeepsOut(dir.agentById.get(n.agentId)),
   );
@@ -5274,6 +5421,8 @@ function RunClock({ run }: { run: LiveRun }) {
 const RowStopContext = createContext<string | undefined>(undefined);
 /** Told when a run's live row is drawn, so the view measures which blocks are in view again. */
 const RowDrawnContext = createContext<(() => void) | undefined>(undefined);
+/** The root of a thread opened for a coding session that holds others too: its card shows there, as theirs do. */
+const SharedRootContext = createContext<string | null>(null);
 
 /**
  * Rows share the request registry and dock, emoji labels, the run they can stop and a callback to report a draw.
@@ -5286,6 +5435,7 @@ function RowsProvider({
   dock,
   stop,
   drawn,
+  sharedRoot,
   seat,
   code,
   children,
@@ -5296,6 +5446,7 @@ function RowsProvider({
   dock: RequestDock | null;
   stop: string | undefined;
   drawn: () => void;
+  sharedRoot: string | null;
   seat: Omit<Parameters<typeof ConversationSeat>[0], "children">;
   code: boolean;
   children: ReactNode;
@@ -5307,7 +5458,9 @@ function RowsProvider({
           <RequestDockProvider value={dock}>
             <RowDrawnContext.Provider value={drawn}>
               <RowStopContext.Provider value={stop}>
-                <ConversationEmojiLabels.Provider value={emoji}>{children}</ConversationEmojiLabels.Provider>
+                <SharedRootContext.Provider value={sharedRoot}>
+                  <ConversationEmojiLabels.Provider value={emoji}>{children}</ConversationEmojiLabels.Provider>
+                </SharedRootContext.Provider>
               </RowStopContext.Provider>
             </RowDrawnContext.Provider>
           </RequestDockProvider>
@@ -5339,14 +5492,40 @@ function RunTail({ run, canStop = true }: { run: LiveRun; canStop?: boolean }) {
 }
 
 /**
- * The person's picks on a choice card (ADR 0124), sent as their message: the check on the first line, then a line per
- * question, the question quiet and the answer standing out. A reply that doesn't carry them apart is one line.
+ * A pick whose card is the row right above it (`pickedOnCardAbove`): the card says it, so here stands only what hangs
+ * from the message (why its agent can't answer, its thread, its reactions), and mostly nothing.
+ */
+function PickOnCard({
+  message: m,
+  reportedFailures,
+}: {
+  message: MessageType;
+  reportedFailures: ReadonlySet<string> | undefined;
+}) {
+  const threadLine = useChannelThread((view) => view?.lines.get(m.id));
+  const inChannel = useChannelThread((view) => view !== null);
+  const reactions = useMessageReactions(m.id, m.reactions, { feedback: false, load: false });
+  return (
+    <div className="choice-said" data-message-id={m.id}>
+      <MessageReceipts message={m} part="line" reportedFailures={reportedFailures} />
+      {threadLine ? (
+        <ThreadReplyLine thread={threadLine.thread} count={threadLine.count} />
+      ) : (
+        inChannel && !m.threadId && <ThreadReplyingLine messageId={m.id} channelId={m.channelId} />
+      )}
+      <MessageReactions reactions={reactions} />
+    </div>
+  );
+}
+
+/**
+ * The person's picks on a choice card (ADR 0124), sent as their message, away from their card: a line per question, the
+ * question quiet and the answer standing out. A reply that doesn't carry them apart is one line.
  */
 function ChoiceReply({ body, meta }: { body: string; meta: Record<string, unknown> | undefined }) {
   const rows = choiceReplyRows(body, meta);
   return (
-    <div className="choice-reply ac-iconline">
-      <Icon name="check" size={14} />
+    <div className="choice-reply">
       {rows ? (
         <span className="choice-reply__rows">
           {rows.map((r, i) => (
@@ -5683,7 +5862,7 @@ function ActivityBar({
   const ask = asks[0];
   const askName = ask ? (dir.anyAgent(ask.agentId)?.name ?? t("channel.unknownAgent")) : "";
   if (member && !ask && waiting.length) return <WaitingLine items={waiting} onSee={onSeeWaiting} />;
-  // People typing or recording: their words and marks, no faces (the agents' working row is the agents' own).
+  // People typing or recording, apart from the agents' working row, which is the agents' own.
   const typing = !ask && people.length > 0;
   // Nobody at work and nothing waiting on the reader: the soonest return rests in the same box (ADR 0037 addendum).
   const rest = !ask && !typing && entries.length === 0 && returns.length > 0;
@@ -5754,6 +5933,7 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
   const { t, i18n } = useTranslation();
   const look = useContext(MessageLookContext);
   const { runs, line, entries, now } = useWorkHere(here);
+  const confidential = useMemo(() => confidentialIds(here.messages), [here.messages]);
   const agents = entries.filter((e) => e.type === "agent");
   const lead = agents[0];
   // The time, the step and the app are one agent's: with several, the line can't say whose.
@@ -5790,8 +5970,8 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
   const codeOpen = Boolean(code) && codeOpenFor === solo?.runId;
   if (entries.length === 0) return null;
   // The face's column holds whoever does the work, in its aura while it works: the agent at work, or the one a
-  // question or hand-off went to (its own wait holds it still). The line names both and never repeats a face: the
-  // others in its group are the others at it.
+  // question or hand-off went to (its own wait holds it still). The line gives each of two
+  // names its own face, and the others in the group are the others at it.
   const worker = consult ? { id: consult.to, name: consult.toName } : lead;
   const atWork = consult ? !consult.yours && !consult.wait : Boolean(lead);
   const faces = barFaces(entries).filter((e) => e !== lead);
@@ -5802,6 +5982,7 @@ function WorkingTail({ onSeeAsk, ...here }: WorkHere & { onSeeAsk: (id: string) 
     // biome-ignore lint/a11y/useKeyWithClickEvents: same
     <div
       className="working-tail"
+      data-private={runs.some((r) => confidential.has(r.triggerMessageId ?? "")) ? "" : undefined}
       data-browser={openBrowser ? true : undefined}
       data-several={faces.length > 0 ? true : undefined}
       onClick={
@@ -5933,7 +6114,6 @@ const MessageLine = memo(function MessageLine({
   entering,
   modelLabels,
   replyContext,
-  answeredChoiceId,
   reportedFailures,
   live = null,
   failureSaid = false,
@@ -5943,6 +6123,8 @@ const MessageLine = memo(function MessageLine({
   seen = false,
   codingAction,
   helping,
+  wordless = false,
+  named = false,
   readOnly = false,
   run = "solo",
   answer = false,
@@ -5953,7 +6135,6 @@ const MessageLine = memo(function MessageLine({
   modelLabels: Map<string, string>;
   /** Shown away from the message it answers: that message, quoted above (`buildTimeline`). */
   replyContext?: ReplyRef;
-  answeredChoiceId?: string;
   reportedFailures?: ReadonlySet<string> | undefined;
   /** The run still at work (the row is its live block; `message` is a placeholder). */
   live?: LiveRun | null;
@@ -5968,8 +6149,12 @@ const MessageLine = memo(function MessageLine({
   /** My latest message, which they read: their face in that slot. */
   seen?: boolean;
   codingAction?: ReactNode;
-  /** Posted by a run answering another agent's question from here: "ajudando o Theo · Ver conversa". */
+  /** Posted by a run answering another agent's question from here: "a pedido do Theo · Ver conversa". */
   helping?: RunConsultation;
+  /** In a DM, its files alone: its words stay in the two agents' conversation (`ConsultPlaces.wordless`). */
+  wordless?: boolean;
+  /** In a DM, right after another agent's message: its name, which the DM leaves out otherwise. */
+  named?: boolean;
   /** Shown where the person can't act on it (a question opened in the panel): no feedback, reactions or menu. */
   readOnly?: boolean;
   /** Its place in its author’s run (`runPosition`), for the corners on the speaker’s side. */
@@ -5995,6 +6180,7 @@ const MessageLine = memo(function MessageLine({
   const dir = useDirectory(org.id);
   const actions = useChannelActions();
   const pushAsk = useContext(PushAskContext);
+  const sharedRoot = useContext(SharedRootContext) === m.id;
   // Its own thread only: a reply landing in another thread doesn't draw this row again.
   const threadLine = useChannelThread((view) => view?.lines.get(m.id));
   const inChannel = useChannelThread((view) => view !== null);
@@ -6036,8 +6222,9 @@ const MessageLine = memo(function MessageLine({
   const choiceReply = Boolean(m.meta?.choiceReply);
   // My own message with a code block or a table: the bubble takes the row's whole width.
   const wide = useMemo(() => own && hasWideBlock(body), [own, body]);
-  // A long message from one agent to another (ADR 0034): its first paragraph and "Ver mais", which opens the rest in
-  // place. In a thread view (no panel), where it is already read, it stays whole.
+  // A long message from one agent to another, or the report of work another agent handed it (ADR 0034): how it starts
+  // and "Ver mais", which opens the rest in place. In a thread view (no panel), where it is already read, it stays
+  // whole.
   const foldsTalk = !live && !m.local && !readOnly && Boolean(actions?.openThread);
   const talk = useMemo(
     () =>
@@ -6131,10 +6318,9 @@ const MessageLine = memo(function MessageLine({
   );
   // Files an agent made, or a person attached.
   const refs = artifactRefs(meta);
-  const artifacts = answeredChoiceId ? refs.filter((r) => r.id !== answeredChoiceId) : refs;
   // In a code session a phone's recording or screenshot is a line that opens its tab (ADR 0215 §18), not a card.
-  const captures = screenPanel ? artifacts.filter(isPhoneCapture) : [];
-  const fileCards = captures.length > 0 ? artifacts.filter((r) => !isPhoneCapture(r)) : artifacts;
+  const captures = screenPanel ? refs.filter(isPhoneCapture) : [];
+  const fileCards = captures.length > 0 ? refs.filter((r) => !isPhoneCapture(r)) : refs;
   // One picture, video, PDF or page: its comments are the message's talk, the only line under it.
   const one = fileCards.length === 1 && !fileCards[0]?.deleted ? fileCards[0] : undefined;
   const oneFile = useArtifact(org.id, one?.id ?? null).data;
@@ -6145,7 +6331,8 @@ const MessageLine = memo(function MessageLine({
   const voice = useMemo(() => voiceOf(m.meta), [m.meta]);
   const callRecap = useMemo(() => callRecapOf(m.meta), [m.meta]);
   const callRecording = useMemo(() => callRecordingOf(m.meta), [m.meta]);
-  // The one an agent adds after its own reply: a message of its own, not a reply (no feedback, no run's cards).
+  // What an agent adds after its own reply (a sticker, a card it offers): a message of its own, not a reply (no
+  // feedback, no run's cards).
   const mediaAfter = isMediaAfterReply(m.meta);
   // The run this message answers for (its steps, its browser, the questions it asked): none for that one.
   const replyRun = mediaAfter || m.deleted ? null : m.agentRunId;
@@ -6176,6 +6363,8 @@ const MessageLine = memo(function MessageLine({
   const coding = m.author.type === "agent" && !m.local ? codingTaskId(meta) : null;
   const acknowledgement = codingAcknowledged(m);
   const codingCard = coding && !acknowledgement;
+  // Its thread's header stands for the card, but for one that holds other sessions.
+  const cardUnder = acknowledgement && (inChannel || sharedRoot);
   const codingEntry = coding && (
     <CodingTaskCard key={coding} id={coding} message={m} fallback={body} readOnly={readOnly} />
   );
@@ -6213,11 +6402,12 @@ const MessageLine = memo(function MessageLine({
   const over = pair !== null || missedCall !== null;
   // My words that asked for that call, over its own.
   const askedWords = missedCall?.to?.id === me.user.id ? missedCall.words : undefined;
-  // Another agent's message in an agent's DM (it helps that agent): its name on its first line, the DM names only one.
+  // Another agent's message in an agent's DM (it helps that agent), and that agent's own right after it: the name on
+  // its first line, the DM names only one.
   const look = useContext(MessageLookContext);
   const helpingLook = useMemo(
-    () => ((helping || forwarded !== null) && look && !look.names ? { ...look, names: true } : null),
-    [helping, forwarded, look],
+    () => ((helping || named || forwarded !== null) && look && !look.names ? { ...look, names: true } : null),
+    [helping, named, forwarded, look],
   );
   // Nobody called it: it joined the conversation on its own (`meta.joined`).
   const joined = m.author.type === "agent" && meta.joined === true;
@@ -6278,7 +6468,7 @@ const MessageLine = memo(function MessageLine({
     agentName: agent?.name ?? t("channel.unknownAgent"),
   });
   // A row with a bar has the same actions in a menu a long press opens on touch (an agent's sticker gets a person's).
-  const personBar = (m.author.type === "person" || mediaAfter) && !m.local && !m.deleted;
+  const personBar = (m.author.type === "person" || (mediaAfter && !card)) && !m.local && !m.deleted;
   const clockWords = formatTime(i18n.language, m.createdAt);
   const barred = !readOnly && (feedback || personBar);
   // Watched live here: the steps it took stay in the block, folded ("3 passos"), instead of the summary.
@@ -6290,7 +6480,8 @@ const MessageLine = memo(function MessageLine({
   // A bubble needs words. A reply in progress shows them all at once when it lands.
   const bodyShown = live
     ? false
-    : !missionCard &&
+    : !wordless &&
+      !missionCard &&
       // A request says its action itself ("Pedido de aprovação: …" would repeat it).
       !approvalId &&
       // A call's recap card is titled with the call: "Call recap: Standup" above it would say it twice.
@@ -6307,7 +6498,7 @@ const MessageLine = memo(function MessageLine({
       !(question && body.trim() === question.text.trim()) &&
       !(voice && !body.trim()) &&
       !choiceReply &&
-      Boolean(body.trim() || (!card && !stopped.canceled && artifacts.length === 0 && !media && !passedOn));
+      Boolean(body.trim() || (!card && !stopped.canceled && refs.length === 0 && !media && !passedOn));
   // A routine's or a reminder's message says so on its name's line, in every look (ADR 0273, addendum of 2026-12-14,
   // second round): its words stay the message's alone.
   const reminding = reminder ? reminderOf(m.meta) : null;
@@ -6340,7 +6531,8 @@ const MessageLine = memo(function MessageLine({
           label={t("profile.of", { name })}
           className="profile-trigger--name ac-msg__name"
         >
-          {name}
+          {/* A conversation whose rows have no faces: whoever else writes in it has theirs before their name. */}
+          {helpingLook && m.author.type === "agent" ? <AgentWho agentId={m.author.id} name={name} /> : name}
         </ProfileTrigger>
         {/* The author's written status: its emoji, its words on hover (ADR 0084). */}
         {m.author.type === "person" && <AuthorStatus userId={m.author.id} />}
@@ -6360,7 +6552,9 @@ const MessageLine = memo(function MessageLine({
         {routine && (
           <RoutineVia routine={routine} report={report} open={reportOpen} onToggle={() => setReportOpen((o) => !o)} />
         )}
-        {asker && <AskedByTag person={asker} agent={name} mine={askerId === me.user.id} />}
+        {asker && askerId && (
+          <AskedByTag person={asker} personId={askerId} agent={name} mine={askerId === me.user.id} />
+        )}
         {talker && (
           <span
             className="msg-reminder msg-talker"
@@ -6445,12 +6639,14 @@ const MessageLine = memo(function MessageLine({
     : undefined;
   const bare = waiting || (!bodyShown && !passedCard && !voiceInBubble);
   const row = (
-    <>
+    // What it opens, as a table of it in full screen, says its words too.
+    <PrivateContext.Provider value={m.meta?.confidential === true}>
       {pair}
       {missedCall && <AgentMissedCall message={m} line={missedCall} />}
       <Message
         agent={m.author.type === "agent"}
         data-message-id={live ? undefined : m.id}
+        {...sealed(m.meta)}
         data-run-id={live?.runId}
         data-live={live?.status}
         // What someone else wrote (an agent's answer, a teammate's message): lands at its start when long, read
@@ -6571,7 +6767,10 @@ const MessageLine = memo(function MessageLine({
         aside={
           receipted || seenSlot ? (
             <>
-              {receipted && <MessageReceipts message={m} part="check" reportedFailures={reportedFailures} />}
+              {/* A pick is lines of its own, no bubble whose end the mark could stand at. */}
+              {receipted && !choiceReply && (
+                <MessageReceipts message={m} part="check" reportedFailures={reportedFailures} />
+              )}
               {seenSlot && <SeenMark personId={seen ? dmPersonId : undefined} />}
             </>
           ) : undefined
@@ -6583,10 +6782,10 @@ const MessageLine = memo(function MessageLine({
             : undefined
         }
         foot={
-          receipted ? (
+          receipted || own ? (
             <>
-              <MessageReceipts message={m} part="line" reportedFailures={reportedFailures} />
-              {m.author.type === "person" && m.mentionedAgentIds.length > 0 && <TalkAskLines message={m} />}
+              {receipted && <MessageReceipts message={m} part="line" reportedFailures={reportedFailures} />}
+              {m.author.type === "person" && !m.deleted && <TalkAskSlot message={m} />}
             </>
           ) : undefined
         }
@@ -6612,20 +6811,22 @@ const MessageLine = memo(function MessageLine({
           <Parts resetKey={m}>
             {liveFailed && !failureSaid && (
               <div className="ac-msg__error-row" role="alert">
-                <p className="ac-msg__error ac-iconline">
-                  <Icon name="alert" size={16} />
-                  {/* A known code is said in words; the stored error (a computer's code) only on hover, unless the
-                      words already say what it said. */}
-                  <span title={!refusal && failedWhy && !live.errorParams?.detail ? live.error : undefined}>
-                    {runFailureLine(t, name, { code: live.errorCode, params: live.errorParams }, i18n.language) ??
-                      (runErrorWords(live.error)
-                        ? t("channel.runFailed", { agent: name, reason: live.error })
-                        : t("channel.runFailedNoReason", { agent: name }))}
-                  </span>
-                </p>
-                {live.agentId && (
-                  <FailedRunFix code={live.errorCode} params={live.errorParams} agentId={live.agentId} />
-                )}
+                <div className="ac-msg__error-line ac-actline ac-actline--state">
+                  <p className="ac-msg__error ac-iconline">
+                    <Icon name="alert" size={16} />
+                    {/* A known code is said in words; the stored error (a computer's code) only on hover, unless the
+                        words already say what it said. */}
+                    <span title={!refusal && failedWhy && !live.errorParams?.detail ? live.error : undefined}>
+                      {runFailureLine(t, name, { code: live.errorCode, params: live.errorParams }, i18n.language) ??
+                        (runErrorWords(live.error)
+                          ? t("channel.runFailed", { agent: name, reason: live.error })
+                          : t("channel.runFailedNoReason", { agent: name }))}
+                    </span>
+                  </p>
+                  {live.agentId && (
+                    <FailedRunFix code={live.errorCode} params={live.errorParams} agentId={live.agentId} />
+                  )}
+                </div>
                 <CloseButton onClick={() => dismissRun(live.runId)} />
               </div>
             )}
@@ -6813,19 +7014,13 @@ const MessageLine = memo(function MessageLine({
               {actionCard && <ActionCard message={m} />}
               {filesFix && m.author.id && <FailedRunFix code={filesFix} agentId={m.author.id} />}
               {m.author.type === "agent" && !m.local && m.meta?.replyChips ? <ReplyChips message={m} /> : null}
-              {!(acknowledgement && inChannel) && pushOffer}
+              {!cardUnder && pushOffer}
               {usageWait?.closed ? (
                 <UsageWaitClosed message={m} wait={{ ...usageWait, closed: usageWait.closed }} />
               ) : (
                 usageWait && !usageWait.canceled && !usageWait.ended && <UsageWaitCancel message={m} wait={usageWait} />
               )}
-              {question && (
-                <QuestionCard
-                  question={question}
-                  asker={helping ? name : undefined}
-                  why={typeof meta.why === "string" ? meta.why : undefined}
-                />
-              )}
+              {question && <QuestionCard question={question} asker={helping ? name : undefined} meta={meta} />}
               {secretRequest &&
                 (secretRequest.items ? (
                   <SecretItemsCard request={secretRequest} runId={m.agentRunId} />
@@ -6854,7 +7049,7 @@ const MessageLine = memo(function MessageLine({
               {/* Everyone's reactions (👍/👎 on an agent's reply are its feedback, in the same pills). */}
               {!m.local && !m.deleted && !readOnly && <MessageReactions reactions={reactions} />}
               {/* A "Responder" thread went on from here: its line (opens the panel). */}
-              {acknowledgement && inChannel && (
+              {cardUnder && (
                 <>
                   {codingEntry}
                   {pushOffer}
@@ -6902,7 +7097,7 @@ const MessageLine = memo(function MessageLine({
       {handedWorks.length > 0 && m.author.id && (
         <HandedWorkLines works={handedWorks} askerId={m.author.id} before={earlierTalks} />
       )}
-    </>
+    </PrivateContext.Provider>
   );
   return helpingLook ? <MessageLookContext.Provider value={helpingLook}>{row}</MessageLookContext.Provider> : row;
 });
@@ -6957,6 +7152,54 @@ type SettingsPage = "main" | "permissions" | "members";
 
 /** Faces before the members' count on their row. */
 const SETTINGS_FACES = 3;
+
+type RemovingChannelMember = { kind: "person" | "agent"; id: string; name: string };
+
+function RemoveChannelMemberDialog({
+  channel,
+  removing,
+  onClose,
+}: {
+  channel: Channel;
+  removing: RemovingChannelMember | null;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const api = useApi();
+  const qc = useQueryClient();
+  const remove = useMutation({
+    mutationFn: (r: RemovingChannelMember) =>
+      api.chat.removeMember(org.id, channel.id, r.kind === "agent" ? { agentId: r.id } : { userId: r.id }),
+    onSuccess: (_, r) => {
+      void qc.invalidateQueries({ queryKey: keys.roster(org.id, channel.id) });
+      void qc.invalidateQueries({ queryKey: keys.channelMembers(org.id, channel.id) });
+      if (r.kind === "agent" && channel.leadAgentId === r.id)
+        void qc.invalidateQueries({ queryKey: keys.channels(org.id) });
+      onClose();
+    },
+  });
+  return (
+    <Dialog
+      open={Boolean(removing)}
+      onOpenChange={(o) => !o && onClose()}
+      title={t(modeKey(org, "channelMembers.removeTitle"), { name: removing?.name ?? "", channel: channel.name })}
+      description={t(
+        removing?.kind === "agent" ? "channelMembers.removeAgentBody" : "channelMembers.removePersonBody",
+        agentGrammar(removing?.name ?? ""),
+      )}
+      closeLabel={t("common.close")}
+      size="sm"
+    >
+      <DialogFooter>
+        <Button onClick={onClose}>{t("common.cancel")}</Button>
+        <Button variant="danger" loading={remove.isPending} onClick={() => removing && remove.mutate(removing)}>
+          {t("channelMembers.removeConfirm")}
+        </Button>
+      </DialogFooter>
+    </Dialog>
+  );
+}
 
 /**
  * A channel's settings, for who manages it: one page, its name (not #general's, which never changes) and its
@@ -7030,7 +7273,7 @@ function ChannelDetails({
     else saveAccess(next);
   };
   // Who is about to be removed: asked first, in a dialog of its own.
-  const [removing, setRemoving] = useState<{ kind: "person" | "agent"; id: string; name: string } | null>(null);
+  const [removing, setRemoving] = useState<RemovingChannelMember | null>(null);
   // The last description sent: blur and close both save, and closing with the X does both.
   const sentTopic = useRef<string | null>(null);
   useEffect(() => {
@@ -7116,14 +7359,6 @@ function ChannelDetails({
     void qc.invalidateQueries({ queryKey: keys.roster(org.id, channel.id) });
     void qc.invalidateQueries({ queryKey: keys.channelMembers(org.id, channel.id) });
   };
-  const remove = useMutation({
-    mutationFn: (r: { kind: "person" | "agent"; id: string }) =>
-      api.chat.removeMember(org.id, channel.id, r.kind === "agent" ? { agentId: r.id } : { userId: r.id }),
-    onSuccess: () => {
-      refresh();
-      setRemoving(null);
-    },
-  });
   const autoReply = useMutation({
     mutationFn: ({ agentId, on }: { agentId: string; on: boolean }) =>
       api.chat.setAutoReply(org.id, channel.id, agentId, on),
@@ -7498,24 +7733,11 @@ function ChannelDetails({
         onClose={() => setDeleting(false)}
         onDeleted={() => onOpenChange(false)}
       />
-      <Dialog
-        open={open && Boolean(removing)}
-        onOpenChange={(o) => !o && setRemoving(null)}
-        title={t(modeKey(org, "channelMembers.removeTitle"), { name: removing?.name ?? "", channel: channel.name })}
-        description={t(
-          removing?.kind === "agent" ? "channelMembers.removeAgentBody" : "channelMembers.removePersonBody",
-          agentGrammar(removing?.name ?? ""),
-        )}
-        closeLabel={t("common.close")}
-        size="sm"
-      >
-        <DialogFooter>
-          <Button onClick={() => setRemoving(null)}>{t("common.cancel")}</Button>
-          <Button variant="danger" loading={remove.isPending} onClick={() => removing && remove.mutate(removing)}>
-            {t("channelMembers.removeConfirm")}
-          </Button>
-        </DialogFooter>
-      </Dialog>
+      <RemoveChannelMemberDialog
+        channel={channel}
+        removing={open ? removing : null}
+        onClose={() => setRemoving(null)}
+      />
       <Dialog
         open={open && goingPublic}
         onOpenChange={(o) => !o && setGoingPublic(false)}
@@ -7549,6 +7771,35 @@ function ChannelDetails({
         onAdded={refresh}
       />
     </>
+  );
+}
+
+/** An empty channel with no agent: add one (who may), or go to the right hand's own conversation. */
+function NoAgentActions({ rightHandId, onAdd }: { rightHandId: string | undefined; onAdd?: () => void }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const dir = useDirectory(org.id);
+  const navigate = useNavigate();
+  const rightHand = dir.agentById.get(rightHandId ?? "");
+  if (!onAdd && !rightHand) return null;
+  return (
+    <div className="channel__suggestions">
+      {onAdd && (
+        <Button variant="primary" onClick={onAdd}>
+          {t("invites.addAgent")}
+        </Button>
+      )}
+      {rightHand && (
+        <Button
+          onClick={() =>
+            void navigate({ to: "/org/$orgId/dm/agent/$agentId", params: { orgId: org.id, agentId: rightHand.id } })
+          }
+        >
+          <AgentAvatar agent={rightHand} name={rightHand.name} size="xs" />
+          {t("members.arrival.talkTo", { name: rightHand.name })}
+        </Button>
+      )}
+    </div>
   );
 }
 

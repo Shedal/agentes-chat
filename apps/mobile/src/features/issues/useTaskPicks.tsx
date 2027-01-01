@@ -19,13 +19,15 @@ export function useTaskPicks() {
   const failed = useFailed();
 
   /**
-   * The agents the person can talk to, then the person, then whoever has the task and isn't among them (someone else, an
-   * agent they can't talk to), to take off or put back. A touch counts at once.
+   * The agents the person can talk to, then the person and everybody else of the workspace, then whoever has the task
+   * and isn't among them (an agent they can't talk to, someone who left), to take off or put back. A touch counts at
+   * once.
    */
   const pickWho = (value: readonly Actor[], apply: (who: Actor[], was: Actor[]) => unknown) => {
     const agents = dir.agents.filter((a) => a.canTalk !== false);
+    const people = [...dir.memberById.values()].filter((m) => m.userId !== meId);
     const others = value.filter((a) =>
-      a.type === "agent" ? !agents.some((offered) => offered.id === a.id) : a.id !== meId,
+      a.type === "agent" ? !agents.some((offered) => offered.id === a.id) : a.id !== meId && !dir.memberById.has(a.id),
     );
     return pickSeveral({
       title: t("mobile.issues.form.who"),
@@ -36,6 +38,7 @@ export function useTaskPicks() {
         ),
         ...inGroup("", [
           ...(meId ? [actorOption({ type: "person", id: meId }, t("mobile.issues.you"))] : []),
+          ...people.map((m) => actorOption({ type: "person", id: m.userId }, m.name, m.handle ? `@${m.handle}` : null)),
           ...others.map((a) => actorOption(a, dir.nameOf(a), a.type === "agent" ? dir.anyAgent(a.id)?.role : null)),
         ]),
       ],
@@ -54,12 +57,19 @@ export function useTaskPicks() {
   const dot = (color?: string): PickOption["leading"] => ({ kind: "logo", logo: <ProjectDot color={color} /> });
   const none: PickOption = { key: NO_PROJECT, label: t("issues.projects.none"), leading: dot() };
 
-  /** The projects in use and the task's own even archived, or none. Told only when it is another one. */
-  const pickProject = async (value: IssueProjectRef | null, apply: (projectId: string | null) => void) => {
+  /**
+   * The projects in use and the task's own even archived, or none. Told only when it is another one. `ask`: as
+   * `useRoutineSentence` has it.
+   */
+  const pickProject = async (
+    value: IssueProjectRef | null,
+    apply: (projectId: string | null) => void,
+    ask: typeof pickOne = pickOne,
+  ) => {
     const list = await known();
     if (!list) return;
     const now = value?.id ?? NO_PROJECT;
-    const key = await pickOne({
+    const key = await ask({
       title: t("issues.projects.label"),
       value: now,
       options: [

@@ -6,15 +6,19 @@ import {
   readThreadBackTo,
   type SearchHit,
   type useApi,
+  useBlockedDm,
   useSetWorkThread,
+  useTakesMessageChanges,
 } from "@agenteschat/client";
-import { canTalk } from "@agenteschat/client/lib/audience";
+import { canTalk, planKeepsOut, writesDm } from "@agenteschat/client/lib/audience";
 import { DEFAULT_TEXT_SIZE } from "@agenteschat/client/lib/chat-look";
 import { errorText, isGone } from "@agenteschat/client/lib/errors";
 import type { WorkMove } from "@agenteschat/client/lib/long-work";
+import { MISSIONS_RETIRED } from "@agenteschat/client/lib/missions-retired";
+import { can } from "@agenteschat/client/lib/permissions";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigation } from "expo-router";
-import { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ComponentProps, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { useTranslation } from "react-i18next";
 import { SHEET_PICTURE, type useToast } from "@/ui";
 import { router } from "@/ui/navigation";
@@ -35,7 +39,13 @@ import type { QuotedMessage } from "../OriginalCard";
 import { PinsSheet } from "../PinsSheet";
 import { ReturnsSheet } from "../Returns";
 import { SelectTextSheet } from "../SelectTextSheet";
-import { ChannelOptions, type ChannelOptionsOf, ThreadOptions, type ThreadOptionsOf } from "../sheets";
+import {
+  ChannelOptions,
+  type ChannelOptionsOf,
+  type MessageChanges,
+  ThreadOptions,
+  type ThreadOptionsOf,
+} from "../sheets";
 import { workHref } from "../WorkLine";
 import { useLatest } from "./hooks";
 import type { Row } from "./rows";
@@ -71,6 +81,9 @@ export function useConversationActions({
   quoteText,
   openNewMission,
   openRemind,
+  onEdit,
+  onDelete,
+  taking,
   follow,
   data,
 }: {
@@ -98,13 +111,18 @@ export function useConversationActions({
   quoteText: (passage: string, message: Message) => void;
   openNewMission: (goal?: string, homeThreadId?: string | null) => void;
   openRemind: (input?: { text?: string; message?: Message }) => void;
+  onEdit: (m: Message) => void;
+  onDelete: (m: Message) => void;
+  taking: RefObject<boolean>;
   follow: Pick<FollowEnd, "aimAt" | "letGo" | "listRef" | "movement" | "openedMessages" | "shownRows" | "toEnd">;
   data: Pick<
     ChatData,
+    | "admin"
     | "channel"
     | "coding"
     | "dm"
     | "dmAgent"
+    | "dmFormer"
     | "dmAgentId"
     | "isThread"
     | "keepShown"
@@ -121,9 +139,11 @@ export function useConversationActions({
   const qc = useQueryClient();
   const { aimAt, letGo, listRef, movement, openedMessages, shownRows, toEnd } = follow;
   const {
+    admin,
     channel,
     dm,
     dmAgent,
+    dmFormer,
     dmAgentId,
     isThread,
     keepShown,
@@ -139,13 +159,35 @@ export function useConversationActions({
   // ── Holding a message, swiping it ──
   // "Responder" quotes the message above the field, in the conversation or the thread (the server keeps the quote in
   // the same place), wherever I can write.
-  const canMission = !mission && (Boolean(dm) || Boolean(channel));
+  const canMission = !MISSIONS_RETIRED && !mission && (Boolean(dm) || Boolean(channel));
   const canReply =
     member &&
     !org?.deletion &&
     (!isThread || thread.data?.state !== "archived") &&
     channel?.can?.post !== false &&
+    !dmFormer &&
     (!dmAgent || canTalk(dmAgent));
+  // Editing needs the field here, deleting only a place that is open: the server's rules (ADR 0336).
+  const takes = useTakesMessageChanges();
+  const open = takes && !org?.deletion && (!isThread || thread.data?.state !== "archived");
+  const blocked = useBlockedDm(orgId, channelId) !== null;
+  const canEdit =
+    takes &&
+    canReply &&
+    can(org, "post") &&
+    !blocked &&
+    (!dmAgent || (writesDm(org, dmAgent) && !planKeepsOut(dmAgent)));
+  const canDelete = open && (member || admin);
+  const kind = thread.data?.channelKind ?? (channel ? "channel" : "dm");
+  const changes = useMemo<MessageChanges>(
+    () => ({
+      administrator: admin,
+      kind,
+      ...(canEdit ? { onEdit, taking } : {}),
+      ...(canDelete ? { onDelete } : {}),
+    }),
+    [admin, kind, canEdit, canDelete, onEdit, onDelete, taking],
+  );
   // What a held message's menu works with (`HoldMenu`, built once a row is held, ADR 0310). What it calls keeps its
   // identity, reading the screen as it is when called.
   const onMission = useLatest((goal: string, rootId: string) => openNewMission(goal, rootId));
@@ -398,7 +440,7 @@ export function useConversationActions({
           coding: data.coding,
           readOnly: !canReply,
           mission,
-          onMission: () => openNewMission("", info.id),
+          ...(MISSIONS_RETIRED ? {} : { onMission: () => openNewMission("", info.id) }),
           onPins: openPins,
         }
       : {
@@ -473,6 +515,7 @@ export function useConversationActions({
   return {
     canMission,
     canReply,
+    changes,
     flashId,
     goToPin,
     jumpToMessage,

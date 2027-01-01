@@ -100,7 +100,6 @@ import {
   haptics,
   Icon,
   InkOrbit,
-  LineIcon,
   MarkIcon,
   Pressable,
   PressScale,
@@ -225,6 +224,7 @@ import {
   useRowLook,
   WordsSurfaceContext,
 } from "./look";
+import { EditedMark } from "./MessageHistory";
 import { MessageText } from "./MessageText";
 import { type QuotedMessage, ReplyCard } from "./OriginalCard";
 import { PageHead } from "./PageHead";
@@ -251,7 +251,7 @@ import { SecretItemsCard } from "./SecretItemsCard";
 import { ModelStandInLine, SpeedFallbackLine, SpilledLine, StopPill, WentOnLine } from "./StoppedLine";
 import { useStopMovedOn, useStoppedRun } from "./stopped-runs";
 import { RowLanes, SwipeSlide, SwipeTime } from "./swipe-time";
-import { TalkAskLines } from "./TalkAsks";
+import { TalkAskSlot, useHasTalkLine } from "./TalkAsks";
 import { TeamChecks } from "./TeamChecks";
 import { keptWorkVia, SavedTools, savedWorkVia, TurnTools, WorkViaLine } from "./ToolCalls";
 import { ThreadBubbleVeil, ThreadRootMark, useLandingEntrance } from "./thread-open";
@@ -335,7 +335,14 @@ interface RowProps {
   elsewhere?: string | undefined;
   /** Its tasks a hand-off card here follows, space-joined: they draw no chip (`chippedTasksOf`). */
   linedTasks?: string | undefined;
-  answeredChoiceId?: string | undefined;
+  /** A pick its card, the row above, already says: drawn only when something hangs from it. */
+  onCard?: true | undefined;
+  /** Its files alone (`ChatRow.wordless`). */
+  wordless?: true | undefined;
+  /** Its name in a DM (`ChatRow.named`). */
+  named?: true | undefined;
+  /** Its session's card shows in its thread too (`ChatRow.sharedRoot`). */
+  sharedRoot?: true | undefined;
   /** The exchanges right above that its first hand-off card stands for. */
   before?: readonly ConsultPairItem[] | undefined;
   /** The conversation's last message: on a page mine says under it when it went and who read it, until an answer. */
@@ -356,8 +363,8 @@ function RowBody({
   onRetry,
   onDiscard,
   onQuote,
-  receipt,
-  seenBy,
+  receipt: receiptIn,
+  seenBy: seenByIn,
   readOnly = false,
   canReply = false,
   inThread = false,
@@ -367,13 +374,22 @@ function RowBody({
   works,
   elsewhere,
   linedTasks,
-  answeredChoiceId,
+  onCard,
+  wordless,
+  named: afterAnother,
+  sharedRoot,
   before,
   tail = false,
   lit = false,
 }: RowProps) {
   // The app's words, language and clock, read once for every row (`RowEnv`).
   const { t, language, when, fontScale } = useRowEnv();
+  // Deleted, it only keeps its place, for the replies under it (ADR 0336): no mark, no reaction, no menu.
+  const gone = m.deleted === true;
+  const receipt = gone ? undefined : receiptIn;
+  const seenBy = gone ? undefined : seenByIn;
+  // Its writer changed it. A routine's post of the day is added to by its run: nobody rewrote it.
+  const edited = m.author.type === "person" && Boolean(m.editedAt) && !gone && !m.local;
   // Its hold lines the reactions and the menu up with the painted bubble (ADR 0310).
   const holdParts = useHoldParts();
   // Mine and not sent for lack of a connection: it waits and goes by itself when the connection is back.
@@ -466,24 +482,24 @@ function RowBody({
   // said only where the workspace has more than one computer.
   const names = useRowNamesComputers();
   const look = useRowLook();
-  const { body: rowBody } = rowWordsOf(m, t, language, names);
+  const rowBody = wordless ? "" : rowWordsOf(m, t, language, names).body;
   // A reminder says whom it is for on its name's line, in every look (ADR 0273, addendum of 2026-12-14, the second
   // round): its words lose the mentions they open with.
   const reminding = reminder ? reminderOf(meta) : null;
   const reminderRoutine = reminding?.routineId ?? null;
-  const acknowledged = codingAcknowledged(m);
-  const coding = inThread && acknowledged ? null : codingLaunchOf(m);
+  // Its thread's header stands for the card, but for one that holds other sessions.
+  const coding = inThread && !sharedRoot && codingAcknowledged(m) ? null : codingLaunchOf(m);
   const body = reminding && rowBody ? reminderWords(rowBody) : rowBody;
   const workOver = Boolean(m.longWork && workIsOver(m.longWork));
   // The person's picks on a choice card (ADR 0124): compact lines, not a bubble.
   // Another's message it passes on (ADR 0337): its words a part of this one's, on a plate; a photo or a GIF alone is
   // this message's own, under whose it was.
   const passedOn = forwardedOf(meta);
-  const passedWords = passedOn?.body.trim() ? passedOn : null;
+  const passedWords = passedOn?.deleted || passedOn?.body.trim() ? passedOn : null;
   const passedFrom = passedOn && !passedWords ? passedOn : null;
   const choiceReply = meta?.choiceReply && body ? <ChoiceReply body={body} meta={meta} /> : null;
   const consulted = isAgent && m.author.id ? consultationsOf(meta) : [];
-  // A long message from one agent to another (ADR 0034): its first paragraph and "Ver mais", which opens the rest in
+  // A long message from one agent to another (ADR 0034): how it starts and "Ver mais", which opens the rest in
   // place. On its thread's screen, and where it is read only, it stays whole. Who it talks to is found among every
   // agent, unlisted ones too, by their handles, once per directory (`rowTalkOf`).
   const talk = isAgent && !inThread && !readOnly && !m.local ? rowTalkOf(m, t, language, names, dir.agentById) : null;
@@ -544,7 +560,7 @@ function RowBody({
   const reacting = useRowReactionToggle(m.id);
   const lastTap = useRef(0);
   const [pop, setPop] = useState<{ x: number; y: number; at: number } | null>(null);
-  const canReact = !readOnly && !m.local;
+  const canReact = !readOnly && !m.local && !gone;
   // The row takes the tap, so the list (`keyboardShouldPersistTaps="handled"`) never puts the keyboard away for it:
   // the row does, as a tap on the conversation does in any chat.
   const onTap = (e: GestureResponderEvent) => {
@@ -616,8 +632,7 @@ function RowBody({
   const link = missionLinkOf(meta);
   // A code session it suggested for a change asked here (ADR 0215 §11): the person's card under the reply.
   const suggestion = m.author.type === "agent" && !m.local ? codeSuggestionOf(meta) : null;
-  const refs = artifactsOf(meta);
-  const files = answeredChoiceId ? refs.filter((r) => r.id !== answeredChoiceId) : refs;
+  const files = artifactsOf(meta);
   // One picture, video, PDF or page: its comments are the message's talk, the only line under it (ADR 0199).
   const one = files.length === 1 && !files[0]?.deleted ? files[0] : undefined;
   const oneFile = useArtifact(orgId, one?.id ?? null).data;
@@ -629,7 +644,9 @@ function RowBody({
   // The message above's reactions as the cache has them (never fetched here); with no message above, nothing to follow.
   const aboveReactions = useCachedReactions(orgId, above?.id);
   const hasFooter = hangsUnder(m, Boolean(thread || replying), cachedReactions, meId);
-  const readAsOne = Platform.OS !== "ios" || readMessageAsOne(m, hasFooter, Boolean(works?.length || kept));
+  const hasTalkLine = useHasTalkLine(m);
+  const readAsOne =
+    Platform.OS !== "ios" || readMessageAsOne(m, hasFooter || hasTalkLine, Boolean(works?.length || kept));
   const run = runAround(runAt, above ? hangsUnder(above, aboveThread, aboveReactions, meId) : false, hasFooter);
   // Settings it proposes, a workspace action it asks for or a rule to pick: their card (`SettingsProposals`).
   const actionKind = actionCardOf(meta)?.kind;
@@ -709,6 +726,9 @@ function RowBody({
   const quote = asked ? t("call.missed.asked", { words: asked }) : answers;
   // Apart from the height an app that drew a quoted passage whole saved for it: taller, it would keep the words folded.
   const quotesPart = meta?.quotes ? "quotes" : undefined;
+  // Words of another height than they had: measured anew, and kept apart from what they were.
+  const wordsNow = gone ? "gone" : edited ? (m.editedAt ?? undefined) : undefined;
+  const wordsPart = [quotesPart, wordsNow].filter(Boolean).join(":") || undefined;
   // The picture and caption meet at the speaker's side. Replies still lead with what they answer.
   const captioned =
     bubbled &&
@@ -792,7 +812,7 @@ function RowBody({
           <ThreadReplyingLink channelId={m.channelId} threadId={m.id} agentIds={replying.split(",")} />
         </View>
       ) : null}
-      {readOnly ? null : (
+      {readOnly || gone ? null : (
         <Reactions
           message={m}
           reactions={reactions}
@@ -909,9 +929,15 @@ function RowBody({
       ? (look.text?.lineHeight ?? 24) * Math.min(fontScale, CHAT_TEXT_MAX_SCALE)
       : 0;
   const stampWords =
-    stamped && !passedWords ? { time: when.time(m.createdAt), marks: Boolean(receipt || seenBy || mine) } : undefined;
+    stamped && !passedWords
+      ? {
+          time: `${edited ? `${t("channel.edited")}\u2002` : ""}${when.time(m.createdAt)}`,
+          marks: !gone && Boolean(receipt || seenBy || mine),
+        }
+      : undefined;
   const timeMark = (ownRow: boolean, spoken: boolean, ink?: string, alone = false) => (
     <View style={[styles.stamp, alone && styles.stampAlone]}>
+      {edited && !alone ? <EditedMark message={m} ink={ink} /> : null}
       <Text
         variant="caption"
         tone="muted"
@@ -922,7 +948,7 @@ function RowBody({
       >
         {when.time(m.createdAt)}
       </Text>
-      {receipt || seenBy || ownRow ? (
+      {receipt || seenBy || (ownRow && !gone) ? (
         <ReceiptMark message={m} mine={ownRow} receipt={receipt} seenBy={seenBy} {...(ink ? { ink } : {})} />
       ) : null}
     </View>
@@ -938,6 +964,13 @@ function RowBody({
         {stamped ? <View style={styles.passedStamp}>{timeMark(mine, true, ink)}</View> : null}
       </>
     ) : null;
+  // Where the words hold no time, under them.
+  const editedLine =
+    edited && !stamped ? (
+      <View style={onRight ? styles.meEnd : styles.editedLine}>
+        <EditedMark message={m} />
+      </View>
+    ) : null;
   // The gap above the row, empty: its hold lifts the message without it (ADR 0310). Someone's mention of me has a
   // plate reaching into its lower half, and a consultation's line stands a turn under what is above.
   const plated = !onRight && tintsMe && !inBubble && !quoteAbove && !about;
@@ -949,6 +982,7 @@ function RowBody({
     holdParts.bare.current = bare;
   }, [holdParts, emptyTop, bare]);
 
+  if (onCard && !hasFooter) return null;
   if (onRight) {
     const swipeTime =
       m.local !== "failed" && !stamped ? (
@@ -956,7 +990,7 @@ function RowBody({
           <Text variant="caption" tone="muted">
             {when.time(m.createdAt)}
           </Text>
-          <ReceiptMark message={m} mine receipt={receipt} seenBy={seenBy} />
+          {gone ? null : <ReceiptMark message={m} mine receipt={receipt} seenBy={seenBy} />}
         </SwipeTime>
       ) : null;
     // A voice message stands in my bubble, wherever mine is one (ADR 0100, addendum of 2026-12-14): the player and its
@@ -992,8 +1026,9 @@ function RowBody({
           {quoted}
           {body ? (
             <ClippedMessage
+              key={wordsNow}
               id={m.id}
-              part={quotesPart}
+              part={wordsPart}
               behind={[myFill]}
               ink={solidInk}
               stamp={stampOf(true, solidInk)}
@@ -1002,6 +1037,7 @@ function RowBody({
               <MentionedSessions meta={m.meta} readOnly={readOnly}>
                 <MessageText
                   body={body}
+                  muted={gone}
                   selectable={false}
                   accent={accent}
                   channelRefs={channelRefsOf(m.meta)}
@@ -1014,9 +1050,9 @@ function RowBody({
               </MentionedSessions>
             </ClippedMessage>
           ) : null}
+          {player}
+          {passed(myFill, Boolean(body || player || quote), solidInk)}
         </MyTintContext.Provider>
-        {player}
-        {passed(myFill, Boolean(body || player || quote), solidInk)}
       </View>
     ) : null;
     return shaking(
@@ -1067,6 +1103,7 @@ function RowBody({
               ) : null}
               {captioned ? attachments : null}
               {lead}
+              {editedLine}
               {body && !m.local && HTTPS_LINK_RE.test(body) ? (
                 <LinkPreviews body={body} messageId={m.id} align="end" />
               ) : null}
@@ -1087,7 +1124,7 @@ function RowBody({
                   <ViaLine via={viaFoot} />
                 </View>
               ) : null}
-              {m.mentionedAgentIds.length > 0 ? <TalkAskLines message={m} end /> : null}
+              <TalkAskSlot message={m} end />
               {cards}
               {missionDecision}
               {foot}
@@ -1101,7 +1138,7 @@ function RowBody({
               <Text variant="caption" tone="muted">
                 {when.time(m.createdAt)}
               </Text>
-              <ReceiptMark message={m} mine receipt={receipt} seenBy={seenBy} />
+              {gone ? null : <ReceiptMark message={m} mine receipt={receipt} seenBy={seenBy} />}
             </View>
           ) : null}
         </SwipeSlide>
@@ -1139,22 +1176,25 @@ function RowBody({
   // On a page the routine is a quiet word between the name and the time (`RoutineName`), and the report it answers is
   // in its menu; in the other looks both are the tag after them (`RoutineNote`).
   const routineName = routine && page ? <RoutineName id={routine.id} name={routine.name} /> : null;
-  // Keep the face with the author's name when a long source wraps onto a second line.
-  const relayFace = source !== null && !look.faces ? <Face who={m.author} size={HEADING_FACE} live={false} /> : null;
+  // In a conversation with no faces, whoever else writes in it (an agent helping, an app's relay) has theirs by the
+  // name, and keeps it when a long source wraps onto a second line.
+  const relayFace =
+    (source !== null || helping || afterAnother) && !look.faces ? (
+      <Face who={m.author} size={HEADING_FACE} live={false} />
+    ) : null;
+  const centred = (source !== null || relayFace) && styles.relayRow;
   // In channels each turn gets one byline: the name, then its time. DMs keep just the tags that carry information.
   // Compact names every turn, on its words' first line.
-  const named = source !== null || showBubbleAuthor(look.names, Boolean(helping));
+  const named = source !== null || showBubbleAuthor(look.names, Boolean(helping || afterAnother));
   const who = () => (
-    <View
-      style={[styles.who, source !== null && styles.relayRow, m.author.type === "person" && page && styles.whoRoom]}
-    >
+    <View style={[styles.who, centred, m.author.type === "person" && page && styles.whoRoom]}>
       {compact ? (
         <>
           {relayFace}
           {authorName}
         </>
       ) : named ? (
-        <View style={[styles.byline, source !== null && styles.relayRow]}>
+        <View style={[styles.byline, centred]}>
           {relayFace}
           {authorName}
           {routineName}
@@ -1256,7 +1296,7 @@ function RowBody({
     <MentionedSessions meta={m.meta} readOnly={readOnly}>
       <MessageText
         body={text}
-        muted={workOver}
+        muted={workOver || gone}
         selectable={false}
         {...(stamp ? { stamp } : {})}
         accent={accent}
@@ -1312,8 +1352,9 @@ function RowBody({
     </>
   ) : body ? (
     <ClippedMessage
+      key={wordsNow}
       id={m.id}
-      part={quotesPart}
+      part={wordsPart}
       behind={behindWords}
       lead={talk ? saying(talk.lead) : undefined}
       // In a bubble, where its words end keeps the bubble no taller than them (`useBubbleCap`).
@@ -1329,7 +1370,16 @@ function RowBody({
   // What a message is says itself on its name's line, quiet (a routine it answers, a reminder, an app, who asked it):
   // a DM's bubbles, which name nobody, show that line for it.
   const tagged = Boolean(
-    source !== null || app || (viaText && !bubbled) || asker || reminder || routine || talker || helping || m.pinned,
+    source !== null ||
+      app ||
+      (viaText && !bubbled) ||
+      asker ||
+      reminder ||
+      routine ||
+      talker ||
+      helping ||
+      afterAnother ||
+      m.pinned,
   );
   // Whom a reminder is for: me, or someone the workspace names (else the handle its words opened with).
   const remindsMe = reminding?.forUserId ? reminding.forUserId === meId : mentionsMe;
@@ -1663,6 +1713,7 @@ function RowBody({
                       )}
                     </View>
                   ) : null}
+                  {editedLine}
                   {passedFrom ? <ForwardedFrom forwarded={passedFrom} /> : null}
                   {media ? <ChatMedia media={media} liveId={m.id} /> : null}
                   {bubbled && viaFoot ? <ViaLine via={viaFoot} /> : null}
@@ -1701,7 +1752,7 @@ function RowBody({
                   {isAgent && viewRefsOf(meta).length > 0 ? <ViewChips message={m} /> : null}
                   {isAgent && teamChecksOf(meta, m.author.id).length > 0 ? <TeamChecks message={m} /> : null}
                   {isAgent && reachOf(meta).length > 0 ? <ReachLines message={m} /> : null}
-                  {m.author.type === "person" && m.mentionedAgentIds.length > 0 ? <TalkAskLines message={m} /> : null}
+                  {m.author.type === "person" ? <TalkAskSlot message={m} /> : null}
                   {isAgent && feedbackOfferOf(meta) ? <FeedbackOfferRow message={m} /> : null}
                   {isAgent && meta?.contactOffer ? <ContactOfferRow message={m} /> : null}
                   {work ? cardAt(<MessageWorkLine message={m} threaded={Boolean(thread)} />, workIndex) : null}
@@ -1761,7 +1812,7 @@ function RowBody({
                             key={`${question.id}:${question.status}`}
                             question={question}
                             asker={helping ? (agent?.name ?? name) : undefined}
-                            why={typeof meta?.why === "string" ? meta.why : undefined}
+                            meta={meta}
                           />
                         ),
                         requestIndex + (approvalId ? 1 : 0),
@@ -2023,17 +2074,14 @@ function StoppedLine({
   );
 }
 
-/** The person's pick sent from a choice card (ADR 0124): a check and what they picked. */
 /**
- * The person's picks on a choice card, as the web draws them: the check on the first line, then a line per question,
- * the question quiet and the answer standing out. A reply that doesn't carry them apart is one line.
+ * The person's picks on a choice card (ADR 0124) away from it, as the web draws them: a line per question, the question
+ * quiet and the answer standing out. A reply that doesn't carry them apart is one line.
  */
 function ChoiceReply({ body, meta }: { body: string; meta: Record<string, unknown> | undefined }) {
-  const c = useColors();
   const rows = choiceReplyRows(body, meta);
   return (
     <View style={styles.choiceReply}>
-      <LineIcon name="check" size={13} color={c.muted} variant="footnote" />
       {rows ? (
         <View style={styles.choiceRows}>
           {rows.map((r, i) => (
@@ -2184,7 +2232,7 @@ function ViaLine({ via, dot }: { via: ViaText; dot?: boolean }) {
   );
 }
 
-/** On a card this agent posted while answering another agent's question: "ajudando o Theo · Ver conversa". */
+/** On what this agent posted here while answering another agent's question: "a pedido do Theo · Ver conversa". */
 function HelpingTag({ consultation: c, channelId }: { consultation: RunConsultation; channelId: string }) {
   const { t } = useRowEnv();
   const dir = useRowDirectory();
@@ -2194,7 +2242,7 @@ function HelpingTag({ consultation: c, channelId }: { consultation: RunConsultat
     <>
       <Text variant="footnote" tone="faint" numberOfLines={1} style={styles.shrink}>
         {withAgentFaces(
-          t("chat.consultPanel.helping", { name: from.name, context: from.context }),
+          t("chat.consultPanel.asked", { name: from.name, context: from.context }),
           [{ name: from.name, agentId: c.agentId }],
           line,
         )}
@@ -2399,8 +2447,7 @@ const styles = StyleSheet.create({
   aboutAbove: { paddingRight: 16 },
   avslot: { alignItems: "center" },
   body: { flex: 1, minWidth: 0 },
-  // A long pick wraps: the check stays on its first line.
-  choiceReply: { flexDirection: "row", alignItems: "flex-start", gap: 6, paddingVertical: 2 },
+  choiceReply: { flexDirection: "row", paddingVertical: 2 },
   choiceRows: { flexShrink: 1, gap: 2 },
   // Wraps on a narrow phone: a routine's tag and "Ver relatório" go to the next line instead of off the edge.
   who: {
@@ -2440,6 +2487,7 @@ const styles = StyleSheet.create({
   meSlide: { alignSelf: "stretch" },
   // The bubble's time, at its end after the words: 8 off them, its receipt 4 after it, on the line's foot.
   stamp: { flexDirection: "row", alignItems: "flex-end", alignSelf: "flex-end", gap: 4, marginLeft: 8 },
+  editedLine: { alignItems: "flex-start" },
   // The bubble's time under the message it passes on.
   passedStamp: { marginTop: SPACE[1] },
   // Under a picture or a file with no bubble to hold it, where they start, nearer to it than to the turn's next row.

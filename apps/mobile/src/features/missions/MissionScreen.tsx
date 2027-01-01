@@ -7,6 +7,7 @@ import {
   useThreadTasks,
 } from "@agenteschat/client";
 import { isGone } from "@agenteschat/client/lib/errors";
+import { MISSIONS_RETIRED } from "@agenteschat/client/lib/missions-retired";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LayoutAnimationConfig, LinearTransition } from "react-native-reanimated";
@@ -18,6 +19,7 @@ import {
   Chip,
   Count,
   EmptyState,
+  GroupedFooter,
   PAGE_X,
   PlanTrack,
   Section,
@@ -120,7 +122,8 @@ function Mission({ id }: { id: string }) {
   const agent = dir.agentById.get(m.agentId);
   const color = agentLook(agent).color;
   const progress = planProgress(m);
-  const proposed = m.status === "proposed" ? (progress ? "ready" : "planning") : null;
+  // Retired (ADR 0029): a proposal waits on nobody any more, its status alone is said.
+  const proposed = m.status === "proposed" && !MISSIONS_RETIRED ? (progress ? "ready" : "planning") : null;
   const hours = hoursSince(m.startedAt, now);
   const sessions = liveSessions(tasks.data, m.id);
   const waiting = m.canAct ? waitingCards(reviews.data, decisions.data) : { reviews: [], decisions: [] };
@@ -146,7 +149,11 @@ function Mission({ id }: { id: string }) {
         m.startedAt ? t("mobile.mission.since", { when: when.short(m.startedAt) }) : null,
         hours !== null && hours > 0 ? t("mobile.mission.hours", { count: hours }) : null,
         // A proposed mission's state is its card's chip alone.
-        m.status !== "active" && !proposed ? t(`mobile.mission.status.${m.status}`) : null,
+        m.status === "active" || proposed
+          ? null
+          : m.status === "proposed"
+            ? t("missions.status.proposed")
+            : t(`mobile.mission.status.${m.status}`),
       ]
         .filter(Boolean)
         .join(" · ")}
@@ -185,7 +192,7 @@ function Mission({ id }: { id: string }) {
           <Card style={styles.progCard}>
             <View style={styles.prog}>
               {proposed ? (
-                <View style={styles.progHead}>
+                <View style={[styles.progHead, styles.middle]}>
                   <View style={styles.grow}>
                     <Chip
                       icon={proposed === "ready" ? "clock" : "doc"}
@@ -368,17 +375,12 @@ function MissionAi({ missionId }: { missionId: string }) {
   return (
     <Section title={t("mobile.aiHub.missionAi")}>
       <AiChoiceFields target={{ kind: "mission", missionId }} lockAccount={!brain.data.canSetBrain} />
-      {brain.data.canSetBrain ? null : (
-        <Text variant="footnote" tone="muted" style={styles.aiNote}>
-          {t("mobile.aiHub.missionLocked")}
-        </Text>
-      )}
+      {brain.data.canSetBrain ? null : <GroupedFooter>{t("mobile.aiHub.missionLocked")}</GroupedFooter>}
     </Section>
   );
 }
 
 const styles = StyleSheet.create({
-  aiNote: { paddingHorizontal: 16, paddingTop: 6 },
   scroll: {},
   head: { paddingHorizontal: PAGE_X },
   progCard: { marginHorizontal: 16, marginTop: 16 },
@@ -390,6 +392,8 @@ const styles = StyleSheet.create({
   shrink: { flexShrink: 1 },
   prog: { padding: CARD_PAD, gap: 10 },
   progHead: { flexDirection: "row", alignItems: "baseline", gap: 8 },
+  // A chip and a face have no baseline to share.
+  middle: { alignItems: "center" },
   chips: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6, marginTop: 2 },
   // A column: the lone main action takes the page's width (in a row its `wide` stretched it only in height).
   btn: { paddingHorizontal: 16, marginTop: 16 },

@@ -26,7 +26,12 @@ import { HALF_HOURS, nextDays, onceAt, presetOf, withPreset } from "./rule";
 import { fillSentence, type Piece, rulePieces } from "./sentence";
 
 /** What a "when" needs more than a pick for: the person's own words, or what the trigger is about. */
-const WHEN_WAYS = ["write", "event", "email", "webhook", "connector"] as const satisfies ("write" | TriggerKind)[];
+const WHEN_WAYS = ["write", "event", "email", "telegram", "webhook", "connector"] as const satisfies (
+  | "write"
+  | TriggerKind
+)[];
+/** The row that stops telling the person on their outside chat, among the places it may deliver to. */
+const TOLD_STOP = "told-stop";
 export type WhenWay = (typeof WHEN_WAYS)[number];
 
 /** The same as a link's own word says it. */
@@ -36,7 +41,8 @@ export const whenWay = (word: string | undefined): WhenWay | null => WHEN_WAYS.f
  * A routine's sentence with what each of its parts offers (ADR 0339), over the draft its page saves as one picks and its
  * form holds. `change`: what was picked; none for who only reads it. `bare`: its "when" is a cron no rule fits, said in
  * its own words. `onWay`: a "when" set by more than a pick; `onWhole`: one that has no parts was pressed (its page opens
- * the form, whose own list would replace an event by an hour in one tap). `ask`: how its choices are asked, for who has
+ * the form, whose own list would replace an event by an hour in one tap). `onTold`: its message stops going to the
+ * person's own chat on an outside app (`Routine.toldThere`), offered where it says it goes there. `ask`: how its choices are asked, for who has
  * something to do around them (a keyboard to bring back).
  */
 export function useRoutineSentence({
@@ -46,6 +52,7 @@ export function useRoutineSentence({
   change,
   onWay,
   onWhole,
+  onTold,
   ask = pickOne,
 }: {
   routine: Routine | undefined;
@@ -54,6 +61,7 @@ export function useRoutineSentence({
   change: ((patch: Partial<RoutineDraft>) => void) | null;
   onWay: (way: WhenWay) => void;
   onWhole?: () => void;
+  onTold?: () => void;
   ask?: typeof pickOne;
 }): { pieces: Piece[]; presses: SentencePresses } {
   const { t, i18n } = useTranslation();
@@ -71,6 +79,7 @@ export function useRoutineSentence({
   const agents = useMemo(() => dir.agents.filter((a) => createsRoutinesFor(a) || a.id === kept), [dir.agents, kept]);
   const widget = routine?.target.type === "widget";
   const reminder = Boolean(routine && isReminder(routine));
+  const told = routine?.toldThere?.name;
   const { rule } = d;
   const clock = d.kind === "schedule" && !bare;
 
@@ -107,7 +116,7 @@ export function useRoutineSentence({
         ...starts([
           { key: "write", label: t("mobile.routines.when.write") },
           // A reminder is a message at an hour: nothing else starts one.
-          ...(reminder ? [] : routineTriggerOptions(t, mail, millionSends.length > 0))
+          ...(reminder ? [] : routineTriggerOptions(t, mail, millionSends.length > 0, true))
             .filter((o) => o.value !== "schedule")
             .map((o) => ({ key: o.value, label: o.label, labelLines: 0, sub: o.description, subLines: 0 })),
         ]),
@@ -202,8 +211,19 @@ export function useRoutineSentence({
           sub: t("routines.panel.whereHint.artifact"),
           leading: { kind: "icon" as const, name: "doc" as const },
         },
+        ...(told && onTold
+          ? [
+              {
+                key: TOLD_STOP,
+                section: "",
+                label: t("routines.toldThere.stop", { surface: told }),
+                leading: { kind: "icon" as const, name: "x" as const },
+              },
+            ]
+          : []),
       ],
     });
+    if (target === TOLD_STOP) return onTold?.();
     if (target) change?.({ target });
   };
   const pickReport = async () => {
@@ -227,7 +247,7 @@ export function useRoutineSentence({
         ? [{ text: whenText(routine), part: "when" }]
         : rulePieces(t, locale, rule);
   const channel = channels.data?.find((ch) => ch.id === d.target);
-  const where = widget
+  const place = widget
     ? (routine?.widget?.title ?? "")
     : d.target === TARGET_DM
       ? t("mobile.routines.sentence.byDm")
@@ -238,6 +258,7 @@ export function useRoutineSentence({
           : channel
             ? t("routines.inChannel", { channel: channel.name })
             : t("routines.inConversation");
+  const where = told ? t("routines.toldThere.where", { where: place, surface: told }) : place;
   const agent = d.agentId ? dir.nameOf({ type: "agent", id: d.agentId }) : t("mobile.routines.sentence.someAgent");
   const pieces = fillSentence(
     (gaps) => t(`mobile.routines.sentence.${widget ? "updates" : reminder ? "reminds" : "posts"}`, gaps),

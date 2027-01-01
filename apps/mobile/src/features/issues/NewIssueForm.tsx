@@ -2,35 +2,35 @@ import {
   type Actor,
   type Issue,
   type IssuePriority,
-  useAiStatus,
   useIssueAction,
   useIssueColumns,
   useIssueProjects,
 } from "@agenteschat/client";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
-import { dueLabel, upperFirst } from "@agenteschat/client/lib/format";
 import { pickableProjects } from "@agenteschat/client/lib/issue-projects";
-import { assigneeNames, PRIORITIES } from "@agenteschat/client/lib/issues";
-import { aiStateOf } from "@agenteschat/client/lib/no-ai";
+import { PRIORITIES } from "@agenteschat/client/lib/issues";
 import { type AudienceChoice, EVERYONE } from "@agenteschat/client/lib/who-sees";
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { GROUPED_ROW, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, useToast } from "@/ui";
-import { chooseAction, NEXT_FIELD, SettingsPage, useUnsavedGuard } from "../settings/parts";
-import { Face } from "../shared/Face";
-import { useDirectory, useErrorToast, useMeId, useOrgId } from "../shared/hooks";
+import { GroupedList, GroupedRow, useToast } from "@/ui";
+import { NAME_MOST } from "../new/write";
+import { wholeOf } from "../new/written";
+import { chooseAction, SettingsPage, useUnsavedGuard } from "../settings/parts";
+import { useDirectory, useErrorToast, useOrgId } from "../shared/hooks";
 import { goBack, successHaptic } from "../shared/parts";
 import { SheetHostProvider, useSheet } from "../shared/SheetHost";
 import { overLimit, TextArea } from "../shared/TextArea";
+import { TitleArea } from "../shared/TitleArea";
 import { useWhoSeesLabel, WhoWillSeeTray } from "../shared/WhoSees";
 import { columnOfIssue } from "./logic";
 import { ProjectDot, useColumnLabel } from "./parts";
-import { pickDue } from "./pick-due";
+import { TaskDue, TaskWho } from "./TaskFields";
 import { useStartAgent } from "./useStartAgent";
 import { useTaskPicks } from "./useTaskPicks";
 
+const TITLE_LIMIT = { max: NAME_MOST.task };
 const DESCRIPTION_LIMIT = { max: FIELD_LIMITS.issueDescription };
 const close = () => goBack("/issues");
 
@@ -41,7 +41,7 @@ const close = () => goBack("/issues");
  * (several at once, ADR 0188; the first agent picked is asked right away, as on the web: it starts and the status moves
  * on its own), its project, the priority, the due date and who sees it, each picked where it is pressed. From a board
  * column's "+" (`column`), it goes in that column; from a project's tasks (`project`), it starts in that project; from
- * an agent (`agent`), with them on the task.
+ * an agent (`agent`), with them on the task; from the line it was begun in (`written`), it goes on with what was there.
  */
 export function NewIssueForm() {
   return (
@@ -52,42 +52,40 @@ export function NewIssueForm() {
 }
 
 function TaskForm() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const sheet = useSheet();
-  const locale = i18n.language;
   const toast = useToast();
   const failed = useErrorToast();
   const dir = useDirectory();
-  const meId = useMeId();
   const orgId = useOrgId();
   const action = useIssueAction(orgId);
   const start = useStartAgent();
-  const ai = useAiStatus(orgId);
   const columns = useIssueColumns(orgId);
   const columnLabel = useColumnLabel();
-  const from = useLocalSearchParams<{ column?: string; project?: string; agent?: string }>();
+  const from = useLocalSearchParams<{ column?: string; project?: string; agent?: string; written?: string }>();
+  const [begun] = useState(() => wholeOf("task", from.written));
   const projects = pickableProjects(useIssueProjects(orgId).data?.projects ?? []);
-  const [projectId, setProjectId] = useState<string | null>(from.project ?? null);
+  const [projectId, setProjectId] = useState<string | null>(begun?.projectId ?? from.project ?? null);
   const project = projects.find((p) => p.id === projectId) ?? null;
   const column = from.column ? columns.data?.find((c) => c.id === from.column) : undefined;
-  const [title, setTitle] = useState("");
-  const [text, setText] = useState("");
+  const [title, setTitle] = useState(begun?.title ?? "");
+  const [text, setText] = useState(begun?.description ?? "");
   // Until somebody is picked, the agent it was begun from, once the workspace's agents are known.
-  const [picked, setPicked] = useState<Actor[] | null>(null);
+  const [picked, setPicked] = useState<Actor[] | null>(begun?.who ?? null);
   const who: Actor[] =
     picked ?? (from.agent && dir.agentById.has(from.agent) ? [{ type: "agent", id: from.agent }] : []);
-  const [priority, setPriority] = useState<IssuePriority>("normal");
-  const [due, setDue] = useState<string | null>(null);
+  const [priority, setPriority] = useState<IssuePriority>(begun?.priority ?? "normal");
+  const [due, setDue] = useState<string | null>(begun?.due ?? null);
   const [audience, setAudience] = useState<AudienceChoice>(EVERYONE);
   const seesLabel = useWhoSeesLabel();
-  const { pickWho, pickProject } = useTaskPicks();
-  const ready = title.trim().length > 0 && !overLimit(text, DESCRIPTION_LIMIT) && !action.isPending;
+  const { pickProject } = useTaskPicks();
+  const ready =
+    title.trim().length > 0 &&
+    !overLimit(title, TITLE_LIMIT) &&
+    !overLimit(text, DESCRIPTION_LIMIT) &&
+    !action.isPending;
   // A back swipe with a task half written asks first, as the web's dialog keeps it from a stray click.
   const leave = useUnsavedGuard(title.trim() !== "" || text.trim() !== "");
-  const whoName = (a: Actor | null) =>
-    !a ? t("mobile.issues.nobody") : a.type === "person" && a.id === meId ? t("mobile.issues.you") : dir.nameOf(a);
-  const [only] = who;
-  const whoRole = who.length === 1 && only?.type === "agent" ? (dir.agentById.get(only.id)?.role ?? "") : "";
   // The first agent picked starts on the task once it exists; the others it is given to only have it.
   const starter = who.find((a) => a.type === "agent");
 
@@ -137,10 +135,6 @@ function TaskForm() {
       })),
       t("common.cancel"),
     );
-  const askDue = async () => {
-    const day = await pickDue(t, due);
-    if (day !== undefined) setDue(day);
-  };
   return (
     <SettingsPage
       title={t("mobile.issues.form.title")}
@@ -149,15 +143,12 @@ function TaskForm() {
       toolbar
     >
       <View style={styles.fields}>
-        <TextArea
-          value={title}
-          onChangeText={setTitle}
+        <TitleArea
+          title={title}
+          onTitle={setTitle}
           placeholder={t("mobile.issues.form.titlePlaceholder")}
           accessibilityLabel={t("issues.form.title")}
-          multiline={false}
-          minHeight={50}
-          maxLength={300}
-          {...NEXT_FIELD}
+          limit={TITLE_LIMIT}
         />
         <TextArea
           value={text}
@@ -167,34 +158,7 @@ function TaskForm() {
           minHeight={96}
           limit={DESCRIPTION_LIMIT}
         />
-        <View>
-          <GroupedHeader>{t("mobile.issues.form.who")}</GroupedHeader>
-          <GroupedList>
-            <GroupedRow
-              label={
-                only
-                  ? assigneeNames(
-                      t,
-                      who.map((a) => whoName(a)),
-                    )
-                  : whoName(null)
-              }
-              leading={only ? <Face who={only} size={GROUPED_ROW.lead} live={false} /> : undefined}
-              icon={only ? undefined : "agent"}
-              value={whoRole || undefined}
-              menu
-              onPress={() => void pickWho(who, setPicked)}
-            />
-          </GroupedList>
-          {starter ? (
-            <GroupedFooter>
-              {/* "Starts as soon as it's created" isn't true for an agent with no AI: it waits for one. */}
-              {aiStateOf(ai.data, starter.id) === "no_ai"
-                ? t("mobile.ai.taskNoAi", { name: dir.agentById.get(starter.id)?.name ?? "" })
-                : t("mobile.issues.form.agentStarts")}
-            </GroupedFooter>
-          ) : null}
-        </View>
+        <TaskWho value={who} onChange={setPicked} />
         {/* Its facts under a list of their own, with no heading: each row names itself. */}
         <View style={styles.details}>
           <GroupedList>
@@ -217,13 +181,7 @@ function TaskForm() {
               menu
               onPress={pickPriority}
             />
-            <GroupedRow
-              icon="clock"
-              label={t("mobile.issues.form.due")}
-              value={due ? upperFirst(dueLabel(t, locale, due), locale) : t("mobile.issues.form.dueChoice.none")}
-              menu
-              onPress={() => void askDue()}
-            />
+            <TaskDue value={due} onChange={setDue} />
             <GroupedRow
               icon={audience.mode === "everyone" ? "globe" : "lock"}
               label={t("whoSees.label")}

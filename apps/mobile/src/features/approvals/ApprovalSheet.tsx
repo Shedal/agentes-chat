@@ -1,6 +1,6 @@
 import { type Approval, useApproval, useApprovalTrigger, useChannels } from "@agenteschat/client";
 import { asOfNow } from "@agenteschat/client/lib/approval-card";
-import { approvalWords } from "@agenteschat/client/lib/approval-origin";
+import { approvalWords, writtenWhy } from "@agenteschat/client/lib/approval-origin";
 import { approvalPlace } from "@agenteschat/client/lib/approval-review";
 import { approvalWaitsFor } from "@agenteschat/client/lib/approval-words";
 import { relativeTime, whenAt } from "@agenteschat/client/lib/format";
@@ -34,7 +34,7 @@ import { router } from "@/ui/navigation";
 import { SPACE } from "@/ui/rhythm";
 import type { AskAnswer } from "../chat/asks";
 import { useApprovalAnswer } from "../chat/cards";
-import { parseInline } from "../chat/logic";
+import { parseAfter } from "../chat/logic";
 import { Spans } from "../chat/MessageSpans";
 import { chatHref } from "../links/logic";
 import { AgentFace } from "../shared/Face";
@@ -44,6 +44,7 @@ import { approvalOwnerOf, ownerNameIn } from "../shared/owner";
 import { showActionSheet } from "../shared/PickerSheet";
 import { TextArea } from "../shared/TextArea";
 import { ApprovalDecision, useApprovalEntries } from "./ApprovalDecision";
+import { EmailFiles, filesApart } from "./EmailFiles";
 import {
   ApprovalMark,
   approvalHeadline,
@@ -162,7 +163,7 @@ function Request({ approval: a }: { approval: Approval }) {
   const channel = useChannels(orgId).data?.find((x) => x.id === a.channelId);
   // What led to it: the message its run answers, to open in its conversation.
   const trigger = useApprovalTrigger(orgId, a.id, Boolean(a.runId)).data;
-  const title = approvalHeadline(t, a, i18n.language);
+  const title = approvalHeadline(t, filesApart(a), i18n.language);
   const why = approvalWords(a);
   const where = useApprovalWhere(a, title);
   const source = useApprovalSource(a);
@@ -237,7 +238,7 @@ function Request({ approval: a }: { approval: Approval }) {
         </Text>
         {why ? (
           <Text variant="body" tone="ink2">
-            <Spans inline={parseInline(why)} line="body" />
+            <Spans inline={parseAfter(writtenWhy(a), why)} line="body" />
           </Text>
         ) : null}
         {/* What a yes covers, for an access or a link: a sentence of its own, not a place. */}
@@ -254,6 +255,7 @@ function Request({ approval: a }: { approval: Approval }) {
         </Facts>
       ) : null}
       <RequestPaper approval={a} />
+      <EmailFiles files={a.email?.files} />
       <Facts>
         {source.kind === "connector" ? (
           <Fact

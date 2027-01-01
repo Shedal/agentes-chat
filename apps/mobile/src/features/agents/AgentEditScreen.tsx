@@ -1,4 +1,5 @@
 import { useUpdateAgent } from "@agenteschat/client";
+import { amountProblem, amountText } from "@agenteschat/client/lib/amounts";
 import { actsAloneLine, approvalsLevelOf, sensitiveAsks } from "@agenteschat/client/lib/approvals-level";
 import {
   agentsReach,
@@ -22,6 +23,7 @@ import {
   takenHandles,
 } from "@agenteschat/client/lib/new-agent";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
+import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TextInput, View } from "react-native";
@@ -52,7 +54,7 @@ import { AgentMissing } from "./AgentMissing";
 import { BudgetSection } from "./BudgetSection";
 import { EditorsSection } from "./EditorsSection";
 import { type AgentDraft, agentChanges, editableFields, fullLook } from "./edit";
-import { ErrorLine, HandleInput } from "./HandleInput";
+import { HandleInput } from "./HandleInput";
 import { LookRow } from "./LookRow";
 import { openAgentMore } from "./more-link";
 import { RoleInput } from "./RoleInput";
@@ -80,7 +82,7 @@ export function AgentEditScreen({ id }: { id: string }) {
 }
 
 function EditForm({ id }: { id: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const c = useColors();
   const toast = useToast();
   const failed = useFailed();
@@ -96,7 +98,7 @@ function EditForm({ id }: { id: string }) {
   const owns = useOwnsAgent();
   const owner = owns(agent);
   // The right hand's name and @ are read where their fields would be.
-  const fields = editableFields({ admin, editor: editsAgent(agent), owner, rightHand });
+  const fields = editableFields({ admin, editor: editsAgent(agent), owner, rightHand, writes: agent?.canWrite });
   const onPlan = engineOfBrain(agent?.brain?.kind) !== "agent";
   const { personal, others } = usePersonalView();
   const saved = useMemo<AgentDraft | null>(
@@ -118,8 +120,9 @@ function EditForm({ id }: { id: string }) {
   const draft = saved
     ? { ...saved, ...edits, handle: handleAfterRename(saved, edits.name ?? saved.name, edits.handle) }
     : null;
-  const budgetText = typedBudget ?? (agent?.monthlyBudgetUsd == null ? "" : String(agent.monthlyBudgetUsd));
-  const budget = readBudget(budgetText);
+  const budgetText =
+    typedBudget ?? (agent?.monthlyBudgetUsd == null ? "" : amountText(i18n.language, agent.monthlyBudgetUsd));
+  const budget = readBudget(budgetText, i18n.language);
   const budgetMoved =
     typedBudget !== null && (budget.invalid || budget.amount !== (agent?.monthlyBudgetUsd ?? null)) && admin;
   const edited = saved && draft ? agentChanges(saved, draft, fields) : null;
@@ -173,7 +176,13 @@ function EditForm({ id }: { id: string }) {
           </Text>
         )}
       </GroupedList>
-      {!fields.has("instructions") ? <GroupedFooter>{t("mobile.agentEdit.adminsOnly")}</GroupedFooter> : null}
+      {!fields.has("instructions") ? (
+        <GroupedFooter>
+          {rightHand
+            ? t(modeKey(org, "agentPage.lock.rightHand"), { name: agent.name })
+            : t("mobile.agentEdit.adminsOnly")}
+        </GroupedFooter>
+      ) : null}
     </>
   );
 
@@ -247,9 +256,7 @@ function EditForm({ id }: { id: string }) {
             />
           </GroupedList>
           {nameMissing ? (
-            <View style={styles.foot}>
-              <ErrorLine text={t("newAgent.errors.nameRequired")} />
-            </View>
+            <GroupedFooter wrong>{t("newAgent.errors.nameRequired")}</GroupedFooter>
           ) : moved && !handleIssue ? (
             <GroupedFooter>{t("agent.handleMoves", { handle: draft.handle, old: agent.handle })}</GroupedFooter>
           ) : null}
@@ -267,11 +274,7 @@ function EditForm({ id }: { id: string }) {
               {t("agentEmail.addressStays", { ...agentGrammar(draft.name), address: agent.email.address })}
             </GroupedFooter>
           ) : null}
-          {handleIssue ? (
-            <View style={styles.foot}>
-              <ErrorLine text={handleIssue} />
-            </View>
-          ) : null}
+          {handleIssue ? <GroupedFooter wrong>{handleIssue}</GroupedFooter> : null}
         </>
       ) : rightHand ? (
         <>
@@ -368,9 +371,7 @@ function EditForm({ id }: { id: string }) {
             <>
               <BudgetSection agent={agent} value={budgetText} onChangeText={setBudget} />
               {budget.invalid ? (
-                <View style={styles.foot}>
-                  <ErrorLine text={t("agent.budgetInvalid")} />
-                </View>
+                <GroupedFooter wrong>{amountProblem(t, i18n.language, budgetText)}</GroupedFooter>
               ) : null}
             </>
           ) : null}
@@ -400,5 +401,4 @@ const styles = StyleSheet.create({
     paddingVertical: GROUPED_ROW.tallPadY,
   },
   bare: { borderWidth: 0, borderRadius: 0, backgroundColor: "transparent" },
-  foot: { paddingTop: 7, paddingHorizontal: 16 },
 });
