@@ -5,8 +5,8 @@ import { queryVisible } from "@/lib/activity-dom";
 let handedOver: HTMLElement | null = null;
 
 /** What floats over every sheet, in <body>, and stays in reach while one is open: the toasts, the notices'
- *  island and the call's small window. */
-const OVER_SHEETS = ".ac-toasts, .ni-wrap, .call-mini";
+ *  island, the call's small window and the band that says the connection is down. */
+const OVER_SHEETS = ".ac-toasts, .ni-wrap, .call-mini, .reconnect-band";
 const KEYBOARD_FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 
 /**

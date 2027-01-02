@@ -429,7 +429,7 @@
     "manage_credentials": {
       "title": "AI-sleutels",
       "desc": "De API-sleutels waarmee agents denken.",
-      "short": "AI-sleutels"
+      "short": "AI-sleutels beheren"
     },
     "edit_wiki": {
       "title": "De wiki bewerken",
@@ -459,12 +459,12 @@
     "view_audit": {
       "title": "Het auditlog zien",
       "desc": "Alles wat mensen en agents deden, met datum.",
-      "short": "auditlog"
+      "short": "het auditlog zien"
     },
     "configure": {
-      "title": "Naam, logo en context wijzigen",
-      "desc": "Wat elke agent over de werkruimte weet.",
-      "short": "naam en context"
+      "title": "De werkruimte instellen",
+      "desc": "Algemene instellingen, e-mail van agents, opslag en apparaten.",
+      "short": "de werkruimte instellen"
     },
     "manage_members": {
       "title": "Mensen beheren",
@@ -479,7 +479,7 @@
     "manage_billing": {
       "title": "Abonnement en facturatie",
       "desc": "Het abonnement, de kaart en de facturen.",
-      "short": "facturatie"
+      "short": "de facturatie beheren"
     }
   },
   "hosting": {
@@ -3384,7 +3384,7 @@
       "private": "Je chat en geheugen blijven van jou",
       "thinks": "Denkt met jouw AI, of die van de workspace",
       "channels": "In kanalen handelt het voor wie het vroeg",
-      "shared": "Naam, instructies en tools zijn voor iedereen gelijk.",
+      "shared": "De naam en de instructies van de workspace zijn voor iedereen gelijk.",
       "model": "Model",
       "message": "Bericht",
       "configure": "Instellen",
@@ -3440,6 +3440,34 @@
       "groupMine": "Alleen voor jou",
       "groupWorkspace": "Voor de hele workspace",
       "groupAdmins": "alleen admins"
+    },
+    "instructions": {
+      "mine": "Jouw instructies",
+      "mineNote": "Alleen jij ziet en wijzigt ze",
+      "help": "{{name}} volgt ze bij jou en bij niemand anders, in jouw gesprek en in kanalen.",
+      "hint": "Ze bepalen hoe {{name}} jou antwoordt en voor je werkt. Wat de workspace verbiedt of alleen met goedkeuring toestaat, blijft gelden.",
+      "new": "Nieuwe instructie",
+      "add": "Toevoegen",
+      "edit": "Instructie bewerken",
+      "example": "Bijvoorbeeld: Antwoord me in korte punten, met de volgende stap eerst.",
+      "empty": "Nog geen. Je kunt het {{name}} ook in jouw gesprek zeggen.",
+      "added": "Toegevoegd. {{name}} volgt dit vanaf je volgende bericht.",
+      "saved": "Instructie opgeslagen.",
+      "removed": "Instructie verwijderd.",
+      "everyone": "Instructies voor iedereen",
+      "everyoneNote": "{{name}} volgt ze hier bij iedereen",
+      "everyoneEmpty": "Nog geen instructies voor iedereen.",
+      "everyoneHint": "Alleen beheerders wijzigen ze. Wat je alleen voor jezelf wilt, zet je in je eigen instructies.",
+      "everyoneHintPersonal": "Alleen de mensen die deze ruimte beheren, wijzigen ze. Wat je alleen voor jezelf wilt, zet je in je eigen instructies."
+    },
+    "servers": {
+      "hint": "Jouw gesprek met {{name}} gebruikt de toolservers van de agents die jou antwoorden, met dezelfde sleutels en grenzen. Zet er een alleen voor jezelf uit, of zet er een van je eigen computer aan.",
+      "from": "Van {{agent}}",
+      "own": "Op jouw computer",
+      "waits": {
+        "room": "Start nu niet: de andere vullen het gesprek al. Zet er een paar uit om ruimte te maken.",
+        "key": "Start niet: de sleutel die hij nodig heeft, staat niet voor jou open. Vraag het aan wie de Vault beheert."
+      }
     },
     "computerYours": "Je eigen plek op de computer van de workspace. Alleen jij kunt meekijken of de besturing overnemen.",
     "sharedName": "{{name}} (gedeeld)",
@@ -4458,8 +4486,6 @@
       "allowlist": "De afzender staat niet op de lijst van toegestane afzenders, dus {{name}} heeft het niet gelezen.",
       "unsafe": "Dit lijkt onveilig, dus {{name}} heeft het niet gelezen.",
       "person": "Iemand hier heeft e-mail van deze afzender naar spam verplaatst, dus {{name}} leest die niet.",
-      "show": "Tekst tonen",
-      "not": "Geen spam, laat {{name}} het lezen",
       "notSpam": "Geen spam",
       "textLabel": "Wat er in de e-mail staat",
       "noText": "Er staat geen tekst in.",
@@ -4538,14 +4564,14 @@
       "ai": "AI-agent bij {{workspace}}",
       "title": "Handtekening",
       "of": "Handtekening van {{name}}",
-      "everyones": "Handtekening van alle agents",
+      "everyones": "Standaardhandtekening",
+      "everyonesHelp": "Wil je alleen de handtekening van één agent wijzigen? Open dan E-mail op zijn pagina en daarna E-mailinstellingen.",
       "made": "Gemaakt voor {{name}}",
       "madeOne": "Gemaakt voor de agent",
       "madeEach": "Gemaakt voor elke agent",
       "picture": "Je eigen afbeelding",
       "text": "Alleen tekst",
       "workspaces": "Die van de werkruimte",
-      "locked": "De werkruimte gebruikt er één voor alle agents",
       "sample": "Donderdag om 10:00 uur komt ons goed uit. De stoelen komen de dag ervoor.",
       "sky": {
         "color": "De kleur van de agent",
@@ -4565,9 +4591,7 @@
       "use": "Deze afbeelding gebruiken",
       "follow": "Die van de werkruimte gebruiken",
       "follows": "{{name}} ondertekent zoals de werkruimte",
-      "everyone": "Alle agents ondertekenen met",
-      "madeForIt": "Een afbeelding voor elke agent",
-      "ownAllowed": "Een agent mag een eigen handtekening hebben"
+      "madeForIt": "Voor elke agent een eigen afbeelding"
     },
     "addressStays": "Het e-mailadres van {{name}} blijft {{address}}.",
     "workspace": {
@@ -5885,11 +5909,12 @@
       "title": "Welke agenten het mogen gebruiken",
       "textPersonal": "Ze gebruiken het alleen als je erom vraagt.",
       "textTeam": "Ze gebruiken het als iemand die het mag zien erom vraagt.",
+      "rightHand": "{{name}} gebruikt wat jij mag gebruiken als je erom vraagt in jullie eigen gesprek, hier gekozen of niet.",
       "all": "Alle agenten",
       "allDetail": "Ook de agenten die later bijkomen"
     },
     "summary": {
-      "noAgents": "Nog geen agent mag het gebruiken.",
+      "noAgents": "Nog geen agent gekozen.",
       "allAgents": "Elke agent",
       "inRole": "iemand met {{role}}",
       "personal_one": "{{agents}} mag het gebruiken, alleen als jij erom vraagt.",
@@ -6593,6 +6618,19 @@
       "hidden": "“{{name}}” staat niet meer op Start",
       "organize": "Widgets ordenen"
     }
+  },
+  "car": {
+    "unsaid": {
+      "more": "De rest staat in de chat.",
+      "table": "Er staat een tabel in de chat.",
+      "chart": "Er staat een grafiek in de chat.",
+      "code": "Er staat code in de chat.",
+      "files_one": "Er staat een bestand in de chat.",
+      "files_other": "Er staan {{count}} bestanden in de chat."
+    },
+    "sayOptions": "De opties zijn: {{options}}.",
+    "sayReadFirst": "{{name}} heeft een goedkeuring nodig die je eerst moet lezen. Die wacht op je in de chat.",
+    "sayLater": "{{name}} heeft nog iets anders van je nodig. Dat wacht op je in de chat."
   },
   "homeTeam": {
     "nameWorking": "{{name}} is bezig",
@@ -7717,7 +7755,9 @@
       "adminsKeeper": "Alleen {{keeper}} wijzigt dit",
       "adminsPersonal": "Alleen de mensen die deze ruimte beheren, wijzigen dit",
       "adminsAndOwner": "Beheerders en {{name}} wijzigen dit",
-      "adminsAndOwnerPersonal": "{{name}} en de mensen die deze ruimte beheren, wijzigen dit"
+      "adminsAndOwnerPersonal": "{{name}} en de mensen die deze ruimte beheren, wijzigen dit",
+      "rightHand": "Alleen beheerders wijzigen dit, omdat {{name}} dit bij iedereen volgt",
+      "rightHandPersonal": "Alleen de mensen die deze ruimte beheren, wijzigen dit, omdat {{name}} dit bij iedereen volgt"
     },
     "readOnly": {
       "member": "Je ziet hoe {{name}} werkt. Alleen beheerders bewerken.",
@@ -7843,7 +7883,6 @@
       "saved": "Opgeslagen. Het telt nu als geverifieerd.",
       "rules": "Regels van mensen",
       "rulesNote": "Elke regel geldt voor wie hem gaf, waar het verzoek ook vandaan komt. Regels van de eigenaar of een admin gelden voor iedereen.",
-      "rulesNoteRightHand": "Regels die je in je DM geeft, gelden alleen voor jou. Alleen jij ziet ze.",
       "ruleBy": "Van {{name}} · {{date}}",
       "removeRule": "Verwijderen",
       "ruleRemoved": "Regel verwijderd. Hij staat in Gearchiveerd als je hem terug wilt.",
@@ -19314,8 +19353,7 @@
         "link": "In een handtekening kan geen webadres, e-mailadres, telefoonnummer of QR-code. Haal het weg om op te slaan.",
         "unsafe": "Dit kan iemand kwetsen of schaden, dus het kan niet in een handtekening. Wijzig het om op te slaan."
       },
-      "signatureUnchecked": "We konden dit nu niet controleren, dus er is niets gewijzigd. Probeer het over een minuut opnieuw.",
-      "signatureLocked": "Deze werkruimte gebruikt één handtekening voor alle agents."
+      "signatureUnchecked": "We konden dit nu niet controleren, dus er is niets gewijzigd. Probeer het over een minuut opnieuw."
     },
     "emailDomain": {
       "invalid": "Typ een domein van jezelf, zoals example.com.",
@@ -19741,6 +19779,7 @@
       "permanent": "De rechterhand hoort bij de werkruimte en blijft buiten de kanalen. Een @vermelding bereikt hem in elk kanaal.",
       "computer": "Iedereen kiest zelf waar de eigen rechterhand werkt, onder Computer op de pagina ervan.",
       "name": "De rechterhand houdt zijn naam en @, zodat iedereen hem in de app en in gekoppelde chats op dezelfde manier bereikt.",
+      "text": "Alleen beheerders wijzigen de instructies van de rechterhand en de teamskills die hij gebruikt, omdat hij ze bij iedereen volgt.",
       "updateApp": "Deze app is te oud om deze kaart toe te passen. Werk de app bij of maak de wijziging in Instellingen.",
       "nobodyNew": "Iedereen op deze kaart is er al of is al uitgenodigd. Negeer de kaart of stuur een uitnodiging opnieuw op de pagina Uitnodigingen."
     },
@@ -24559,7 +24598,7 @@
     "export": "Wil je de agents houden? <export>Exporteer ze eerst</export>. Het bestand bevat agents, skills, routines, wikipagina's en gedeelde bestanden, geen gesprekken.",
     "bucket": "Bestanden in je eigen opslag blijven daar staan.",
     "github": "De GitHub-app blijft geïnstalleerd op GitHub. Verwijder hem daar.",
-    "plan": "Het abonnement wordt niet meer verlengd. Er wordt niets terugbetaald.",
+    "plan": "Het abonnement blijft bij wie ervoor betaalt.",
     "type": "Typ {{name}} om te bevestigen",
     "submit": "Werkruimte verwijderen"
   },
@@ -24648,11 +24687,24 @@
     "deleted": "Je account verdwijnt op {{date}} definitief. Log daarvoor in om het te herstellen."
   },
   "planMove": {
-    "warning": "Je abonnement blijft bij deze werkruimte en wordt niet meer verlengd. Eerst naar een andere werkruimte van je verplaatsen?",
-    "deleting": "Je abonnement wordt hiermee niet meer verlengd. Je kunt het naar een andere werkruimte verplaatsen.",
-    "how": "Dezelfde kaart en de al betaalde periode gaan mee. Er wordt niets opnieuw in rekening gebracht en niets terugbetaald.",
+    "paid": "Je abonnement is betaald tot {{date}}. Gebruik het in een andere werkruimte.",
+    "renews": "Het wordt nog steeds verlengd: {{amount}} op die datum.",
+    "renewsThen": "Het wordt nog steeds verlengd op die datum.",
+    "cancel": "Verlenging opzeggen",
+    "warning": "Je abonnement blijft van jou en wordt nog steeds verlengd, tenzij je het hebt opgezegd of de laatste betaling is mislukt. Je kunt het in een andere werkruimte gebruiken.",
+    "late": "De laatste betaling van je abonnement is niet gelukt, dus het stopt samen met deze werkruimte.",
+    "how": "Het kan naar een andere werkruimte die je beheert en die geen abonnement heeft, met dezelfde kaart, de betaalde periode en de verlenging, als die nog aanstaat. Er wordt nu niets in rekening gebracht en niets terugbetaald.",
     "button": "Mijn abonnement naar {{name}} verplaatsen",
     "moving": "Je abonnement gaat naar {{name}}. Het is er over ongeveer een minuut."
+  },
+  "sparePlan": {
+    "title": "Je abonnement {{name}} is betaald tot {{date}}",
+    "renews": "Er wordt nu niets in rekening gebracht. Het wordt op die datum verlengd voor {{price}}.",
+    "renewsThen": "Er wordt nu niets in rekening gebracht. Het wordt op die datum verlengd.",
+    "ends": "Er wordt nu niets in rekening gebracht, en het wordt niet verlengd.",
+    "use": "Hier gebruiken",
+    "skip": "Zonder abonnement begint {{agent}} niet met werken en wacht de eerste levering. Je kunt het jouwe later gebruiken, in de workspace.",
+    "on": "Het abonnement {{name}} zit nu in deze werkruimte. De agents beginnen zo."
   },
   "billing": {
     "open": "Factureringspagina openen",

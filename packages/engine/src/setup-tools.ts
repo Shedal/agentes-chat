@@ -25,15 +25,15 @@ import type { AiStatusDeps } from "./ai-status";
 import { AGENT_LOOK } from "./appearance";
 import { listApprovals } from "./approvals";
 import { closedToRun, thatItReads } from "./calls/asked";
-import { createChannel, listChannels, namesChannel, typedChannelName } from "./channels";
+import { channelNameIs, createChannel, listChannels, namesChannel, typedChannelName } from "./channels";
 import { findMember } from "./chat-tools";
 import { CONNECTOR_CATALOG } from "./connectors/catalog";
+import { isAppOf } from "./connectors/connect-cards";
 import { activeConnections } from "./connectors/connections";
-import { isCustom } from "./connectors/custom";
 import { connectorListing, type ServerCatalog, signsInByOAuth } from "./connectors/listing";
-import { type ServerProbe, serverKey } from "./connectors/oauth-mcp";
+import type { ServerProbe } from "./connectors/oauth-mcp";
 import { isOwnGitAccount } from "./connectors/own-github";
-import { MCP_PRESETS, presetForServer, presetOf } from "./connectors/presets";
+import { MCP_PRESETS, presetForServer } from "./connectors/presets";
 import { CONNECTOR_NAMES } from "./connectors/sites";
 import { cardPlace, NO_PERSON_READS } from "./consultations";
 import { askedActionLater, askedFor, settleRequested } from "./context/asked";
@@ -431,15 +431,11 @@ async function connectedAlready(
   url: string | null,
   forUserId: string | null,
 ): Promise<ToolOutput | null> {
-  const same = (c: { connector: string; serverUrl: string }) =>
-    known
-      ? c.connector === known.id || (isCustom(c) && presetOf(c)?.id === known.id)
-      : url !== null && serverKey(c.serverUrl) === serverKey(url);
   const working = (await activeConnections(ctx.db, ctx.orgId)).filter(
     (c) =>
       c.status !== "needs_reconnect" &&
       (!c.ownerUserId || (c.ownerUserId === forUserId && !isOwnGitAccount(c))) &&
-      same(c),
+      isAppOf({ connector: known?.id ?? null, url }, c),
   );
   if (working.length === 0) return null;
   const granted = await grantedScopeKeys(ctx.db, ctx.orgId, ctx.agentId);
@@ -2113,7 +2109,7 @@ async function wantedLines(ctx: ToolContext, change: SettingsChangeInput): Promi
     without_mention?: unknown;
   }[];
   const wantedChannels = [...names(change.join), ...names(change.leave), ...replies.map((r) => str(r.channel))].map(
-    (n) => n.replace(/^#/, "").toLowerCase(),
+    typedChannelName,
   );
   const found = wantedChannels.length
     ? await ctx.db
@@ -2123,13 +2119,13 @@ async function wantedLines(ctx: ToolContext, change: SettingsChangeInput): Promi
           and(
             eq(channels.orgId, ctx.orgId),
             eq(channels.kind, "channel"),
-            inArray(channels.name, wantedChannels),
+            or(...wantedChannels.map(channelNameIs)),
             isNull(channels.archivedAt),
             isNull(channels.deletedAt),
           ),
         )
     : [];
-  const channelOf = (n: string) => found.find((c) => c.name === n.replace(/^#/, "").toLowerCase());
+  const channelOf = (n: string) => found.find((c) => namesChannel(c.name, n));
   const missing = wantedChannels.filter((n) => !channelOf(n));
   if (missing.length > 0) return `No channel ${missing.map((n) => `#${n}`).join(", ")}.`;
   const seat = (field: WantedLine["field"], name: string, to: boolean | null) => {

@@ -439,7 +439,7 @@
     "manage_credentials": {
       "title": "Chiavi IA",
       "desc": "Le chiavi API con cui pensano gli agenti.",
-      "short": "chiavi IA"
+      "short": "gestire le chiavi IA"
     },
     "edit_wiki": {
       "title": "Modificare il wiki",
@@ -469,12 +469,12 @@
     "view_audit": {
       "title": "Vedere il registro attività",
       "desc": "Tutto ciò che persone e agenti hanno fatto, con data.",
-      "short": "registro attività"
+      "short": "vedere il registro attività"
     },
     "configure": {
-      "title": "Cambiare nome, logo e contesto",
-      "desc": "Ciò che ogni agente sa dello spazio di lavoro.",
-      "short": "nome e contesto"
+      "title": "Configurare lo spazio di lavoro",
+      "desc": "Impostazioni generali, email degli agenti, archiviazione e dispositivi.",
+      "short": "configurare lo spazio di lavoro"
     },
     "manage_members": {
       "title": "Gestire le persone",
@@ -489,7 +489,7 @@
     "manage_billing": {
       "title": "Piano e fatturazione",
       "desc": "Il piano, la carta e le fatture.",
-      "short": "fatturazione"
+      "short": "gestire la fatturazione"
     }
   },
   "hosting": {
@@ -3516,7 +3516,7 @@
       "private": "La tua chat e la sua memoria restano tue",
       "thinks": "Pensa con la tua IA o con quella del workspace",
       "channels": "Nei canali agisce per chi l'ha chiesto",
-      "shared": "Nome, istruzioni e strumenti sono uguali per tutti.",
+      "shared": "Il nome e le istruzioni del workspace sono uguali per tutti.",
       "model": "Modello",
       "message": "Messaggio",
       "configure": "Configura",
@@ -3572,6 +3572,34 @@
       "groupMine": "Solo per te",
       "groupWorkspace": "Per tutto il workspace",
       "groupAdmins": "solo admin"
+    },
+    "instructions": {
+      "mine": "Le tue istruzioni",
+      "mineNote": "Solo tu le vedi e le cambi",
+      "help": "{{name}} le segue con te e con nessun altro, nella tua conversazione e nei canali.",
+      "hint": "Decidono come {{name}} ti risponde e lavora per te. Quello che il workspace vieta o lascia all'approvazione continua a valere.",
+      "new": "Nuova istruzione",
+      "add": "Aggiungi",
+      "edit": "Modifica istruzione",
+      "example": "Per esempio: Rispondimi per punti brevi, con il prossimo passo per primo.",
+      "empty": "Ancora nessuna. Puoi anche dirlo a {{name}} nella tua conversazione.",
+      "added": "Aggiunta. {{name}} la segue dal tuo prossimo messaggio.",
+      "saved": "Istruzione salvata.",
+      "removed": "Istruzione rimossa.",
+      "everyone": "Istruzioni per tutti",
+      "everyoneNote": "{{name}} le segue qui con tutti",
+      "everyoneEmpty": "Ancora nessuna istruzione per tutti.",
+      "everyoneHint": "Solo gli admin le cambiano. Quello che vuoi solo per te va nelle tue istruzioni.",
+      "everyoneHintPersonal": "Le cambia solo chi gestisce questo spazio. Quello che vuoi solo per te va nelle tue istruzioni."
+    },
+    "servers": {
+      "hint": "La tua conversazione con {{name}} usa i server di strumenti degli agenti che ti rispondono, con le stesse chiavi e gli stessi limiti. Disattivane uno solo per te, o attivane uno del tuo computer.",
+      "from": "Da {{agent}}",
+      "own": "Sul tuo computer",
+      "waits": {
+        "room": "Ora non si avvia: gli altri riempiono già la conversazione. Disattivane alcuni per fare spazio.",
+        "key": "Non si avvia: la chiave che gli serve non è aperta a te. Chiedi a chi gestisce il Vault."
+      }
     },
     "computerYours": "Il tuo spazio sul computer del workspace. Solo tu puoi guardarlo o controllarlo.",
     "sharedName": "{{name}} (condiviso)",
@@ -4622,8 +4650,6 @@
       "allowlist": "Chi l'ha inviata non è nella lista dei mittenti ammessi, quindi {{name}} non l'ha letta.",
       "unsafe": "Questa email non sembra sicura, quindi {{name}} non l'ha letta.",
       "person": "Qualcuno qui ha spostato nello spam le email di questo mittente, quindi {{name}} non le legge.",
-      "show": "Mostra testo",
-      "not": "Non è spam, lascia che {{name}} la legga",
       "notSpam": "Non è spam",
       "textLabel": "Cosa dice l'email",
       "noText": "Non ha testo.",
@@ -4703,14 +4729,14 @@
       "ai": "Agente IA presso {{workspace}}",
       "title": "Firma",
       "of": "Firma di {{name}}",
-      "everyones": "Firma di tutti gli agenti",
+      "everyones": "Firma predefinita",
+      "everyonesHelp": "Per cambiare solo quella di un agente, apri Email nella sua pagina, poi Impostazioni email.",
       "made": "Fatta per {{name}}",
       "madeOne": "Fatta per l'agente",
       "madeEach": "Fatta per ogni agente",
       "picture": "La tua immagine",
       "text": "Solo testo",
       "workspaces": "Quella dello spazio di lavoro",
-      "locked": "Lo spazio di lavoro ne usa una per tutti gli agenti",
       "sample": "Giovedì alle 10:00 per noi va bene. Le sedie arrivano il giorno prima.",
       "sky": {
         "color": "Il colore dell'agente",
@@ -4730,9 +4756,7 @@
       "use": "Usa questa immagine",
       "follow": "Usa quella dello spazio di lavoro",
       "follows": "{{name}} firma come lo spazio di lavoro",
-      "everyone": "Tutti gli agenti firmano con",
-      "madeForIt": "Un'immagine fatta per ogni agente",
-      "ownAllowed": "Un agente può avere la sua"
+      "madeForIt": "Un'immagine fatta per ogni agente"
     },
     "addressStays": "L'indirizzo email di {{name}} resta {{address}}.",
     "workspace": {
@@ -6077,11 +6101,12 @@
       "title": "Quali agenti possono usarlo",
       "textPersonal": "Lo usano solo quando glielo chiedi.",
       "textTeam": "Lo usano quando lo chiede qualcuno che può vederlo.",
+      "rightHand": "{{name}} usa ciò che puoi usare tu quando lo chiedi nella vostra conversazione, scelto qui o no.",
       "all": "Tutti gli agenti",
       "allDetail": "Anche quelli aggiunti dopo"
     },
     "summary": {
-      "noAgents": "Ancora nessun agente può usarlo.",
+      "noAgents": "Ancora nessun agente scelto.",
       "allAgents": "Ogni agente",
       "inRole": "qualcuno con {{role}}",
       "personal_one": "{{agents}} può usarlo, solo quando lo chiedi tu.",
@@ -6798,6 +6823,20 @@
       "hidden": "“{{name}}” non è più nella Home",
       "organize": "Organizza i widget"
     }
+  },
+  "car": {
+    "unsaid": {
+      "more": "Il resto è in chat.",
+      "table": "C'è una tabella in chat.",
+      "chart": "C'è un grafico in chat.",
+      "code": "C'è del codice in chat.",
+      "files_one": "C'è un file in chat.",
+      "files_many": "Ci sono {{count}} file in chat.",
+      "files_other": "Ci sono {{count}} file in chat."
+    },
+    "sayOptions": "Le opzioni sono: {{options}}.",
+    "sayReadFirst": "{{name}} ha bisogno di un'approvazione da leggere prima. Ti aspetta in chat.",
+    "sayLater": "{{name}} ha bisogno di un'altra cosa da te. Ti aspetta in chat."
   },
   "homeTeam": {
     "nameWorking": "{{name}} al lavoro",
@@ -7979,7 +8018,9 @@
       "adminsKeeper": "Lo cambia solo {{keeper}}",
       "adminsPersonal": "Lo cambia solo chi gestisce questo spazio",
       "adminsAndOwner": "Lo cambiano gli admin e {{name}}",
-      "adminsAndOwnerPersonal": "Lo cambiano {{name}} e chi gestisce questo spazio"
+      "adminsAndOwnerPersonal": "Lo cambiano {{name}} e chi gestisce questo spazio",
+      "rightHand": "Solo gli admin lo cambiano, perché {{name}} lo segue con tutti",
+      "rightHandPersonal": "Lo cambia solo chi gestisce questo spazio, perché {{name}} lo segue con tutti"
     },
     "readOnly": {
       "member": "Vedi come lavora {{name}}. Solo gli admin modificano.",
@@ -8113,7 +8154,6 @@
       "saved": "Salvato. Ora conta come verificato.",
       "rules": "Regole date dalle persone",
       "rulesNote": "Ogni regola vale per chi l'ha data, da dovunque arrivi la richiesta. Quelle del responsabile o di un admin valgono per tutti.",
-      "rulesNoteRightHand": "Le regole che dai nella tua DM valgono solo per te. Solo tu le vedi.",
       "ruleBy": "Da {{name}} · {{date}}",
       "removeRule": "Rimuovi",
       "ruleRemoved": "Regola rimossa. È in Archiviati se la rivuoi.",
@@ -19939,8 +19979,7 @@
         "link": "Una firma non può avere un indirizzo web, un indirizzo email, un numero di telefono o un codice QR. Toglilo per salvare.",
         "unsafe": "Potrebbe offendere o danneggiare qualcuno, quindi non può stare in una firma. Modificala per salvare."
       },
-      "signatureUnchecked": "Ora non siamo riusciti a controllare, quindi non è cambiato nulla. Riprova tra un minuto.",
-      "signatureLocked": "Questo spazio di lavoro usa una sola firma per tutti gli agenti."
+      "signatureUnchecked": "Ora non siamo riusciti a controllare, quindi non è cambiato nulla. Riprova tra un minuto."
     },
     "emailDomain": {
       "invalid": "Scrivi un tuo dominio, come example.com.",
@@ -20367,6 +20406,7 @@
       "permanent": "Il braccio destro fa parte dello spazio di lavoro e resta fuori dai canali. Una @menzione lo raggiunge in qualsiasi canale.",
       "computer": "Ogni persona sceglie dove lavora il proprio braccio destro, in Computer nella sua pagina.",
       "name": "Il braccio destro mantiene il suo nome e la sua @, così tutti lo raggiungono allo stesso modo nell'app e nelle chat collegate.",
+      "text": "Solo gli admin cambiano le istruzioni del braccio destro e le skill del team che usa, perché le segue con tutti.",
       "updateApp": "Questa app è troppo vecchia per applicare questa scheda. Aggiornala o fai la modifica nelle Impostazioni.",
       "nobodyNew": "Tutte le persone di questa scheda sono già qui o già invitate. Scarta la scheda o invia di nuovo un invito nella pagina Inviti."
     },
@@ -25251,7 +25291,7 @@
     "export": "Vuoi tenere i suoi agenti? <export>Prima esportali</export>. Il file contiene agenti, skill, routine, pagine della wiki e file condivisi, non conversazioni.",
     "bucket": "I file nel tuo storage restano lì.",
     "github": "L'app GitHub resta installata su GitHub. Rimuovila da lì.",
-    "plan": "Il suo piano non si rinnova più. Nulla viene rimborsato.",
+    "plan": "Il suo piano resta a chi lo paga.",
     "type": "Scrivi {{name}} per confermare",
     "submit": "Elimina spazio di lavoro"
   },
@@ -25343,11 +25383,24 @@
     "deleted": "Il tuo account sparisce per sempre il {{date}}. Accedi prima di allora per ripristinarlo."
   },
   "planMove": {
-    "warning": "Il tuo piano resta con questo spazio di lavoro e non si rinnova più. Vuoi spostarlo prima in un altro dei tuoi?",
-    "deleting": "Il tuo piano non si rinnova più con lui. Puoi spostarlo in un altro spazio di lavoro.",
-    "how": "La stessa carta e il periodo già pagato vanno con lui. Niente viene addebitato di nuovo e niente viene rimborsato.",
+    "paid": "Il tuo piano è pagato fino al {{date}}. Usalo in un altro spazio di lavoro.",
+    "renews": "Continua a rinnovarsi: {{amount}} in quella data.",
+    "renewsThen": "Continua a rinnovarsi in quella data.",
+    "cancel": "Annulla il rinnovo",
+    "warning": "Il tuo piano resta tuo e continua a rinnovarsi, salvo che tu l'abbia disdetto o che l'ultimo pagamento sia fallito. Puoi usarlo in un altro spazio di lavoro.",
+    "late": "L'ultimo pagamento del tuo piano non è andato a buon fine, quindi termina con questo spazio di lavoro.",
+    "how": "Può passare a un altro spazio di lavoro che gestisci e che non ha un piano, con la stessa carta, il periodo già pagato e il rinnovo, se è ancora attivo. Ora non viene addebitato nulla e nulla viene rimborsato.",
     "button": "Sposta il mio piano in {{name}}",
     "moving": "Il tuo piano si sta spostando in {{name}}. Arriva in circa un minuto."
+  },
+  "sparePlan": {
+    "title": "Il tuo piano {{name}} è pagato fino al {{date}}",
+    "renews": "Ora non viene addebitato nulla. Si rinnova in quella data per {{price}}.",
+    "renewsThen": "Ora non viene addebitato nulla. Si rinnova in quella data.",
+    "ends": "Ora non viene addebitato nulla, e non si rinnova.",
+    "use": "Usa qui",
+    "skip": "Senza un piano, {{agent}} non inizia a lavorare e la prima consegna aspetta. Puoi usare il tuo dopo, nel workspace.",
+    "on": "Il piano {{name}} ora è in questo spazio di lavoro. Gli agenti partono tra un attimo."
   },
   "billing": {
     "open": "Apri la pagina di fatturazione",

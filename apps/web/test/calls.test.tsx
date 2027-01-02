@@ -14,6 +14,7 @@ import {
   type RecapTaskInput,
   type SocketFactory,
 } from "@agenteschat/client";
+import { voiceBackDate } from "@agenteschat/client/lib/call-card";
 import { formatTime, toYmd } from "@agenteschat/client/lib/format";
 import { type SoundName, setSoundPlayer } from "@agenteschat/client/lib/sounds";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
@@ -1461,7 +1462,12 @@ describe("calls in a conversation", () => {
     await click(screen().getByRole("button", { name: "Entrar" }));
     const mark = within(stage()).getByRole("img", { name: /O tempo de voz deste mês acabou/ });
     expect(mark.getAttribute("title")).toContain("Ada continua ouvindo");
-    expect(mark.getAttribute("title")).toContain("1 de janeiro");
+    const back = voiceBackDate(new Date()).toLocaleDateString("pt-BR", {
+      day: "numeric",
+      month: "long",
+      timeZone: "UTC",
+    });
+    expect(mark.getAttribute("title")).toContain(back);
   });
 
   /** #eng's call, joined, where Ada's AI can't answer. */
@@ -2130,6 +2136,54 @@ describe("calls in a conversation", () => {
     await click(back);
     expect(stage().textContent).toContain("Ada");
     expect(document.querySelector(".call-mini")).toBeNull();
+  });
+
+  test("at the page's top, the small window comes down under a band that takes it, and goes back up after", async () => {
+    const root = document.documentElement;
+    const bar = document.createElement("style");
+    const state = withCall(seedState());
+    const eng = state.channels.find((c) => c.id === ENG_ID);
+    if (eng) eng.voice = false;
+    try {
+      await open(state);
+      await click(screen().getByRole("button", { name: "Entrar" }));
+      const nav = screen().getByRole("navigation", { name: "Navegação do workspace" });
+      await click(within(nav).getByRole("link", { name: /general/ }));
+      const mini = document.querySelector<HTMLElement>(".call-mini") as HTMLElement;
+      await act(async () => {
+        fireEvent.pointerDown(mini, { button: 0, clientX: 900, clientY: 600, pointerId: 1 });
+        fireEvent.pointerMove(mini, { clientX: 900, clientY: -900, pointerId: 1 });
+        fireEvent.pointerUp(mini, { clientX: 900, clientY: -900, pointerId: 1 });
+      });
+      await settle(2);
+      const top = () => Number.parseFloat(mini.style.top);
+      const free = top();
+      // The room glides: what the page computes is still its start as the band says where it goes.
+      bar.textContent = "html { --window-top: 0px }";
+      document.head.append(bar);
+      await act(async () => root.style.setProperty("--reconnect-room", "34px"));
+      await settle(2);
+      expect(top()).toBe(free + 34);
+      bar.textContent = "html { --window-top: 34px }";
+      await act(async () => void root.style.removeProperty("--reconnect-room"));
+      await settle(2);
+      expect(top()).toBe(free);
+      // In the desktop app the attribute alone makes the room, and its going gives it back.
+      root.dataset.desktop = "mac";
+      bar.textContent = "html[data-reconnecting] { --window-top: 48px }";
+      await act(async () => root.setAttribute("data-reconnecting", ""));
+      await settle(2);
+      expect(top()).toBe(free + 48);
+      await act(async () => void delete root.dataset.reconnecting);
+      await settle(2);
+      expect(top()).toBe(free);
+    } finally {
+      bar.remove();
+      delete root.dataset.reconnecting;
+      delete root.dataset.desktop;
+      root.style.removeProperty("--reconnect-room");
+      localStorage.removeItem("agentes.call.mini");
+    }
   });
 
   test("the small window shows who speaks, is dragged anywhere and pulls to the nearer side when let go", async () => {

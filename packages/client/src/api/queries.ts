@@ -62,6 +62,7 @@ import type { ForwardPlace } from "../lib/forward";
 import { ISSUES_VIEW_DEFAULT, type IssuesViewChange, withIssuesView } from "../lib/issues-view";
 import { CLI_INSTALL_POLL_MS, LoginReadError, loginReadPasses } from "../lib/machines";
 import { GIF_PAGE, isMediaAfterReply, messageMediaOf, postedMedia } from "../lib/media";
+import { ownInstructions } from "../lib/memories";
 import { lostForward, wordsGone } from "../lib/message-changes";
 import { noAiCardOf } from "../lib/no-ai";
 import {
@@ -185,6 +186,7 @@ import type {
   ConnectionAudience,
   ConnectionResources,
   CustomServer,
+  DeleteWorkspaceInput,
   DeletionProofInput,
   DirectMessage,
   DmRead,
@@ -1218,7 +1220,7 @@ export function useDeleteWorkspace(orgId: string) {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (proof: DeletionProofInput) => api.orgs.deleteWorkspace(orgId, proof),
+    mutationFn: (input: DeleteWorkspaceInput) => api.orgs.deleteWorkspace(orgId, input),
     meta: { silent: true },
     onSuccess: ({ dueAt }) => {
       const me = qc.getQueryData<Me | null>(keys.me);
@@ -1255,20 +1257,35 @@ export function useRestoreWorkspace(orgId: string) {
   });
 }
 
+/** How long a move asked for is said to be on its way: with the plan still here after it, it was refused. */
+const PLAN_MOVES_MS = 10 * 60_000;
+
 /**
  * Its payer's move of the workspace's plan to another workspace of theirs (ADR 0079): where it can go
  * (`planMoveTargets`, none for anyone else), `start` for one of them (`onError` where no toast says a refusal by
- * itself), and once asked, the name of the workspace it is on its way to. The billing service moves it within a minute.
+ * itself), and once asked, the name of the workspace it is on its way to (`movedTo`). The billing service moves it
+ * within a minute, and nothing else says so meanwhile: it is kept in the cache, for every part of the app that names
+ * the plan, until `GET /me` says that this person doesn't pay here anymore.
  */
 export function usePlanMove(orgId: string) {
   const api = useApi();
+  const qc = useQueryClient();
   const orgs = useMe().data?.organizations ?? [];
   const from = orgs.find((o) => o.id === orgId);
   const targets = from ? planMoveTargets(orgs, from) : [];
-  const move = useMutation({ mutationFn: (to: string) => api.orgs.movePlan(orgId, to) });
-  const [movedTo, setMovedTo] = useState<string | null>(null);
-  const start = (to: Pick<OrgSummary, "id" | "name">, onError?: (error: Error) => void) =>
-    move.mutate(to.id, { onSuccess: () => setMovedTo(to.name), onError });
+  // Only listens: the move itself writes it.
+  const asked = useQuery<string | null>({ queryKey: keys.planMove(orgId), queryFn: () => null, enabled: false });
+  const going = from?.paysPlan && asked.data && Date.now() - asked.dataUpdatedAt < PLAN_MOVES_MS ? asked.data : null;
+  const movedTo = orgs.find((o) => o.id === going)?.name ?? null;
+  const move = useMutation({
+    mutationFn: (to: string) => api.orgs.movePlan(orgId, to),
+    onSuccess: (_, to) => {
+      qc.setQueryData<string | null>(keys.planMove(orgId), to);
+      // The plan that left that workspace earlier is on its way back to it.
+      qc.setQueryData<string | null>(keys.planMove(to), null);
+    },
+  });
+  const start = (to: Pick<OrgSummary, "id">, onError?: (error: Error) => void) => move.mutate(to.id, { onError });
   return { targets, move, movedTo, start };
 }
 export type PlanMove = ReturnType<typeof usePlanMove>;
@@ -3533,9 +3550,10 @@ export function openConversationIds(qc: QueryClient, orgId: string): string[] {
  * - everything cached is marked out of date, and reads when it is shown next (`refetchType: "none"`); after a short
  *   gap (`full` false) the open conversations' latest pages keep their mark, being current but for those seconds;
  * - the lists every screen shares read now in one request (`readBoot`), else each one shown on its own;
- * - `me`, the open conversations (their pages, thread lines, questions, members), and the inbox and thread lists a tab
- *   shows read now. An open conversation's page kept current reads only what is new (`messagesQuery`); after a long
- *   gap it reads whole.
+ * - `me`, the open conversations (their pages, thread lines, questions, members), what waits on the person (the line
+ *   over an open conversation's field, answered meanwhile in the browser or on another device), and the inbox and thread
+ *   lists a tab shows read now. An open conversation's page kept current reads only what is new (`messagesQuery`);
+ *   after a long gap it reads whole.
  * Without a workspace remembered (`rememberWorkspace`), as before: everything shown reads now, after a long gap the
  * rest when shown.
  */
@@ -3553,7 +3571,8 @@ export function catchUpWorkspace(qc: QueryClient, full: boolean): Promise<unknow
       (k[2] === "dmReads" && open.has(k[3] as string)));
   const page = (k: readonly unknown[]) => conversation(k) && k[2] === "channel" && k[4] === "messages";
   const tabs = (k: readonly unknown[]) =>
-    inOrg(k) && ((k[2] === "notifications" && k[3] === "list") || (k[2] === "threads" && k[3] === "list"));
+    inOrg(k) &&
+    ((k[2] === "notifications" && (k[3] === "list" || k[3] === "waiting")) || (k[2] === "threads" && k[3] === "list"));
   const covered = new Set(BOOT_PART_NAMES.map((n) => hashKey(BOOT_SEEDS[n].key(orgId))));
   void qc.invalidateQueries({ refetchType: "none", predicate: (q) => full || !page(q.queryKey) });
   const lists = readBoot(qc, api, orgId, { force: true }).then((read) =>
@@ -3792,6 +3811,7 @@ function postBody({ body, clientId, threadId, meta, steer }: PostInput) {
     ...(threadId && meta?.[OPEN_THREAD] === true ? { openThread: true } : {}),
     ...(askOnce?.length ? { askOnce } : {}),
     ...(meta?.untyped === true ? UNTYPED : {}),
+    ...(meta?.aloud === true ? { aloud: true as const } : {}),
     ...(steer ? { steer } : {}),
     ...(media ? { media: postedMedia(media) } : {}),
     ...(quotes.length > 0 ? { quotes } : {}),
@@ -7241,6 +7261,21 @@ export function useForgetRightHandLearned(orgId: string, agentId: string) {
   });
 }
 
+/** The viewer's own instructions to their right hand: what `ownInstructions` finds in its memories, and adding one. */
+export function useOwnInstructions(orgId: string, agentId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const memory = useMemory(orgId, agentId);
+  const add = useMutation({
+    mutationFn: (text: string) => api.memory.addOwnInstruction(orgId, text),
+    onSuccess: (saved) => {
+      qc.setQueryData<Memory[]>(keys.memory(orgId, agentId), (list) => list && [saved, ...list]);
+      void qc.invalidateQueries({ queryKey: keys.memory(orgId, agentId) });
+    },
+  });
+  return { memory, list: memory.data && ownInstructions(memory.data), add };
+}
+
 /** The agent's notebook in its Memória tab (ADR 0167, addendum of 2026-12-02). */
 export const useNotebook = (orgId: string, agentId: string) => {
   const api = useApi();
@@ -9356,6 +9391,27 @@ export function useSetAgentOwnMcp(orgId: string, agentId: string) {
   });
 }
 
+/** The tool servers of the viewer's own right hand; a server from before them has none. */
+export const useRightHandServers = (orgId: string) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.rightHandServers(orgId),
+    queryFn: () => api.sandbox.rightHandServers(orgId),
+    retry: false,
+    meta: { quiet: true },
+  });
+};
+
+export function useSetRightHandServer(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ server, on }: { server: string; on: boolean }) => api.sandbox.setRightHandServer(orgId, server, on),
+    meta: { silent: true },
+    onSuccess: (servers) => qc.setQueryData(keys.rightHandServers(orgId), servers),
+  });
+}
+
 // ── Connected computers ─────────────────────────────────────────────────────
 
 /** Where the viewer's own right hand works and where it may move (ADR 0175). */
@@ -10894,6 +10950,25 @@ export function dropNotification(qc: QC, orgId: string, id: string, keepDone = f
   moveCount(qc, orgId, before, undefined);
 }
 
+/**
+ * Takes a row out of what waits on me, whose line stands over a conversation's field: now, and once more when a read on
+ * its way lands. That one may have left before the row was answered, and would put it back until the next event.
+ */
+function dropWaiting(qc: QC, orgId: string, id: string) {
+  const queryKey = keys.waiting(orgId);
+  const drop = () => {
+    if (qc.getQueryData<WaitingList>(queryKey)?.items.some((i) => i.id === id))
+      writeInto<WaitingList>(
+        qc,
+        queryKey,
+        (list) => list && { items: list.items.filter((i) => i.id !== id), count: Math.max(0, list.count - 1) },
+      );
+  };
+  const reading = qc.getQueryState(queryKey)?.fetchStatus === "fetching";
+  drop();
+  if (reading) void qc.refetchQueries({ queryKey, exact: true }, { cancelRefetch: false }).then(drop);
+}
+
 /** `notification.upserted` / `removed` / `counts` (user scope). */
 export function applyNotificationEvent(qc: QC, orgId: string, event: NotificationEvent) {
   if (event.type === "notification.upserted" && event.notification.kind === "join_request")
@@ -10913,9 +10988,15 @@ export function applyNotificationEvent(qc: QC, orgId: string, event: Notificatio
     readOncePerBurst(`${orgId}:threads-badge`, () => void qc.invalidateQueries({ queryKey: threadsBadge }));
   // What waits on me changes with a waiting row coming or any row leaving (a count alone says nothing new).
   // `cancelRefetch: false`: "Concluir todas" sends one event per row, all after its single update, so the fetch already
-  // under way serves the whole burst.
-  if (event.type === "notification.removed" || (event.type === "notification.upserted" && event.notification.waiting))
-    void qc.invalidateQueries({ queryKey: keys.waiting(orgId) }, { cancelRefetch: false });
+  // under way serves the whole burst. One that left before a row came doesn't have it: another follows.
+  if (event.type === "notification.removed" || (event.type === "notification.upserted" && event.notification.waiting)) {
+    const again = [{ queryKey: keys.waiting(orgId) }, { cancelRefetch: false }] as const;
+    const reading = qc.isFetching(again[0]) > 0;
+    if (event.type === "notification.removed") dropWaiting(qc, orgId, event.id);
+    if (reading && event.type === "notification.upserted")
+      void qc.refetchQueries(...again).then(() => qc.invalidateQueries(...again));
+    else void qc.invalidateQueries(...again);
+  }
   if (event.type === "notification.upserted") cacheNotification(qc, orgId, event.notification);
   else if (event.type === "notification.removed") {
     dropNotification(qc, orgId, event.id, true);
@@ -11042,21 +11123,29 @@ export function useNotificationAction(orgId: string) {
       await Promise.all(stopped.map((queryKey) => qc.cancelQueries({ queryKey, exact: true })));
       const lists = listCaches(qc, orgId);
       const count = qc.getQueryData<NotificationCount>(keys.notificationCount(orgId));
-      for (const item of notificationsAfter(qc, orgId, action, new Date().toISOString()))
+      const waiting = qc.getQueryData<WaitingList>(keys.waiting(orgId));
+      for (const item of notificationsAfter(qc, orgId, action, new Date().toISOString())) {
         cacheNotification(qc, orgId, item);
-      return { lists, count, stopped };
+        if (item.doneAt || item.snoozedUntil) dropWaiting(qc, orgId, item.id);
+      }
+      return { lists, count, waiting, stopped };
     },
     onError: (_error, _action, ctx) => {
       if (!ctx) return;
       for (const [key, data] of ctx.lists) writeInto(qc, key, () => data);
+      writeInto(qc, keys.waiting(orgId), () => ctx.waiting);
       qc.setQueryData(keys.notificationCount(orgId), ctx.count);
     },
     onSuccess: (result) => {
       for (const item of result.items) cacheNotification(qc, orgId, item);
     },
     onSettled: (_r, _e, action, ctx) => {
-      // The badge, and what this change stopped reading: at a launch, all that came since the app was last open.
-      const again = new Set([keys.notificationCount(orgId), ...(ctx?.stopped ?? [])].map((key) => hashKey(key)));
+      // The badge, what this change stopped reading (at a launch, all that came since the app was last open) and, one
+      // row done, put off or back, what waits on me.
+      const waits = action.type === "done" || action.type === "snooze" ? [keys.waiting(orgId)] : [];
+      const again = new Set(
+        [keys.notificationCount(orgId), ...waits, ...(ctx?.stopped ?? [])].map((key) => hashKey(key)),
+      );
       // A bulk action touches items beyond the loaded pages (and "Concluídas").
       const lists = action.type === "readAll" || action.type === "unreadMany" || isBulk(action);
       void qc.invalidateQueries({

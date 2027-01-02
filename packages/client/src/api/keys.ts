@@ -42,6 +42,8 @@ export const keys = {
   roles: (orgId: string) => ["org", orgId, "roles"] as const,
   /** Under `members`: someone joining or leaving refreshes it too. */
   limits: (orgId: string) => ["org", orgId, "members", "limits"] as const,
+  /** Where its payer just moved the workspace's plan (ADR 0079), kept by this app alone (`usePlanMove`). */
+  planMove: (orgId: string) => ["org", orgId, "plan-move"] as const,
   invitations: (orgId: string) => ["org", orgId, "invitations"] as const,
   agents: (orgId: string) => ["org", orgId, "agents"] as const,
   /** Set whole by every change; read again on the `agent.groups` org event. */
@@ -167,6 +169,8 @@ export const keys = {
   sandbox: (orgId: string) => ["org", orgId, "sandbox"] as const,
   sandboxSettings: (orgId: string) => ["org", orgId, "sandbox", "settings"] as const,
   computer: (orgId: string, agentId: string) => ["org", orgId, "sandbox", "computer", agentId] as const,
+  /** Under `computers`: what moves an agent's own servers moves these. */
+  rightHandServers: (orgId: string) => ["org", orgId, "sandbox", "computer", "right-hand-servers"] as const,
   /** Every agent's computer view (prefix of `computer`). */
   computers: (orgId: string) => ["org", orgId, "sandbox", "computer"] as const,
   agentSecrets: (orgId: string, agentId: string) => ["org", orgId, "agent-secrets", agentId] as const,

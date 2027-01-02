@@ -161,6 +161,7 @@ const COVERED: Record<string, string> = {
   "PATCH /machines/:machineId": "computers.rename",
   "POST /machines/:machineId/resume": "computers.resume",
   "PUT /me/right-hand-place": "computers.right_hand_place",
+  "PUT /me/right-hand-tool-servers": "computers.right_hand_tool_server",
   "PUT /sandbox-settings": "computers.sandbox_settings",
   "DELETE /agents/:agentId/holds/:holdId": "computers.stop_hold",
   "DELETE /machines/:machineId/cli-install": "computers.stop_install",
@@ -648,6 +649,7 @@ const APP_ONLY: Record<string, string> = {
   // OTHER_WORKSPACE
   "POST /api/app/organizations": OTHER_WORKSPACE,
   // PHONE_ONLY
+  "POST /api/app/car/heard": PHONE_ONLY,
   "POST /api/app/home-widget/key": PHONE_ONLY,
   "POST /api/app/push/devices": PHONE_ONLY,
   "DELETE /api/app/push/devices/:token": PHONE_ONLY,
@@ -839,6 +841,7 @@ const APP_ONLY: Record<string, string> = {
   "PUT /first-delivery": GAP_STEP,
   "POST /plugins/:pluginId/restart": GAP_STEP,
   "POST /right-hand/forget-learned": GAP_STEP,
+  "POST /right-hand/instructions": GAP_STEP,
   "DELETE /routines/:routineId/script": GAP_STEP,
   "POST /secret-requests/:requestId/decline": GAP_STEP,
   "POST /secret-requests/:requestId/share": GAP_STEP,

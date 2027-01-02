@@ -102,6 +102,7 @@ import type {
   RecentPlace,
   RecentSignIn,
   RightHandApprovals,
+  RightHandToolServers,
   Role,
   RoleMailLoss,
   Run,
@@ -602,6 +603,8 @@ const NO_NOTEBOOK = { shared: EMPTY_PAGE, mine: EMPTY_PAGE };
 
 export interface FakeState {
   me: Me | null;
+  /** The tool servers of the viewer's own right hand (`sandbox.rightHandServers`; default none). */
+  rightHandServers?: RightHandToolServers;
   gitSyncs?: WikiGitSync[];
   gitConflict?: WikiGitConflictDetail;
   gitPreview?: MockContext["gitPreview"];
@@ -2008,6 +2011,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         ? {
             id: last.id,
             body: last.body,
+            ...(last.meta?.confidential === true ? { meta: { confidential: true } } : {}),
             createdAt: last.createdAt,
             authorType: last.author.type,
             authorId: last.author.id,
@@ -5587,6 +5591,31 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         state.memories = state.memories.filter((m) => !(m.onlyYou && m.learned && m.editedByUserId === null));
         return { forgotten: before - state.memories.length };
       },
+      addOwnInstruction: async (orgId, text) => {
+        log("memory.addOwnInstruction", orgId, text);
+        const at = new Date().toISOString();
+        const m: Memory = {
+          id: `own-${state.memories.length + 1}`,
+          agentId: LODI_ID,
+          kind: "rule",
+          text,
+          source: "Written by you",
+          origin: { by: "person", name: state.me?.user.name ?? null, channel: null, at },
+          uses: 0,
+          lastUsedAt: null,
+          pinned: false,
+          archived: false,
+          lowTrust: false,
+          verified: true,
+          supersedes: null,
+          editedByUserId: state.me?.user.id ?? null,
+          onlyYou: true,
+          removable: true,
+          updatedAt: at,
+        };
+        state.memories = [m, ...state.memories];
+        return structuredClone(m);
+      },
       makeTeam: async (orgId, id) => {
         log("memory.team", orgId, id);
         const m = state.memories.find((x) => x.id === id);
@@ -6163,7 +6192,12 @@ export function createFakeApi(state: FakeState = seedState(), options: { seed?: 
     ...http,
     apps: apps.client,
     integrationApps: integrationApps.client,
-    sandbox: createFakeSandbox(ctx, (method, ...args) => state.calls.push({ method, args }), machines),
+    sandbox: createFakeSandbox(
+      ctx,
+      (method, ...args) => state.calls.push({ method, args }),
+      machines,
+      state.rightHandServers,
+    ),
     machines: machines.client,
     devices: devices.client,
     notifications: createFakeNotifications(

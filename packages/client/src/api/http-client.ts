@@ -280,6 +280,7 @@ import type {
   ResourceChoice,
   RightHandApprovals,
   RightHandPlace,
+  RightHandToolServers,
   RoleMailLoss,
   RosterMember,
   Routine,
@@ -511,6 +512,11 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<ThreadFollow>(`${org(orgId)}/threads/${enc(threadId)}/follow`, { method: "PUT", json: {} }),
       unfollow: (orgId, threadId) =>
         request<ThreadFollow>(`${org(orgId)}/threads/${enc(threadId)}/follow`, { method: "DELETE" }),
+    },
+    car: {
+      heard: (orgId, notificationId, messageId) =>
+        request<void>("/api/app/car/heard", { json: { orgId, notificationId, messageId } }),
+      everyone: () => request("/api/app/car?rows=500"),
     },
     reads: {
       mute: (orgId, channelId, muted) =>
@@ -1767,6 +1773,7 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
       makeTeam: (orgId, id) => request<Memory>(`${org(orgId)}/memories/${enc(id)}/team`, { json: {} }),
       forgetRightHandLearned: (orgId) =>
         request<{ forgotten: number }>(`${org(orgId)}/right-hand/forget-learned`, { json: {} }),
+      addOwnInstruction: (orgId, text) => request<Memory>(`${org(orgId)}/right-hand/instructions`, { json: { text } }),
       list: async (orgId, agentId, filter) =>
         (
           await request<{ memories: Memory[] }>(`${org(orgId)}/agents/${enc(agentId)}/memories`, {
@@ -1817,6 +1824,12 @@ export function createHttpApi(options: TransportOptions = {}): HttpApi {
         request<AgentOwnMcp>(`${org(orgId)}/agents/${enc(agentId)}/computer/own-mcp`, {
           method: "PUT",
           json: typeof change === "boolean" ? { on: change } : change,
+        }),
+      rightHandServers: (orgId) => request<RightHandToolServers | null>(`${org(orgId)}/me/right-hand-tool-servers`),
+      setRightHandServer: (orgId, server, on) =>
+        request<RightHandToolServers>(`${org(orgId)}/me/right-hand-tool-servers`, {
+          method: "PUT",
+          json: { server, on },
         }),
     },
     devices: {

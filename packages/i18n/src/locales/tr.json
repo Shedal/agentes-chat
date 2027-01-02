@@ -429,7 +429,7 @@
     "manage_credentials": {
       "title": "Yapay zeka anahtarları",
       "desc": "Ajanların düşünmek için kullandığı API anahtarları.",
-      "short": "yapay zeka anahtarları"
+      "short": "yapay zeka anahtarlarını yönetme"
     },
     "edit_wiki": {
       "title": "Wiki'yi düzenleme",
@@ -459,12 +459,12 @@
     "view_audit": {
       "title": "Denetim kaydını görme",
       "desc": "Kişilerin ve ajanların yaptığı her şey, tarihleriyle.",
-      "short": "denetim kaydı"
+      "short": "denetim kaydını görme"
     },
     "configure": {
-      "title": "Ad, logo ve bağlamı değiştirme",
-      "desc": "Her ajanın çalışma alanı hakkında bildikleri.",
-      "short": "ad ve bağlam"
+      "title": "Çalışma alanını yapılandırma",
+      "desc": "Genel ayarlar, ajanların e-postası, depolama ve cihazlar.",
+      "short": "çalışma alanını yapılandırma"
     },
     "manage_members": {
       "title": "Kişileri yönetme",
@@ -479,7 +479,7 @@
     "manage_billing": {
       "title": "Plan ve faturalandırma",
       "desc": "Plan, kart ve faturalar.",
-      "short": "faturalandırma"
+      "short": "faturalandırmayı yönetme"
     }
   },
   "hosting": {
@@ -3380,7 +3380,7 @@
       "private": "Sohbetin ve hafızası sende kalır",
       "thinks": "Senin yapay zekânla ya da çalışma alanınınkiyle düşünür",
       "channels": "Kanallarda, isteyen kişi için çalışır",
-      "shared": "Adı, talimatları ve araçları herkes için aynıdır.",
+      "shared": "Adı ve çalışma alanının talimatları herkes için aynıdır.",
       "model": "Model",
       "message": "Mesaj",
       "configure": "Ayarla",
@@ -3435,6 +3435,34 @@
       "groupMine": "Yalnızca sizin için",
       "groupWorkspace": "Tüm çalışma alanı için",
       "groupAdmins": "yalnızca yöneticiler"
+    },
+    "instructions": {
+      "mine": "Talimatların",
+      "mineNote": "Yalnızca sen görür ve değiştirirsin",
+      "help": "{{name}} bunlara yalnızca seninle uyar, konuşmanda ve kanallarda.",
+      "hint": "{{name}} sana nasıl yanıt verir ve senin için nasıl çalışır, bunu belirler. Çalışma alanının yasakladığı ya da onaya bıraktığı şeyler geçerli kalır.",
+      "new": "Yeni talimat",
+      "add": "Ekle",
+      "edit": "Talimatı düzenle",
+      "example": "Örneğin: Bana kısa maddelerle, önce sonraki adımı söyleyerek yanıt ver.",
+      "empty": "Henüz yok. {{name}} ile konuşmanda da söyleyebilirsin.",
+      "added": "Eklendi. {{name}} bir sonraki mesajından itibaren buna uyar.",
+      "saved": "Talimat kaydedildi.",
+      "removed": "Talimat kaldırıldı.",
+      "everyone": "Herkes için talimatlar",
+      "everyoneNote": "{{name}} bunlara burada herkesle uyar",
+      "everyoneEmpty": "Henüz herkes için talimat yok.",
+      "everyoneHint": "Bunları yalnızca yöneticiler değiştirebilir. Yalnızca kendin için istediklerini kendi talimatlarına yaz.",
+      "everyoneHintPersonal": "Bunları yalnızca burayı yöneten kişiler değiştirebilir. Yalnızca kendin için istediklerini kendi talimatlarına yaz."
+    },
+    "servers": {
+      "hint": "{{name}} ile konuşman, sana yanıt veren ajanların araç sunucularını aynı anahtarlar ve sınırlarla kullanır. Birini yalnızca kendin için kapat ya da kendi bilgisayarındakilerden birini aç.",
+      "from": "{{agent}} ajanından",
+      "own": "Bilgisayarında",
+      "waits": {
+        "room": "Şimdi başlamıyor: diğerleri konuşmayı zaten dolduruyor. Yer açmak için birkaçını kapat.",
+        "key": "Başlamıyor: ihtiyaç duyduğu anahtar sana açık değil. Vault'u yöneten kişiden iste."
+      }
     },
     "computerYours": "Çalışma alanının bilgisayarındaki sana ait yer. Yalnızca sen izleyebilir veya kontrol edebilirsin.",
     "sharedName": "{{name}} (paylaşılan)",
@@ -4436,8 +4464,6 @@
       "allowlist": "Gönderen, izin verilen gönderenler listesinde değil, bu yüzden {{name}} bunu okumadı.",
       "unsafe": "Bu, güvenli görünmüyor, bu yüzden {{name}} bunu okumadı.",
       "person": "Buradan biri bu gönderenin e-postalarını spama taşıdı, bu yüzden {{name}} okumuyor.",
-      "show": "Metni göster",
-      "not": "Spam değil, {{name}} okusun",
       "notSpam": "Spam değil",
       "textLabel": "E-postada yazanlar",
       "noText": "Metin içermiyor.",
@@ -4516,14 +4542,14 @@
       "ai": "{{workspace}} yapay zeka ajanı",
       "title": "İmza",
       "of": "{{name}} imzası",
-      "everyones": "Tüm ajanların imzası",
+      "everyones": "Varsayılan imza",
+      "everyonesHelp": "Yalnızca bir ajanın imzasını değiştirmek için sayfasında E-posta'yı, ardından E-posta ayarları'nı açın.",
       "made": "{{name}} için",
       "madeOne": "Ajan için",
       "madeEach": "Her ajan için",
       "picture": "Sizin resminiz",
       "text": "Yalnızca metin",
       "workspaces": "Çalışma alanınınki",
-      "locked": "Çalışma alanı tüm ajanlar için tek imza kullanıyor",
       "sample": "Perşembe 10.00 bize uyar. Sandalyeler bir gün önce geliyor.",
       "sky": {
         "color": "Ajanın rengi",
@@ -4543,9 +4569,7 @@
       "use": "Bu resmi kullan",
       "follow": "Çalışma alanınınkini kullan",
       "follows": "{{name}} artık çalışma alanının imzasını kullanıyor",
-      "everyone": "Tüm ajanların imzası",
-      "madeForIt": "Her ajan için yapılmış bir resim",
-      "ownAllowed": "Bir ajanın kendi imzası olabilir"
+      "madeForIt": "Her ajan için yapılmış bir resim"
     },
     "addressStays": "{{name}} e-posta adresi {{address}} olarak kalır.",
     "workspace": {
@@ -5861,11 +5885,12 @@
       "title": "Hangi ajanlar kullanabilir",
       "textPersonal": "Yalnızca siz istediğinizde kullanırlar.",
       "textTeam": "Onu görebilen biri istediğinde kullanırlar.",
+      "rightHand": "{{name}}, kendi sohbetinizde istediğinizde sizin kullanabildiklerinizi kullanır, burada seçilmiş olsun ya da olmasın.",
       "all": "Tüm ajanlar",
       "allDetail": "Sonradan eklenenler de dahil"
     },
     "summary": {
-      "noAgents": "Henüz hiçbir ajan kullanamaz.",
+      "noAgents": "Henüz seçilen ajan yok.",
       "allAgents": "Her ajan",
       "inRole": "{{role}} rolündeki biri",
       "personal_one": "{{agents}} kullanabilir, yalnızca siz istediğinizde.",
@@ -6566,6 +6591,19 @@
       "hidden": "“{{name}}” artık ana sayfada değil",
       "organize": "Widget'ları düzenle"
     }
+  },
+  "car": {
+    "unsaid": {
+      "more": "Gerisi sohbette.",
+      "table": "Sohbette bir tablo var.",
+      "chart": "Sohbette bir grafik var.",
+      "code": "Sohbette kod var.",
+      "files_one": "Sohbette bir dosya var.",
+      "files_other": "Sohbette {{count}} dosya var."
+    },
+    "sayOptions": "Seçenekler: {{options}}.",
+    "sayReadFirst": "{{name}} önce okunması gereken bir onay istiyor. Sohbette sizi bekliyor.",
+    "sayLater": "{{name}} sizden başka bir şey istiyor. Sohbette sizi bekliyor."
   },
   "homeTeam": {
     "nameWorking": "{{name}} çalışıyor",
@@ -7663,7 +7701,9 @@
       "adminsKeeper": "Bunu yalnızca {{keeper}} değiştirebilir",
       "adminsPersonal": "Bunu yalnızca burayı yöneten kişiler değiştirebilir",
       "adminsAndOwner": "Bunu yöneticiler ve {{name}} değiştirebilir",
-      "adminsAndOwnerPersonal": "Bunu {{name}} ve burayı yöneten kişiler değiştirebilir"
+      "adminsAndOwnerPersonal": "Bunu {{name}} ve burayı yöneten kişiler değiştirebilir",
+      "rightHand": "Bunu yalnızca yöneticiler değiştirebilir, çünkü {{name}} buna herkesle uyar",
+      "rightHandPersonal": "Bunu yalnızca burayı yöneten kişiler değiştirebilir, çünkü {{name}} buna herkesle uyar"
     },
     "readOnly": {
       "member": "{{name}} ajanının nasıl çalıştığını görüyorsunuz. Yalnızca yöneticiler düzenleyebilir.",
@@ -7785,7 +7825,6 @@
       "saved": "Kaydedildi. Artık doğrulanmış sayılıyor.",
       "rules": "Kişilerin verdiği kurallar",
       "rulesNote": "Her kural, istek nereden gelirse gelsin onu veren kişi için geçerlidir. Sorumlunun veya bir yöneticinin kuralları herkes için geçerlidir.",
-      "rulesNoteRightHand": "DM'inde verdiğin kurallar yalnızca senin için geçerlidir. Onları yalnızca sen görürsün.",
       "ruleBy": "{{name}} · {{date}}",
       "removeRule": "Kaldır",
       "ruleRemoved": "Kural kaldırıldı. Geri isterseniz Arşivlenenler bölümünde.",
@@ -19177,8 +19216,7 @@
         "link": "İmzada web adresi, e-posta adresi, telefon numarası veya QR kodu olamaz. Kaydetmek için çıkarın.",
         "unsafe": "Bu, birini kırabilir veya ona zarar verebilir, bu yüzden imzada yer alamaz. Kaydetmek için değiştirin."
       },
-      "signatureUnchecked": "Bunu şu anda denetleyemedik, bu yüzden hiçbir şey değişmedi. Bir dakika sonra yeniden deneyin.",
-      "signatureLocked": "Bu çalışma alanı tüm ajanlar için tek imza kullanıyor."
+      "signatureUnchecked": "Bunu şu anda denetleyemedik, bu yüzden hiçbir şey değişmedi. Bir dakika sonra yeniden deneyin."
     },
     "emailDomain": {
       "invalid": "Kendine ait bir alan adı yaz, örneğin example.com.",
@@ -19604,6 +19642,7 @@
       "permanent": "Sağ kol çalışma alanının bir parçasıdır ve kanalların dışında kalır. Bir @bahsetme onu herhangi bir kanalda çağırır.",
       "computer": "Herkes kendi sağ kolunun nerede çalışacağını, sayfasındaki Bilgisayar bölümünden seçer.",
       "name": "Sağ kol adını ve @'ini korur, böylece herkes ona uygulamada ve bağlı sohbetlerde aynı şekilde ulaşır.",
+      "text": "Sağ kolun talimatlarını ve kullandığı ekip becerilerini yalnızca yöneticiler değiştirebilir, çünkü bunlara herkesle uyar.",
       "updateApp": "Bu uygulama bu kartı uygulamak için çok eski. Uygulamayı güncelleyin veya değişikliği Ayarlar'dan yapın.",
       "nobodyNew": "Bu karttaki herkes zaten burada ya da zaten davet edilmiş. Karttan vazgeçin veya Davetler sayfasından daveti yeniden gönderin."
     },
@@ -24368,7 +24407,7 @@
     "export": "Ajanlarını saklamak mı istiyorsunuz? <export>Önce dışa aktarın</export>. Dosyada ajanlar, beceriler, rutinler, wiki sayfaları ve paylaşılan dosyalar bulunur, konuşmalar bulunmaz.",
     "bucket": "Kendi depolama alanınızdaki dosyalar orada kalır.",
     "github": "GitHub uygulaması GitHub'da yüklü kalır. Onu oradan kaldırın.",
-    "plan": "Planı yenilenmez. Para iadesi yapılmaz.",
+    "plan": "Planı, ücretini ödeyen kişide kalır.",
     "type": "Onaylamak için {{name}} yazın",
     "submit": "Çalışma alanını sil"
   },
@@ -24457,11 +24496,24 @@
     "deleted": "Hesabınız {{date}} tarihinde kalıcı olarak kaybolur. Geri yüklemek için bundan önce giriş yapın."
   },
   "planMove": {
-    "warning": "Planın bu çalışma alanında kalır ve yenilenmez. Önce başka bir çalışma alanına taşımak ister misin?",
-    "deleting": "Planın bununla birlikte yenilenmez. Planını başka bir çalışma alanına taşıyabilirsin.",
-    "how": "Aynı kart ve ödenmiş dönem planla birlikte gider. Tekrar ücret alınmaz ve iade yapılmaz.",
+    "paid": "Planınızın ücreti {{date}} tarihine kadar ödendi. Onu başka bir çalışma alanında kullanın.",
+    "renews": "Yenilenmeye devam eder: o tarihte {{amount}}.",
+    "renewsThen": "O tarihte yenilenmeye devam eder.",
+    "cancel": "Yenilemeyi iptal et",
+    "warning": "Planınız sizde kalır, iptal etmediyseniz ve son ödemesi başarısız olmadıysa yenilenmeye devam eder. Onu başka bir çalışma alanında kullanabilirsiniz.",
+    "late": "Planınızın son ödemesi gerçekleşmedi, bu yüzden plan bu çalışma alanıyla birlikte sona erer.",
+    "how": "Yönettiğiniz ve planı olmayan başka bir çalışma alanına aynı kart, ödenmiş dönem ve hâlâ açıksa yenilemeyle geçebilir. Şimdi ücret alınmaz ve iade yapılmaz.",
     "button": "Planımı {{name}} alanına taşı",
-    "moving": "Planın {{name}} alanına taşınıyor. Yaklaşık bir dakika içinde orada olur."
+    "moving": "Planınız {{name}} alanına taşınıyor. Yaklaşık bir dakika içinde orada olur."
+  },
+  "sparePlan": {
+    "title": "{{name}} planınızın ücreti {{date}} tarihine kadar ödendi",
+    "renews": "Şimdi ücret alınmaz. O tarihte {{price}} karşılığında yenilenir.",
+    "renewsThen": "Şimdi ücret alınmaz. O tarihte yenilenir.",
+    "ends": "Şimdi ücret alınmaz ve plan yenilenmez.",
+    "use": "Burada kullan",
+    "skip": "Plan olmadan {{agent}} çalışmaya başlamaz ve ilk teslim bekler. Planınızı daha sonra çalışma alanından kullanabilirsiniz.",
+    "on": "{{name}} planı artık bu çalışma alanında. Ajanlar birazdan başlıyor."
   },
   "billing": {
     "open": "Faturalandırma sayfasını aç",

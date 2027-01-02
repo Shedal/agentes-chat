@@ -150,6 +150,7 @@ const KNOWN = {
   "agent.right_hand_permanent": "errors.rightHand.permanent",
   "agent.right_hand_computer": "errors.rightHand.computer",
   "agent.right_hand_name": "errors.rightHand.name",
+  "agent.right_hand_text": "errors.rightHand.text",
   "agent.not_owner": "errors.agent.ownerOrAdmin",
   "usage_queue.cancel_forbidden": "errors.agent.ownerOrAdmin",
   "agent.details_hidden": "errors.agent.detailsHidden",
@@ -828,7 +829,6 @@ const KNOWN = {
   "agent_mail.file_too_large": "errors.agentEmail.fileTooLarge",
   "agent_mail.service_down": "errors.agentEmail.serviceDown",
   "agent_mail.signature_unchecked": "errors.agentEmail.signatureUnchecked",
-  "agent_mail.signature_locked": "errors.agentEmail.signatureLocked",
   "agent_mail.signature_picture_gone": "errors.said.gone",
   // The workspace's own domain for its agents' email (ADR 0333).
   "agent_mail.no_domain": "errors.said.gone",
