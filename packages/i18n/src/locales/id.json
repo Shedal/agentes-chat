@@ -419,7 +419,7 @@
     "manage_credentials": {
       "title": "Kunci AI",
       "desc": "Kunci API yang dipakai agen untuk berpikir.",
-      "short": "kunci AI"
+      "short": "kelola kunci AI"
     },
     "edit_wiki": {
       "title": "Ubah wiki",
@@ -449,12 +449,12 @@
     "view_audit": {
       "title": "Lihat log audit",
       "desc": "Semua yang dilakukan orang dan agen, lengkap dengan tanggal.",
-      "short": "log audit"
+      "short": "lihat log audit"
     },
     "configure": {
-      "title": "Ubah nama, logo, dan konteks",
-      "desc": "Apa yang diketahui setiap agen tentang ruang kerja.",
-      "short": "nama dan konteks"
+      "title": "Atur ruang kerja",
+      "desc": "Pengaturan umum, email agen, penyimpanan, dan perangkat.",
+      "short": "atur ruang kerja"
     },
     "manage_members": {
       "title": "Kelola orang",
@@ -469,7 +469,7 @@
     "manage_billing": {
       "title": "Paket dan tagihan",
       "desc": "Paket, kartu, dan faktur.",
-      "short": "tagihan"
+      "short": "kelola tagihan"
     }
   },
   "hosting": {
@@ -3249,7 +3249,7 @@
       "private": "Obrolan dan ingatan Anda tetap milik Anda",
       "thinks": "Berpikir dengan AI Anda, atau AI workspace",
       "channels": "Di kanal, bertindak untuk siapa pun yang meminta",
-      "shared": "Nama, instruksi, dan alatnya sama untuk semua orang.",
+      "shared": "Nama dan instruksi workspace sama untuk semua orang.",
       "model": "Model",
       "message": "Pesan",
       "configure": "Atur",
@@ -3304,6 +3304,34 @@
       "groupMine": "Hanya untukmu",
       "groupWorkspace": "Untuk seluruh workspace",
       "groupAdmins": "khusus admin"
+    },
+    "instructions": {
+      "mine": "Instruksimu",
+      "mineNote": "Hanya kamu yang melihat dan mengubahnya",
+      "help": "{{name}} mengikutinya denganmu saja, di percakapanmu dan di kanal.",
+      "hint": "Instruksi ini menentukan cara {{name}} menjawab dan bekerja untukmu. Yang dilarang workspace atau perlu persetujuan tetap berlaku.",
+      "new": "Instruksi baru",
+      "add": "Tambahkan",
+      "edit": "Ubah instruksi",
+      "example": "Misalnya: Jawab aku dengan poin-poin singkat, langkah berikutnya lebih dulu.",
+      "empty": "Belum ada. Kamu juga bisa memberi tahu {{name}} di percakapanmu.",
+      "added": "Ditambahkan. {{name}} mengikutinya mulai pesanmu berikutnya.",
+      "saved": "Instruksi disimpan.",
+      "removed": "Instruksi dihapus.",
+      "everyone": "Instruksi untuk semua orang",
+      "everyoneNote": "{{name}} mengikutinya dengan semua orang di sini",
+      "everyoneEmpty": "Belum ada instruksi untuk semua orang.",
+      "everyoneHint": "Hanya admin yang mengubahnya. Yang kamu mau untuk dirimu saja ditulis di instruksimu sendiri.",
+      "everyoneHintPersonal": "Hanya orang yang mengelola ruang ini yang mengubahnya. Yang kamu mau untuk dirimu saja ditulis di instruksimu sendiri."
+    },
+    "servers": {
+      "hint": "Percakapanmu dengan {{name}} memakai server alat milik agen yang menjawabmu, dengan kunci dan batas yang sama. Matikan satu hanya untukmu, atau nyalakan satu dari komputermu sendiri.",
+      "from": "Dari {{agent}}",
+      "own": "Di komputermu",
+      "waits": {
+        "room": "Belum dimulai: yang lain sudah memenuhi percakapan. Matikan beberapa untuk memberi ruang.",
+        "key": "Tidak dimulai: kunci yang dibutuhkannya belum dibuka untukmu. Minta kepada yang mengelola Vault."
+      }
     },
     "computerYours": "Tempat Anda sendiri di komputer workspace. Hanya Anda yang bisa melihat atau mengendalikannya.",
     "sharedName": "{{name}} (bersama)",
@@ -4289,8 +4317,6 @@
       "allowlist": "Pengirimnya tidak ada di daftar pengirim yang diizinkan, jadi {{name}} belum membacanya.",
       "unsafe": "Ini terlihat tidak aman, jadi {{name}} belum membacanya.",
       "person": "Seseorang di sini memindahkan email dari pengirim ini ke spam, jadi {{name}} tidak membacanya.",
-      "show": "Tampilkan teks",
-      "not": "Bukan spam, izinkan {{name}} membacanya",
       "notSpam": "Bukan spam",
       "textLabel": "Isi email",
       "noText": "Tidak ada teksnya.",
@@ -4368,14 +4394,14 @@
       "ai": "Agen AI di {{workspace}}",
       "title": "Tanda tangan",
       "of": "Tanda tangan {{name}}",
-      "everyones": "Tanda tangan semua agen",
+      "everyones": "Tanda tangan bawaan",
+      "everyonesHelp": "Untuk mengubah tanda tangan satu agen saja, buka Email di halamannya, lalu Pengaturan email.",
       "made": "Dibuat untuk {{name}}",
       "madeOne": "Dibuat untuk agen",
       "madeEach": "Dibuat untuk setiap agen",
       "picture": "Gambarmu",
       "text": "Hanya teks",
       "workspaces": "Milik ruang kerja",
-      "locked": "Ruang kerja memakai satu untuk semua agen",
       "sample": "Kamis pukul 10.00 cocok untuk kami. Kursinya tiba sehari sebelumnya.",
       "sky": {
         "color": "Warna agen",
@@ -4395,9 +4421,7 @@
       "use": "Gunakan gambar ini",
       "follow": "Pakai milik ruang kerja",
       "follows": "{{name}} kini memakai tanda tangan ruang kerja",
-      "everyone": "Semua agen memakai",
-      "madeForIt": "Gambar yang dibuat untuk setiap agen",
-      "ownAllowed": "Agen boleh punya sendiri"
+      "madeForIt": "Gambar yang dibuat untuk setiap agen"
     },
     "addressStays": "Alamat email {{name}} tetap {{address}}.",
     "workspace": {
@@ -5688,11 +5712,12 @@
       "title": "Agen mana yang bisa menggunakannya",
       "textPersonal": "Mereka hanya menggunakannya saat kamu minta.",
       "textTeam": "Mereka menggunakannya saat orang yang bisa melihatnya meminta.",
+      "rightHand": "{{name}} memakai apa yang boleh kamu pakai saat kamu minta di percakapan kalian sendiri, dipilih di sini atau tidak.",
       "all": "Semua agen",
       "allDetail": "Juga agen yang ditambahkan nanti"
     },
     "summary": {
-      "noAgents": "Belum ada agen yang bisa menggunakannya.",
+      "noAgents": "Belum ada agen yang dipilih.",
       "allAgents": "Setiap agen",
       "inRole": "seseorang dengan peran {{role}}",
       "personal_other": "{{agents}} bisa menggunakannya, hanya saat kamu minta.",
@@ -6364,6 +6389,18 @@
       "hidden": "“{{name}}” sudah tidak ada di Beranda",
       "organize": "Atur widget"
     }
+  },
+  "car": {
+    "unsaid": {
+      "more": "Sisanya ada di chat.",
+      "table": "Ada tabel di chat.",
+      "chart": "Ada grafik di chat.",
+      "code": "Ada kode di chat.",
+      "files_other": "Ada {{count}} file di chat."
+    },
+    "sayOptions": "Pilihannya: {{options}}.",
+    "sayReadFirst": "{{name}} butuh persetujuan yang harus dibaca dulu. Itu menunggumu di chat.",
+    "sayLater": "{{name}} butuh hal lain darimu. Itu menunggumu di chat."
   },
   "homeTeam": {
     "nameWorking": "{{name}} bekerja",
@@ -7406,7 +7443,9 @@
       "adminsKeeper": "Hanya {{keeper}} yang bisa mengubah ini",
       "adminsPersonal": "Hanya orang yang mengelola ruang ini yang bisa mengubah ini",
       "adminsAndOwner": "Admin dan {{name}} bisa mengubah ini",
-      "adminsAndOwnerPersonal": "{{name}} dan orang yang mengelola ruang ini bisa mengubah ini"
+      "adminsAndOwnerPersonal": "{{name}} dan orang yang mengelola ruang ini bisa mengubah ini",
+      "rightHand": "Hanya admin yang bisa mengubah ini, karena {{name}} mengikutinya dengan semua orang",
+      "rightHandPersonal": "Hanya orang yang mengelola ruang ini yang bisa mengubah ini, karena {{name}} mengikutinya dengan semua orang"
     },
     "readOnly": {
       "member": "Kamu melihat cara kerja {{name}}. Hanya admin yang bisa mengedit.",
@@ -7522,7 +7561,6 @@
       "saved": "Tersimpan. Sekarang dihitung terverifikasi.",
       "rules": "Aturan dari orang-orang",
       "rulesNote": "Setiap aturan berlaku untuk orang yang memberinya, dari mana pun permintaannya datang. Aturan dari penanggung jawab atau admin berlaku untuk semua.",
-      "rulesNoteRightHand": "Aturan yang Anda beri di DM Anda hanya berlaku untuk Anda. Hanya Anda yang melihatnya.",
       "ruleBy": "Dari {{name}} · {{date}}",
       "removeRule": "Hapus",
       "ruleRemoved": "Aturan dihapus. Ada di Arsip jika kamu ingin mengembalikannya.",
@@ -18579,8 +18617,7 @@
         "link": "Tanda tangan tidak boleh berisi alamat web, alamat email, nomor telepon, atau kode QR. Hapus untuk menyimpan.",
         "unsafe": "Ini bisa menyinggung atau merugikan seseorang, jadi tidak bisa ada di tanda tangan. Ubah untuk menyimpan."
       },
-      "signatureUnchecked": "Kami belum bisa memeriksanya sekarang, jadi tidak ada yang berubah. Coba lagi sebentar lagi.",
-      "signatureLocked": "Ruang kerja ini memakai satu tanda tangan untuk semua agen."
+      "signatureUnchecked": "Kami belum bisa memeriksanya sekarang, jadi tidak ada yang berubah. Coba lagi sebentar lagi."
     },
     "emailDomain": {
       "invalid": "Ketik domain milikmu, seperti example.com.",
@@ -19005,6 +19042,7 @@
       "permanent": "Tangan kanan adalah bagian dari ruang kerja dan tetap di luar kanal. Sebuah @sebutan menjangkaunya di kanal mana pun.",
       "computer": "Setiap orang memilih tempat tangan kanannya sendiri bekerja, di Komputer pada halamannya.",
       "name": "Tangan kanan tetap memakai nama dan @ yang sama, agar semua orang menjangkaunya dengan cara yang sama di aplikasi dan di chat yang terhubung.",
+      "text": "Hanya admin yang bisa mengubah instruksi tangan kanan dan skill tim yang dipakainya, karena semua itu diikutinya dengan semua orang.",
       "updateApp": "Aplikasi ini terlalu lama untuk menerapkan kartu ini. Perbarui aplikasinya atau lakukan perubahan di Pengaturan.",
       "nobodyNew": "Semua orang di kartu ini sudah ada di sini atau sudah diundang. Abaikan kartunya atau kirim ulang undangan di halaman Undangan."
     },
@@ -23706,7 +23744,7 @@
     "export": "Mau menyimpan agennya? <export>Ekspor dulu</export>. File-nya berisi agen, skill, rutinitas, halaman wiki, dan file yang dibagikan, bukan percakapan.",
     "bucket": "File di penyimpananmu sendiri tetap ada di sana.",
     "github": "Aplikasi GitHub tetap terpasang di GitHub. Hapus di sana.",
-    "plan": "Paketnya berhenti diperpanjang. Tidak ada pengembalian dana.",
+    "plan": "Paketnya tetap milik orang yang membayarnya.",
     "type": "Ketik {{name}} untuk konfirmasi",
     "submit": "Hapus ruang kerja"
   },
@@ -23792,11 +23830,24 @@
     "deleted": "Akunmu hilang selamanya pada {{date}}. Masuk sebelum itu untuk memulihkannya."
   },
   "planMove": {
-    "warning": "Paketmu tetap di ruang kerja ini dan berhenti diperpanjang. Pindahkan dulu ke ruang kerjamu yang lain?",
-    "deleting": "Paketmu berhenti diperpanjang bersamanya. Kamu bisa memindahkannya ke ruang kerja lain.",
-    "how": "Kartu yang sama dan periode yang sudah dibayar ikut pindah. Tidak ada tagihan ulang dan tidak ada pengembalian dana.",
+    "paid": "Paketmu sudah dibayar sampai {{date}}. Pakai di ruang kerja lain.",
+    "renews": "Paket ini tetap diperpanjang: {{amount}} pada tanggal itu.",
+    "renewsThen": "Paket ini tetap diperpanjang pada tanggal itu.",
+    "cancel": "Batalkan perpanjangan",
+    "warning": "Paketmu tetap milikmu dan tetap diperpanjang, kecuali kamu sudah membatalkannya atau pembayaran terakhirnya gagal. Kamu bisa memakainya di ruang kerja lain.",
+    "late": "Pembayaran terakhir paketmu gagal, jadi paket itu berakhir bersama ruang kerja ini.",
+    "how": "Paket ini bisa dipindahkan ke ruang kerja lain yang kamu kelola dan belum punya paket, dengan kartu dan periode yang sudah dibayar, serta perpanjangannya jika masih aktif. Tidak ada tagihan sekarang dan tidak ada pengembalian dana.",
     "button": "Pindahkan paketku ke {{name}}",
     "moving": "Paketmu sedang dipindahkan ke {{name}}. Sampai dalam sekitar satu menit."
+  },
+  "sparePlan": {
+    "title": "Paket {{name}} milikmu sudah dibayar sampai {{date}}",
+    "renews": "Tidak ada tagihan sekarang. Paket diperpanjang pada tanggal itu seharga {{price}}.",
+    "renewsThen": "Tidak ada tagihan sekarang. Paket diperpanjang pada tanggal itu.",
+    "ends": "Tidak ada tagihan sekarang, dan paket tidak diperpanjang.",
+    "use": "Pakai di sini",
+    "skip": "Tanpa paket, {{agent}} belum mulai bekerja dan pengiriman pertama menunggu. Kamu bisa memakai paketmu nanti, di workspace.",
+    "on": "Paket {{name}} sekarang ada di ruang kerja ini. Para agen mulai sebentar lagi."
   },
   "billing": {
     "open": "Buka halaman penagihan",

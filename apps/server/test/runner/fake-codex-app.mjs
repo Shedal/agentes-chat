@@ -96,6 +96,13 @@ if (args.includes("sandbox")) {
       () => {
         const line = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
         line({ type: "thread.started", thread_id: THREAD });
+        if (prompt.includes("LONG_EXEC_THOUGHT")) {
+          line({ type: "turn.started" });
+          line({
+            type: "item.completed",
+            item: { id: "thought", type: "reasoning", text: "Considering the question" },
+          });
+        }
         line({ type: "item.completed", item: { id: "item_0", type: "agent_message", text: `exec: ${prompt.trim()}` } });
         line({ type: "turn.completed", usage: { input_tokens: 10, cached_input_tokens: 0, output_tokens: 2 } });
       },
@@ -316,6 +323,16 @@ function appServer() {
             model: "child-model",
           });
           return;
+        }
+        if (params.model && params.model === process.env.FAKE_SILENT_MODEL) return;
+        if (prompt === "SLOW_COMPACTION" || prompt === "SLOW_REASONING") {
+          const work = { type: prompt === "SLOW_COMPACTION" ? "contextCompaction" : "reasoning", id: "progress" };
+          item("item/started", work);
+          return setTimeout(() => {
+            item("item/completed", work);
+            message("m-done", "pong", true);
+            complete("completed");
+          }, 800);
         }
         if (/\bLEAK\b/.test(prompt)) {
           // Quotes $FAKE_SECRET in two deltas far enough apart that the runner sends a batch between them.

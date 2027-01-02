@@ -449,7 +449,7 @@
     "manage_credentials": {
       "title": "Klucze AI",
       "desc": "Klucze API, którymi myślą agenci.",
-      "short": "klucze AI"
+      "short": "zarządzanie kluczami AI"
     },
     "edit_wiki": {
       "title": "Edycja wiki",
@@ -479,12 +479,12 @@
     "view_audit": {
       "title": "Dziennik audytu",
       "desc": "Wszystko, co zrobiły osoby i agenci, z datami.",
-      "short": "dziennik audytu"
+      "short": "wgląd w dziennik audytu"
     },
     "configure": {
-      "title": "Zmiana nazwy, logo i kontekstu",
-      "desc": "To, co każdy agent wie o przestrzeni roboczej.",
-      "short": "nazwa i kontekst"
+      "title": "Konfiguracja przestrzeni roboczej",
+      "desc": "Ustawienia ogólne, e-mail agentów, miejsce na dane i urządzenia.",
+      "short": "konfiguracja przestrzeni roboczej"
     },
     "manage_members": {
       "title": "Zarządzanie osobami",
@@ -499,7 +499,7 @@
     "manage_billing": {
       "title": "Plan i płatności",
       "desc": "Plan, karta i faktury.",
-      "short": "płatności"
+      "short": "zarządzanie płatnościami"
     }
   },
   "hosting": {
@@ -3659,7 +3659,7 @@
       "private": "Twój czat i pamięć zostają przy tobie",
       "thinks": "Myśli twoją AI albo AI workspace'u",
       "channels": "Na kanałach działa dla tego, kto poprosił",
-      "shared": "Nazwa, instrukcje i narzędzia są wspólne dla wszystkich.",
+      "shared": "Nazwa i instrukcje przestrzeni roboczej są wspólne dla wszystkich.",
       "model": "Model",
       "message": "Wiadomość",
       "configure": "Skonfiguruj",
@@ -3715,6 +3715,34 @@
       "groupMine": "Tylko dla ciebie",
       "groupWorkspace": "Dla całej przestrzeni roboczej",
       "groupAdmins": "tylko admini"
+    },
+    "instructions": {
+      "mine": "Twoje instrukcje",
+      "mineNote": "Tylko Ty je widzisz i zmieniasz",
+      "help": "{{name}} stosuje je tylko przy Tobie, w Twojej rozmowie i na kanałach.",
+      "hint": "Decydują, jak {{name}} Ci odpowiada i dla Ciebie pracuje. To, czego przestrzeń robocza zabrania lub co wymaga zatwierdzenia, nadal obowiązuje.",
+      "new": "Nowa instrukcja",
+      "add": "Dodaj",
+      "edit": "Edytuj instrukcję",
+      "example": "Na przykład: Odpowiadaj mi w krótkich punktach, zaczynając od następnego kroku.",
+      "empty": "Jeszcze żadnych. Możesz też napisać o tym do {{name}} w swojej rozmowie.",
+      "added": "Dodano. {{name}} zastosuje to od Twojej następnej wiadomości.",
+      "saved": "Instrukcja zapisana.",
+      "removed": "Instrukcja usunięta.",
+      "everyone": "Instrukcje dla wszystkich",
+      "everyoneNote": "{{name}} stosuje je tutaj przy każdym",
+      "everyoneEmpty": "Nie ma jeszcze instrukcji dla wszystkich.",
+      "everyoneHint": "Zmieniają je tylko administratorzy. To, czego chcesz tylko dla siebie, wpisz w swoich instrukcjach.",
+      "everyoneHintPersonal": "Zmieniają je tylko osoby, które zarządzają tą przestrzenią. To, czego chcesz tylko dla siebie, wpisz w swoich instrukcjach."
+    },
+    "servers": {
+      "hint": "Twoja rozmowa z {{name}} używa serwerów narzędzi agentów, którzy Ci odpowiadają, z tymi samymi kluczami i limitami. Wyłącz któryś tylko dla siebie albo włącz któryś z własnego komputera.",
+      "from": "Od {{agent}}",
+      "own": "Na Twoim komputerze",
+      "waits": {
+        "room": "Teraz się nie uruchamia: pozostałe już wypełniają rozmowę. Wyłącz kilka, aby zrobić miejsce.",
+        "key": "Nie uruchamia się: potrzebny klucz nie jest dla Ciebie dostępny. Poproś osobę, która zarządza Vault."
+      }
     },
     "computerYours": "Twoje własne miejsce na komputerze przestrzeni roboczej. Tylko Ty możesz je oglądać lub nim sterować.",
     "sharedName": "{{name}} (wspólne)",
@@ -4781,8 +4809,6 @@
       "allowlist": "Nadawcy nie ma na liście dozwolonych nadawców, więc {{name}} go nie czyta.",
       "unsafe": "Ten e-mail wygląda na niebezpieczny, więc {{name}} go nie czyta.",
       "person": "Ktoś stąd przeniósł e-maile tego nadawcy do spamu, więc {{name}} ich nie czyta.",
-      "show": "Pokaż tekst",
-      "not": "To nie spam, {{name}} może przeczytać",
       "notSpam": "To nie spam",
       "textLabel": "Treść e-maila",
       "noText": "Nie zawiera tekstu.",
@@ -4863,14 +4889,14 @@
       "ai": "Agent AI w {{workspace}}",
       "title": "Podpis",
       "of": "Podpis agenta {{name}}",
-      "everyones": "Podpis wszystkich agentów",
+      "everyones": "Podpis domyślny",
+      "everyonesHelp": "Aby zmienić podpis tylko jednego agenta, otwórz E-mail na jego stronie, a potem Ustawienia e-maila.",
       "made": "Dla agenta {{name}}",
       "madeOne": "Dla agenta",
       "madeEach": "Dla każdego agenta",
       "picture": "Twój obraz",
       "text": "Tylko tekst",
       "workspaces": "Z przestrzeni roboczej",
-      "locked": "Przestrzeń robocza używa jednego dla wszystkich agentów",
       "sample": "Czwartek o 10:00 nam pasuje. Krzesła przyjadą dzień wcześniej.",
       "sky": {
         "color": "Kolor agenta",
@@ -4890,9 +4916,7 @@
       "use": "Użyj tego obrazu",
       "follow": "Użyj podpisu przestrzeni roboczej",
       "follows": "{{name}} podpisuje się teraz jak przestrzeń robocza",
-      "everyone": "Wszyscy agenci podpisują się przez",
-      "madeForIt": "Obraz zrobiony dla każdego agenta",
-      "ownAllowed": "Agent może mieć własny"
+      "madeForIt": "Obraz zrobiony dla każdego agenta"
     },
     "addressStays": "Adres e-mail agenta {{name}} to nadal {{address}}.",
     "workspace": {
@@ -6266,11 +6290,12 @@
       "title": "Którzy agenci mogą go używać",
       "textPersonal": "Używają tego tylko wtedy, gdy o to poprosisz.",
       "textTeam": "Używają go, gdy poprosi ktoś, kto może go widzieć.",
+      "rightHand": "{{name}} używa tego, czego możesz używać ty, gdy prosisz o to w waszej własnej rozmowie, niezależnie od wyboru tutaj.",
       "all": "Wszyscy agenci",
       "allDetail": "Także ci dodani później"
     },
     "summary": {
-      "noAgents": "Jeszcze żaden agent nie może go używać.",
+      "noAgents": "Nie wybrano jeszcze żadnego agenta.",
       "allAgents": "Każdy agent",
       "inRole": "ktoś z rolą {{role}}",
       "personal_one": "{{agents}} może go używać, tylko gdy o to poprosisz.",
@@ -7036,6 +7061,21 @@
       "hidden": "Ukryto „{{name}}” na Starcie",
       "organize": "Uporządkuj widżety"
     }
+  },
+  "car": {
+    "unsaid": {
+      "more": "Reszta jest na czacie.",
+      "table": "Na czacie jest tabela.",
+      "chart": "Na czacie jest wykres.",
+      "code": "Na czacie jest kod.",
+      "files_one": "Na czacie jest plik.",
+      "files_few": "Na czacie są {{count}} pliki.",
+      "files_many": "Na czacie jest {{count}} plików.",
+      "files_other": "Na czacie jest {{count}} pliku."
+    },
+    "sayOptions": "Do wyboru: {{options}}.",
+    "sayReadFirst": "{{name}} potrzebuje zgody, którą trzeba najpierw przeczytać. Czeka na ciebie na czacie.",
+    "sayLater": "{{name}} potrzebuje od ciebie czegoś jeszcze. Czeka to na ciebie na czacie."
   },
   "homeTeam": {
     "nameWorking": "{{name}} pracuje",
@@ -8272,7 +8312,9 @@
       "adminsKeeper": "Zmienia to tylko {{keeper}}",
       "adminsPersonal": "Zmieniają to tylko osoby, które zarządzają tą przestrzenią",
       "adminsAndOwner": "Zmieniają to administratorzy i {{name}}",
-      "adminsAndOwnerPersonal": "Zmieniają to {{name}} i osoby, które zarządzają tą przestrzenią"
+      "adminsAndOwnerPersonal": "Zmieniają to {{name}} i osoby, które zarządzają tą przestrzenią",
+      "rightHand": "Zmieniają to tylko administratorzy, bo {{name}} stosuje to przy każdym",
+      "rightHandPersonal": "Zmieniają to tylko osoby, które zarządzają tą przestrzenią, bo {{name}} stosuje to przy każdym"
     },
     "readOnly": {
       "member": "Widzisz, jak pracuje {{name}}. Edytują tylko administratorzy.",
@@ -8414,7 +8456,6 @@
       "saved": "Zapisano. Teraz liczy się jako zweryfikowane.",
       "rules": "Zasady od ludzi",
       "rulesNote": "Każda zasada obowiązuje dla osoby, która ją dała, skądkolwiek przyjdzie prośba. Zasady opiekuna lub admina obowiązują wszystkich.",
-      "rulesNoteRightHand": "Zasady, które dajesz w swoim DM, obowiązują tylko ciebie. Tylko ty je widzisz.",
       "ruleBy": "Od {{name}} · {{date}}",
       "removeRule": "Usuń",
       "ruleRemoved": "Zasada usunięta. Jest w Archiwum, jeśli zechcesz ją przywrócić.",
@@ -20622,8 +20663,7 @@
         "link": "Podpis nie może zawierać adresu strony, adresu e-mail, numeru telefonu ani kodu QR. Usuń to, aby zapisać.",
         "unsafe": "To może kogoś urazić lub mu zaszkodzić, więc nie może być w podpisie. Zmień to, aby zapisać."
       },
-      "signatureUnchecked": "Nie udało się tego teraz sprawdzić, więc nic się nie zmieniło. Spróbuj ponownie za minutę.",
-      "signatureLocked": "Ta przestrzeń robocza używa jednego podpisu dla wszystkich agentów."
+      "signatureUnchecked": "Nie udało się tego teraz sprawdzić, więc nic się nie zmieniło. Spróbuj ponownie za minutę."
     },
     "emailDomain": {
       "invalid": "Wpisz własną domenę, na przykład example.com.",
@@ -21051,6 +21091,7 @@
       "permanent": "Prawa ręka jest częścią przestrzeni roboczej i nie dołącza do kanałów. @wzmianka przywoła ją w każdym z nich.",
       "computer": "Każda osoba wybiera, gdzie pracuje jej prawa ręka, w sekcji Komputer na jej stronie.",
       "name": "Prawa ręka zachowuje nazwę i @, żeby każdy docierał do niej tak samo w aplikacji i w połączonych czatach.",
+      "text": "Tylko administratorzy zmieniają instrukcje prawej ręki i umiejętności zespołu, których używa, bo stosuje je przy każdym.",
       "updateApp": "Ta aplikacja jest zbyt stara, żeby zastosować tę kartę. Zaktualizuj ją albo wprowadź zmianę w Ustawieniach.",
       "nobodyNew": "Wszyscy z tej karty już tu są albo mają już zaproszenie. Odrzuć kartę albo wyślij zaproszenie ponownie na stronie Zaproszenia."
     },
@@ -26006,7 +26047,7 @@
     "export": "Chcesz zachować jej agentów? <export>Najpierw ich wyeksportuj</export>. Plik zawiera agentów, umiejętności, rutyny, strony wiki i udostępnione pliki, ale nie rozmowy.",
     "bucket": "Pliki w twoim własnym magazynie tam zostaną.",
     "github": "Aplikacja GitHub zostaje zainstalowana na GitHub. Usuń ją tam.",
-    "plan": "Jej plan nie będzie odnawiany. Nic nie zostanie zwrócone.",
+    "plan": "Jej plan zostaje przy osobie, która za niego płaci.",
     "type": "Wpisz {{name}}, aby potwierdzić",
     "submit": "Usuń przestrzeń roboczą"
   },
@@ -26101,11 +26142,24 @@
     "deleted": "Twoje konto zniknie na dobre {{date}}. Zaloguj się wcześniej, aby je przywrócić."
   },
   "planMove": {
-    "warning": "Twój plan zostaje przy tej przestrzeni roboczej i nie będzie odnawiany. Przenieść go najpierw do innej Twojej przestrzeni?",
-    "deleting": "Twój plan nie będzie odnawiany razem z nią. Możesz przenieść go do innej przestrzeni roboczej.",
-    "how": "Ta sama karta i opłacony okres przechodzą razem z nim. Nic nie zostanie pobrane ponownie ani zwrócone.",
+    "paid": "Twój plan jest opłacony do {{date}}. Użyj go w innej przestrzeni roboczej.",
+    "renews": "Nadal się odnawia: {{amount}} w tym dniu.",
+    "renewsThen": "Nadal się odnawia w tym dniu.",
+    "cancel": "Anuluj odnawianie",
+    "warning": "Twój plan pozostaje Twój i nadal się odnawia, chyba że został już anulowany lub ostatnia płatność się nie powiodła. Możesz użyć go w innej przestrzeni roboczej.",
+    "late": "Ostatnia płatność za Twój plan nie przeszła, więc kończy się on razem z tą przestrzenią roboczą.",
+    "how": "Może przejść do innej przestrzeni roboczej, którą zarządzasz i która nie ma planu, z tą samą kartą, opłaconym okresem i odnawianiem, jeśli jest nadal włączone. Teraz nic nie zostanie pobrane ani zwrócone.",
     "button": "Przenieś mój plan do {{name}}",
     "moving": "Twój plan jest przenoszony do {{name}}. Będzie tam za około minutę."
+  },
+  "sparePlan": {
+    "title": "Twój plan {{name}} jest opłacony do {{date}}",
+    "renews": "Teraz nic nie zostanie pobrane. Odnowi się w tym dniu za {{price}}.",
+    "renewsThen": "Teraz nic nie zostanie pobrane. Odnowi się w tym dniu.",
+    "ends": "Teraz nic nie zostanie pobrane i plan się nie odnowi.",
+    "use": "Użyj tutaj",
+    "skip": "Bez planu {{agent}} nie zaczyna pracy, a pierwsza dostawa czeka. Swojego planu użyjesz później, w workspace.",
+    "on": "Plan {{name}} jest teraz w tej przestrzeni roboczej. Agenci zaczną za chwilę."
   },
   "billing": {
     "open": "Otwórz stronę płatności",

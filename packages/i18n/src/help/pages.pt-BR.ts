@@ -1107,7 +1107,6 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
               "**Configurações\u00a0›\u00a0Notificações**: O que chega como aviso neste workspace. A caixa guarda tudo.",
               "**Configurações\u00a0›\u00a0Apps do agentes.chat**: O mesmo workspace no computador e no celular, com a sua conta.",
               "**Configurações\u00a0›\u00a0Geral**: Nome, fuso e o que todo agente sabe do workspace.",
-              "**Configurações\u00a0›\u00a0Braço direito**: O assistente que monta o time com cada pessoa, na DM dela.",
               "**Configurações\u00a0›\u00a0Membros**: Quem está no workspace.",
               "**Configurações\u00a0›\u00a0Convites**: Quem pode entrar e o que recebe.",
               "**Configurações\u00a0›\u00a0Cargos**: Cada cargo soma permissões, canais e agentes.",
@@ -1181,8 +1180,22 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
         heading: "Apagar um workspace",
         blocks: [
           "Só um dono pode apagar um workspace: **Configurações\u00a0›\u00a0Geral**, em **Recomeçar ou apagar**. Ele pede o nome do workspace e uma prova de que é você, como um código enviado para o seu e-mail.",
-          "A partir daí todos só podem ler, e os agentes e as rotinas param. 7 dias depois ele é apagado de vez: as conversas, os arquivos, os agentes e a memória deles, com os apps e as caixas de e-mail desconectados. Arquivos no seu próprio armazenamento ficam lá. Se ele tem um plano do agentes.chat, o plano para de renovar e nada é reembolsado.",
+          "A partir daí todos só podem ler, e os agentes e as rotinas param. 7 dias depois ele é apagado de vez: as conversas, os arquivos, os agentes e a memória deles, com os apps e as caixas de e-mail desconectados. Arquivos no seu próprio armazenamento ficam lá. Se ele tem um plano do agentes.chat, apagar não cancela o plano: ele continua com quem paga e renova até essa pessoa cancelar. Só um plano cujo último pagamento não passou termina com o workspace. Nada é reembolsado.",
           "Até esse dia, qualquer dono pode trazê-lo de volta com **Restaurar workspace**, no topo do app. Depois, não dá para desfazer. Para guardar os agentes, [exporte o workspace](/help/import#export) antes. A exportação não leva conversas, nem páginas e arquivos que só algumas pessoas veem.",
+        ],
+      },
+      {
+        id: "paid-plan",
+        heading: "Usar ou cancelar um plano do agentes.chat",
+        blocks: [
+          {
+            list: [
+              "**Usar um plano que você já pagou**: quando um workspace seu que tinha plano foi apagado, crie outro, ou abra um que você administra e que não tenha plano. Onde ele pede um plano, na web, aparece o que você já pagou: escolha **Usar aqui**. Nada é cobrado nessa hora, e o plano mantém a data paga e a renovação.",
+              "**Cancelar um plano**: quem paga abre a página de cobrança em **Configurações\u00a0›\u00a0Plano e cobrança** e cancela por lá. O plano funciona até o fim do período já pago.",
+              "**Ver seus pagamentos, ou cancelar sem nenhum workspace**: abra https://billing.agentes.chat/reembolso, digite o e-mail com que você pagou e o código enviado para ele. A página mostra seus planos, inclusive o de um workspace apagado, com **Cancelar a renovação** em cada um que renova, e suas compras dos últimos 60 dias.",
+              "**Reembolso, ou seu dinheiro de volta**: as compras são definitivas, exceto onde a lei do país em que você mora dá ao consumidor o direito de desistir. A mesma página diz de qual compra você pode desistir, até quando, e o que isso muda no seu plano.",
+            ],
+          },
         ],
       },
       {
@@ -1230,6 +1243,15 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
           "O Lodi age com os acessos de quem está falando com ele, nunca mais do que isso. Se você não consegue abrir um canal, um app ou um arquivo, o Lodi também não abre para você.",
           "Ele só lembra da sua própria conversa com ele. O que outra pessoa conta ao Lodi fica com ela.",
           "Apps e bancos de dados que um admin deu ao Lodi funcionam para todo mundo que fala com ele.",
+        ],
+      },
+      {
+        id: "instructions",
+        heading: "Suas instruções e as do workspace",
+        blocks: [
+          'Na página do Lodi, em **Só para você**, **Suas instruções** guardam o que você quer do Lodi sempre, como "Responda em tópicos curtos". Todo mundo pode escrever as suas. Só você vê e muda as suas, e o Lodi segue só ao responder a você. O que você pede na sua conversa para ele fazer sempre também fica ali.',
+          "**Instruções para todos**, na aba **Instruções** do Lodi, são do workspace. Só admins mudam, e o Lodi segue com cada pessoa daqui.",
+          "Onde as duas diferem, as suas decidem como o Lodi responde e trabalha para você. O que o workspace proíbe ou deixa para aprovação continua valendo.",
         ],
       },
       {
