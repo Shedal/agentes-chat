@@ -1,5 +1,5 @@
 {
-  "id": "26127c8e-7648-46e9-a5d0-988851152547",
+  "id": "cd0fcf1a-ce41-4ed7-b437-d1b93dc80bd4",
   "prevId": "360b8dbe-71bb-4c25-8274-28e6e178e2c2",
   "version": "7",
   "dialect": "postgresql",
@@ -1796,12 +1796,6 @@
         "context_tokens": {
           "name": "context_tokens",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "native_delegation": {
-          "name": "native_delegation",
-          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },
@@ -24038,6 +24032,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "voip_token": {
+          "name": "voip_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "locale": {
           "name": "locale",
